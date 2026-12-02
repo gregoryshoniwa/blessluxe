@@ -59,7 +59,7 @@ export class GeminiLiveClient {
         if (this.state === 'connected' || this.state === 'connecting') return;
         this.setState('connecting');
         try {
-            const model = this.config.model || 'gemini-2.5-flash-native-audio-preview-12-2025';
+            const model = this.config.model || 'gemini-4-live';
             const url = `${WS_BASE}?key=${this.config.apiKey}`;
             this.ws = new WebSocket(url);
             this.ws.onmessage = (e) => this.handleMessage(e.data);
@@ -195,8 +195,11 @@ export class GeminiLiveClient {
                 if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
                 const pcm = float32ToPcm16(e.inputBuffer.getChannelData(0));
                 const b64 = abToBase64(pcm);
+                // `realtimeInput.audio`, not the older `mediaChunks` list: Gemini 4 Live
+                // accepts the old shape without complaint and simply never hears it —
+                // the widget sat on "Listening…" for ever. Both generations take this one.
                 this.ws.send(JSON.stringify({
-                    realtimeInput: { mediaChunks: [{ data: b64, mimeType: 'audio/pcm;rate=16000' }] },
+                    realtimeInput: { audio: { data: b64, mimeType: 'audio/pcm;rate=16000' } },
                 }));
             };
             source.connect(this.scriptProcessor);
