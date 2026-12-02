@@ -115,8 +115,8 @@ class QuickSeriesTest extends TestCase
         $this->assertSame(0, DB::table('products')->count());
 
         // What the read really cost, from Google's token counts: 2000 in × $0.30/M + 400 out × $2.50/M.
-        $this->assertEqualsWithDelta(0.0016, $d['ai_cost'], 0.00001);
-        $this->assertEqualsWithDelta(0.0016, (float) DB::table('ai_usage_logs')->where('surface', 'quick_series')->value('cost'), 0.00001);
+        $this->assertEqualsWithDelta((2000 * \App\Services\AI\GeminiService::PRICE_IN_PER_M + 400 * \App\Services\AI\GeminiService::PRICE_OUT_PER_M) / 1e6, $d['ai_cost'], 0.00001);            // priced from the token counts, at the current list prices
+        $this->assertEqualsWithDelta((2000 * \App\Services\AI\GeminiService::PRICE_IN_PER_M + 400 * \App\Services\AI\GeminiService::PRICE_OUT_PER_M) / 1e6, (float) DB::table('ai_usage_logs')->where('surface', 'quick_series')->value('cost'), 0.00001);
     }
 
     #[Test]
@@ -193,7 +193,7 @@ class QuickSeriesTest extends TestCase
 
         $this->getJson("/api/admin/products/{$r['product_id']}/enhance")->assertOk()->assertJsonStructure(['estimate', 'spent']);
         $p = $this->postJson("/api/admin/products/{$r['product_id']}/images/{$img->id}/enhance", ['clean' => true])->assertOk()->json();
-        $this->assertEqualsWithDelta(0.0390, $p['cost'], 0.0001);                   // 1000 × $0.30/M + 1290 × $30/M
+        $this->assertEqualsWithDelta((1000 * \App\Services\AI\GeminiService::PRICE_IN_PER_M + 1290 * \App\Services\AI\GeminiService::IMAGE_OUT_PER_M) / 1e6, $p['cost'], 0.0001);   // input tokens at the text rate, image tokens at the image rate
         $this->assertSame($img->url, DB::table('product_images')->where('id', $img->id)->value('url'));   // nothing replaced yet
 
         // Only this product's own preview can be kept.
@@ -206,6 +206,6 @@ class QuickSeriesTest extends TestCase
         $p2 = $this->postJson("/api/admin/products/{$r['product_id']}/images/{$img->id}/enhance")->assertOk()->json();
         $this->postJson("/api/admin/products/{$r['product_id']}/enhance/discard", ['url' => $p2['url']])->assertOk();
         $meta = json_decode(DB::table('products')->where('id', $r['product_id'])->value('metadata'), true);
-        $this->assertEqualsWithDelta(0.0019 + 0.039 * 2, $meta['ai_cost'], 0.0001);
+        $this->assertEqualsWithDelta(0.0019 + (1000 * \App\Services\AI\GeminiService::PRICE_IN_PER_M + 1290 * \App\Services\AI\GeminiService::IMAGE_OUT_PER_M) / 1e6 * 2, $meta['ai_cost'], 0.0001);
     }
 }

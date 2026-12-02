@@ -69,14 +69,14 @@ class ShoppingAgent
 
             if (! empty($resp['tool_calls'])) {
                 // Append the assistant turn (with tool_calls) and the tool turn (with results).
-                $messages[] = ['role' => 'assistant', 'content' => $resp['content'] ?? '', 'tool_calls' => $resp['tool_calls']];
+                $messages[] = ['role' => 'assistant', 'content' => $resp['content'] ?? '', 'tool_calls' => $resp['tool_calls'], 'raw_parts' => $resp['raw_parts'] ?? null];
 
                 $toolResults = [];
                 foreach ($resp['tool_calls'] as $tc) {
                     $result = $this->tools->execute($tc['name'], $tc['arguments'] ?? [], $context);
                     $accumulatedToolCalls[] = $tc;
                     $accumulatedToolResults[] = ['name' => $tc['name'], 'result' => $result];
-                    $toolResults[] = ['name' => $tc['name'], 'result' => $result];
+                    $toolResults[] = ['id' => $tc['id'] ?? null, 'name' => $tc['name'], 'result' => $result];
 
                     // Surface product cards from search-y tools.
                     foreach (['products', 'recommendations'] as $key) {

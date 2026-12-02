@@ -39,22 +39,33 @@ class ManageCartTool extends AiTool
         $cart = $context->cart;
         if (! $cart) {
             $cart = Cart::create(['id' => 'cart_' . Str::random(20)]);
+            // Remembered on the session, or the bag LUXE just filled is one the
+            // shopper never sees.
+            if (request()->hasSession()) request()->session()->put('cart_id', $cart->id);
         }
 
         if ($action === 'view') {
-            $items = $cart->lineItems()->get()->map(fn ($it) => [
+            // A bag line holds only the variant and the price; what it IS comes
+            // from the piece. (This used to read title/size off the line itself,
+            // which has neither, so LUXE saw a bag of nameless items.)
+            $items = $cart->lineItems()->with('variant.product:id,title,handle')->get()->map(fn ($it) => [
                 'id'            => $it->id,
                 'variant_id'    => $it->variant_id,
-                'product_id'    => $it->product_id,
-                'title'         => $it->title,
-                'variant_title' => $it->variant_title,
+                'product_id'    => $it->variant?->product_id,
+                'title'         => $it->variant?->product?->title ?? 'Item',
+                'handle'        => $it->variant?->product?->handle,
+                'variant_title' => $it->variant?->title,
                 'quantity'      => (int) $it->quantity,
-                'unit_label'    => '$' . number_format($it->unit_price / 100, 2),
+                'unit_price'    => (int) $it->unit_price,
+                'price_label'   => '$' . number_format($it->unit_price / 100, 2),
+                // A size held in a series: held for a few minutes until it's paid.
+                'series'        => (bool) ($it->metadata['pack_slot_id'] ?? null),
             ])->all();
             return $this->ok([
                 'cart_id' => $cart->id,
                 'items'   => $items,
                 'count'   => array_sum(array_column($items, 'quantity')),
+                'subtotal_label' => '$' . number_format(array_sum(array_map(fn ($i) => $i['unit_price'] * $i['quantity'], $items)) / 100, 2),
             ]);
         }
 
@@ -67,28 +78,59 @@ class ManageCartTool extends AiTool
             $variant = $this->resolveVariant($params);
             if (! $variant) return $this->fail('Could not find that variant.');
             $qty = max(1, (int) ($params['quantity'] ?? 1));
-            $price = optional($variant->prices()->where('currency_code', 'usd')->first())->amount ?? 0;
+
+            // The same rules as the Add to Bag button (CartController::addItem) —
+            // LUXE must not be a way round any of them.
+            if ($variant->product?->isSeriesOnly()) {
+                return $this->fail('That piece is sold as a series — the customer claims a size on its series page, it can\'t be added to the bag.');
+            }
             $existing = $cart->lineItems()->where('variant_id', $variant->id)->first();
+            $wanted = ($existing?->quantity ?? 0) + $qty;
+            if ($variant->manage_inventory && $wanted > (int) $variant->inventory_quantity) {
+                $left = max(0, (int) $variant->inventory_quantity);
+
+                return $this->fail($left > 0 ? "Only {$left} left in {$variant->title}." : "{$variant->title} is sold out.");
+            }
+
             if ($existing) {
-                $existing->update(['quantity' => $existing->quantity + $qty]);
+                $existing->update(['quantity' => $wanted]);
             } else {
+                // Inside an affiliate's shop the line is theirs and carries their
+                // price, exactly as when the shopper presses the button themselves.
+                $base = (int) (optional($variant->prices()->where('currency_code', 'usd')->first())->amount ?? 0);
+                $session = request()->hasSession() ? request()->session() : null;
+                $code = $session?->get('affiliate_code');
+                $affiliate = $code ? \App\Models\Affiliate::where('code', $code)->where('status', 'active')->first() : null;
+                $priced = \App\Services\AffiliatePricing::priceFor($affiliate, (string) $variant->product_id, $base);
+
+                $metadata = null;
+                if ($code) {
+                    $metadata = ['affiliate_code' => $code, 'base_price' => $priced['base']];
+                    if ($lookId = $session->get('hive_look_id')) $metadata['hive_look_id'] = (string) $lookId;
+                    if ($priced['markup'] > 0) {
+                        $metadata['markup_amount'] = $priced['markup'];
+                        $metadata['markup_type']   = $priced['markup_type'];
+                        $metadata['markup_value']  = $priced['markup_value'];
+                    }
+                }
+
+                // Only the columns a bag line has. This used to write the order
+                // line's columns (title, sku, thumbnail…), which a bag line doesn't
+                // have — every add failed and LUXE apologised for a "glitch".
                 CartLineItem::create([
-                    'id'            => 'line_' . Str::random(20),
-                    'cart_id'       => $cart->id,
-                    'variant_id'    => $variant->id,
-                    'product_id'    => $variant->product_id,
-                    'title'         => $variant->product?->title ?? 'Item',
-                    'variant_title' => $variant->title,
-                    'sku'           => $variant->sku,
-                    'thumbnail'     => $variant->product?->thumbnail,
-                    'quantity'      => $qty,
-                    'unit_price'    => $price,
+                    'id'         => 'cli_' . Str::random(20),
+                    'cart_id'    => $cart->id,
+                    'variant_id' => $variant->id,
+                    'quantity'   => $qty,
+                    'unit_price' => $priced['total'],
+                    'metadata'   => $metadata,
                 ]);
             }
+
             return $this->ok([
                 'cart_id' => $cart->id,
                 'added'   => true,
-                'message' => "Added {$qty}× {$variant->title} to cart.",
+                'message' => "Added {$qty}× " . ($variant->product?->title ?? 'item') . " ({$variant->title}) to the bag.",
             ], uiAction: ['type' => 'open_cart_drawer']);
         }
 

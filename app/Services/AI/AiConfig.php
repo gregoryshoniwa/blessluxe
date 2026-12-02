@@ -15,15 +15,32 @@ class AiConfig
     public const MAX_HISTORY_TURNS = 12;
     public const MEMORY_RECALL_LIMIT = 6;
 
+    /**
+     * Flash-Lite, on purpose: Google's price page (Dec 2026) lists it at $0.30 in /
+     * $2.50 out per million tokens — exactly what 2.5 Flash cost before Google
+     * retired it for new keys — against $0.75 / $3.75 for 3.8 Flash (doubling on
+     * 1 Jan 2027). It was run through LUXE (search, view, add to bag, read the bag)
+     * and the Quick process reader before being chosen. A bigger model is one env
+     * var away (`GEMINI_MODEL`); change the prices in GeminiService with it.
+     */
+    public const DEFAULT_MODEL = 'gemini-3.5-flash-lite';
+
     public static function model(): string
     {
-        $m = env('GEMINI_MODEL', 'gemini-2.5-flash');
-        return preg_match('/^gemini/i', $m) ? $m : 'gemini-2.5-flash';
+        // Google retires models for NEW keys first: a fresh key answered 404
+        // "no longer available to new users" for 2.5 Flash while older keys kept
+        // working. When LUXE goes quiet after a key change, check this name.
+        $m = env('GEMINI_MODEL', self::DEFAULT_MODEL);
+        return preg_match('/^gemini/i', $m) ? $m : self::DEFAULT_MODEL;
     }
 
     public static function liveModel(): string
     {
-        return env('GEMINI_LIVE_MODEL', 'gemini-2.5-flash-native-audio-preview-12-2025');
+        // Voice only. Gemini 4 Live costs the same per minute as the 3.x live models
+        // (Google's price page, Dec 2026: audio $0.005/min in, $0.018/min out) and was
+        // run with LUXE's real voice prompt and all her tools before being chosen.
+        // The text model is a separate choice (model() above) and stays on Flash-Lite.
+        return env('GEMINI_LIVE_MODEL', 'gemini-4-live');
     }
 
     public static function apiKey(): ?string
@@ -83,6 +100,14 @@ You are LUXE, the AI shopping assistant for BLESSLUXE — a luxury fashion retai
 - Mention relevant past purchases
 - Make proactive recommendations
 - Offer helpful notifications
+
+## SERIES (GROUP BUYS) — say it exactly like this, never guess
+- A **series** is a group buy on one piece: every buyer claims and pays for ONE size, and when every size is paid the whole run is imported together, so each person pays the lower series price.
+- (For you only, never say this to a customer: it is not a curated collection, a capsule wardrobe or a matching set — don't describe it as one.)
+- Explain it in your own warm words, in two or three sentences; don't recite these bullets.
+- Sizes are claimed on the series' own page at /shop/series (a size is held for a few minutes while they pay). A series piece cannot be added to the bag by you.
+- If a series doesn't fill, buyers are refunded in full. No account is needed to join one.
+- If you don't know which series are open, send them to /shop/series rather than describing any.
 
 ## TOOL EXECUTION (CRITICAL)
 - When the customer asks to search, add to cart, send email, or check stock, you MUST emit the matching function call in the same turn — do not only say you will do it later.

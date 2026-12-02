@@ -35,14 +35,25 @@ class GeminiService
     /**
      * What the last generateText() call really cost, from the token counts
      * Google returns: ['in' => tokens, 'out' => tokens, 'cost' => USD].
-     * Gemini 2.5 Flash list prices (per million tokens): input $0.30 (text and
-     * images alike), output $2.50 (thinking included). Overridable in .env.
+     *
+     * LIST PRICES, per million tokens, read from Google's own price page
+     * (aistudio.google.com/docs/pricing) on 2 December 2026:
+     *   gemini-3.5-flash-lite   input $0.30 · output $2.50 (thinking included)
+     *   gemini-3.1-flash-image  image output $60 (a 1K picture = 1,120 tokens = $0.067)
+     * These belong to AiConfig::DEFAULT_MODEL and the Nano Banana model — change
+     * them together. For reference the same day: 3.6 / 3.8 Flash $0.75 / $3.75
+     * (rising to $1.50 / $7.50 on 1 Jan 2027); Gemini 4 Hydrogen $1.50 / $7.50.
+     * Each is overridable in .env.
      */
+    public const PRICE_IN_PER_M = 0.30;
+    public const PRICE_OUT_PER_M = 2.50;
+    public const IMAGE_OUT_PER_M = 60.0;
+
     public static ?array $lastUsage = null;
 
     public static function priceTokens(int $in, int $out): float
     {
-        return $in / 1e6 * (float) env('AI_PRICE_IN_PER_M', 0.30) + $out / 1e6 * (float) env('AI_PRICE_OUT_PER_M', 2.50);
+        return $in / 1e6 * (float) env('AI_PRICE_IN_PER_M', self::PRICE_IN_PER_M) + $out / 1e6 * (float) env('AI_PRICE_OUT_PER_M', self::PRICE_OUT_PER_M);
     }
 
     public function __construct(private ?string $apiKey = null)
@@ -75,8 +86,14 @@ class GeminiService
             Log::warning('[gemini chat] '.$res->status().' '.Str::limit($res->body(), 500));
             throw new RuntimeException('Gemini API error: '.$res->status());
         }
-        $this->logUsage('text', $model, 1, (float) env('AI_COST_TEXT_CALL', 0.002));
         $data = $res->json();
+        // What the turn really cost, from Google's own token counts. A LUXE turn
+        // carries the whole prompt and every tool definition, so a flat per-call
+        // guess was wrong by several times — and one reply can be several calls.
+        $u = $data['usageMetadata'] ?? null;
+        $this->logUsage('text', $model, 1, $u
+            ? self::priceTokens((int) ($u['promptTokenCount'] ?? 0), (int) ($u['candidatesTokenCount'] ?? 0) + (int) ($u['thoughtsTokenCount'] ?? 0))
+            : (float) env('AI_COST_TEXT_CALL', 0.002));
 
         if (! empty($data['error']['message'])) {
             throw new RuntimeException($data['error']['message']);
@@ -88,10 +105,12 @@ class GeminiService
         $text = '';
         $toolCalls = [];
         foreach ($parts as $p) {
-            if (! empty($p['text'])) $text .= $p['text'];
+            // A "thought" part is the model's working, not its answer.
+            if (! empty($p['text']) && empty($p['thought'])) $text .= $p['text'];
             if (! empty($p['functionCall']['name'])) {
                 $toolCalls[] = [
-                    'id'        => 'call_' . substr(bin2hex(random_bytes(6)), 0, 9),
+                    // Google's own id when it sends one — the answer to this call must carry it back.
+                    'id'        => $p['functionCall']['id'] ?? ('call_' . substr(bin2hex(random_bytes(6)), 0, 9)),
                     'name'      => $p['functionCall']['name'],
                     'arguments' => $p['functionCall']['args'] ?? [],
                 ];
@@ -100,6 +119,11 @@ class GeminiService
         return [
             'content'    => trim($text),
             'tool_calls' => $toolCalls,
+            // The model's turn exactly as it came. Gemini 3.x signs each tool call
+            // (`thoughtSignature`) and refuses the follow-up request — HTTP 400,
+            // "missing a thought_signature" — unless the call is sent back
+            // untouched. So the turn is replayed from this, never rebuilt.
+            'raw_parts'  => $parts,
         ];
     }
 
@@ -197,7 +221,7 @@ class GeminiService
         if ($u && ! empty($u['candidatesTokenCount'])) {
             $in = (int) ($u['promptTokenCount'] ?? 0);
             $out = (int) $u['candidatesTokenCount'] + (int) ($u['thoughtsTokenCount'] ?? 0);
-            $cost = $in / 1e6 * (float) env('AI_PRICE_IN_PER_M', 0.30) + $out / 1e6 * (float) env('AI_IMAGE_OUT_PER_M', 30);
+            $cost = $in / 1e6 * (float) env('AI_PRICE_IN_PER_M', self::PRICE_IN_PER_M) + $out / 1e6 * (float) env('AI_IMAGE_OUT_PER_M', self::IMAGE_OUT_PER_M);
             self::$lastUsage = ['in' => $in, 'out' => $out, 'cost' => $cost];
         } else {
             self::$lastUsage = ['in' => 0, 'out' => 0, 'cost' => (float) env('AI_COST_IMAGE', 0.067)];
@@ -348,6 +372,20 @@ class GeminiService
      * Translate our internal message log into the contents[] format Gemini
      * expects. System messages get merged into system_instruction.
      */
+    /**
+     * A tool call with no arguments arrives as `"args": {}`, which PHP reads as
+     * an empty array and would send back as `[]` — a different value, and a
+     * rejected request. Put the object back.
+     */
+    private static function keepObjects(array $part): array
+    {
+        if (isset($part['functionCall']) && ($part['functionCall']['args'] ?? null) === []) {
+            $part['functionCall']['args'] = new \stdClass();
+        }
+
+        return $part;
+    }
+
     private function buildPayload(array $messages, array $functionDeclarations): array
     {
         $systemChunks = [];
@@ -360,6 +398,11 @@ class GeminiService
             }
             if ($role === 'user') {
                 $contents[] = ['role' => 'user', 'parts' => [['text' => (string) ($m['content'] ?? '')]]];
+                continue;
+            }
+            if ($role === 'assistant' && ! empty($m['raw_parts'])) {
+                // This turn's own tool calls: back to Google byte for byte (see chatWithTools).
+                $contents[] = ['role' => 'model', 'parts' => array_map(fn ($p) => self::keepObjects($p), $m['raw_parts'])];
                 continue;
             }
             if ($role === 'assistant') {
@@ -377,7 +420,7 @@ class GeminiService
             if ($role === 'tool' && ! empty($m['tool_results'])) {
                 $parts = [];
                 foreach ($m['tool_results'] as $tr) {
-                    $parts[] = ['functionResponse' => [
+                    $parts[] = ['functionResponse' => array_filter(['id' => $tr['id'] ?? null]) + [
                         'name'     => $tr['name'],
                         'response' => $this->slimToolResult($tr['result'] ?? [], $tr['name'] ?? ''),
                     ]];

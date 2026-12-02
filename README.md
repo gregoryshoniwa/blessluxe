@@ -74,7 +74,7 @@ Beyond the standard Laravel keys:
 | Key | Purpose |
 |---|---|
 | `GOOGLE_AI_API_KEY` | Gemini API key (LUXE text, voice, Nano Banana images) |
-| `GEMINI_MODEL` | Text + tool-use model, e.g. `gemini-2.5-flash` |
+| `GEMINI_MODEL` | Text + tool-use model, e.g. `gemini-3.5-flash-lite` |
 | `GEMINI_LIVE_MODEL` | Gemini Live model for real-time voice |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Google sign-in for customers (Socialite) |
 | `GOOGLE_REDIRECT_URI` | OAuth callback. Must match an authorised redirect URI in Google Cloud Console exactly. Optional: if omitted, it is built from `APP_URL`. Never copy the local value to production. |
