@@ -178,10 +178,7 @@ export default {
         },
         async reserve(slot) {
             if (!this.open || slot.status !== 'available') return;
-            if (!this.customer) {
-                this.$router.push({ path: '/account/login', query: { next: `/shop/series/${this.code}` } });
-                return;
-            }
+            // No account needed: a guest holds a size by this browser's session.
             this.actingOnSlotId = slot.id;
             this.error = '';
             try {

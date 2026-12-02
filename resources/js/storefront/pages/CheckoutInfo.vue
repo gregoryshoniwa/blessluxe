@@ -80,8 +80,14 @@ export default {
 
             return m ? [m.label, m.detail, m.price].filter(Boolean).join(' · ') : '';
         },
+        /**
+         * A bag of nothing but series sizes needs no address: the run is imported
+         * as one consignment and each buyer is told when their piece has landed.
+         * So it asks for a name and a number to reach them on, and that's all.
+         */
+        contactOnly() { return !!this.cart?.series_only; },
         contactComplete() {
-            return !!(this.email && this.first_name && this.last_name);
+            return !!(this.email && this.first_name && this.last_name && (!this.contactOnly || this.phone.trim()));
         },
         addressComplete() {
             const a = this.shippingAddress;
@@ -127,7 +133,7 @@ export default {
         }
         // Nothing to confirm? Then there's nothing to collapse.
         this.open.contact = !this.contactComplete;
-        this.open.shipping = !this.addressComplete;
+        this.open.shipping = !this.contactOnly && !this.addressComplete;
         this.loading = false;
     },
     methods: {
@@ -157,10 +163,10 @@ export default {
             this.error = '';
             if (!this.contactComplete) {
                 this.open.contact = true;
-                this.error = 'Please add your email and name.';
+                this.error = this.contactOnly ? 'Please add your email, name and a phone number we can reach you on.' : 'Please add your email and name.';
                 return;
             }
-            if (!this.addressComplete) {
+            if (!this.contactOnly && !this.addressComplete) {
                 this.open.shipping = true;
                 this.error = 'Please add a street address and city.';
                 return;
@@ -172,6 +178,9 @@ export default {
                 first_name: this.first_name.trim(),
                 last_name: this.last_name.trim(),
                 phone: this.phone.trim(),
+                contact_only: this.contactOnly,
+                // A contact-only order still keeps whatever address was typed
+                // before (for the next ordinary order); payment just doesn't send it.
                 shipping_address: {
                     address1: (a.address1 || '').trim(),
                     address2: (a.address2 || '').trim(),
@@ -241,15 +250,17 @@ export default {
                                     class="border border-black/15 px-4 py-3 focus:outline-none focus:border-gold" />
                                 <input v-model="last_name" type="text" placeholder="Last name" required autocomplete="family-name"
                                     class="border border-black/15 px-4 py-3 focus:outline-none focus:border-gold" />
-                                <input v-model="phone" type="tel" placeholder="Phone (delivery updates)" autocomplete="tel"
+                                <input v-model="phone" type="tel" :placeholder="contactOnly ? 'Phone or WhatsApp number' : 'Phone (delivery updates)'" :required="contactOnly" autocomplete="tel"
                                     class="sm:col-span-2 border border-black/15 px-4 py-3 focus:outline-none focus:border-gold" />
                             </div>
-                            <p class="text-xs text-black/50">Sending this to someone else? Put the person receiving it here — we'll use their name and number for the delivery.</p>
+                            <p v-if="contactOnly" class="text-xs text-black/50">That's all we need. Your size is imported with the rest of the series — we'll message you on this number when it lands.</p>
+                            <p v-else class="text-xs text-black/50">Sending this to someone else? Put the person receiving it here — we'll use their name and number for the delivery.</p>
                         </div>
                     </CheckoutSection>
 
                     <!-- ─── Shipping address ────────────────────────────── -->
                     <CheckoutSection
+                        v-if="!contactOnly"
                         title="Shipping address"
                         :summary="addressSummary || 'Add a delivery address'"
                         :complete="addressComplete"
@@ -301,6 +312,7 @@ export default {
 
                     <!-- ─── Delivery method ─────────────────────────────── -->
                     <CheckoutSection
+                        v-if="!contactOnly"
                         title="Delivery method"
                         :summary="deliverySummary"
                         :complete="!!chosenDelivery"

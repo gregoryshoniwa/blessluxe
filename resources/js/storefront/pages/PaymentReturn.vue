@@ -10,6 +10,7 @@ export default {
     data() {
         return {
             state: 'pending',          // pending | paid | failed | cancelled | unknown
+            kind: 'order',             // order | credit_topup | gift_voucher | …
             providerStatus: null,
             providerLabel: '',
             instruction: null,
@@ -21,6 +22,10 @@ export default {
         };
     },
     computed: {
+        /** Where "try again" leads: back to whatever they were paying for. */
+        retryPath() {
+            return { credit_topup: '/account?tab=credit', gift_voucher: '/gift-voucher' }[this.kind] || '/checkout/payment';
+        },
         reference() {
             return this.$route.query.reference || '';
         },
@@ -59,8 +64,12 @@ export default {
                 this.instruction = s.instruction || null;
                 this.method = s.method || null;
                 this.reason = s.reason || null;
+                this.kind = s.kind || 'order';
                 if (s.status === 'paid' && !this.cleared) {
                     this.cleared = true;
+                    // A top-up or a voucher bought nothing from the bag — leave the bag alone.
+                    if (this.kind === 'credit_topup') { this.$router.replace('/account?tab=credit'); return; }
+                    if (this.kind === 'gift_voucher') { this.$router.replace('/gift-voucher?sent=1'); return; }
                     checkoutStore.clear();
                     window.dispatchEvent(new CustomEvent('blessluxe:cart-updated'));
                     this.$router.replace('/account?tab=transactions');
@@ -79,7 +88,7 @@ export default {
             <template v-if="state === 'paid'">
                 <p class="font-script text-3xl text-gold mb-2">Thank you</p>
                 <h1 class="font-display text-2xl tracking-widest uppercase mb-2">Payment received</h1>
-                <p class="text-sm text-black/65">Redirecting to your account…</p>
+                <p class="text-sm text-black/65">{{ kind === 'gift_voucher' ? 'Sending your gift…' : 'Redirecting to your account…' }}</p>
             </template>
 
             <template v-else-if="state === 'failed' || state === 'cancelled'">
@@ -92,7 +101,7 @@ export default {
                 </p>
                 <p class="text-sm text-black/65 mb-6">Nothing was charged and your bag is as you left it{{ instruction || reason ? ' — check the number and try again' : '' }}.</p>
                 <div class="flex flex-col sm:flex-row gap-3 justify-center">
-                    <router-link to="/checkout/payment" class="inline-block bg-gold text-white px-6 py-3 text-xs font-semibold tracking-[0.3em] uppercase hover:bg-gold-dark transition-colors">
+                    <router-link :to="retryPath" class="inline-block bg-gold text-white px-6 py-3 text-xs font-semibold tracking-[0.3em] uppercase hover:bg-gold-dark transition-colors">
                         Try again
                     </router-link>
                     <router-link to="/cart" class="inline-block border border-black/15 px-6 py-3 text-xs font-semibold tracking-[0.3em] uppercase hover:border-black/40 transition-colors">
@@ -122,7 +131,7 @@ export default {
                 <p class="text-sm text-black/65">{{ instruction || `${providerLabel || 'Your payment provider'} is finalising your transaction.` }}</p>
                 <p v-if="attempts >= 40" class="text-xs text-black/55 mt-4">
                     Taking longer than usual? {{ instruction ? "If no prompt arrived, check the number and try again." : "You can wait, or check your orders later — we'll record it the moment it clears." }}
-                    <router-link to="/checkout/payment" class="underline underline-offset-4 text-gold-dark ml-1">Try again</router-link>
+                    <router-link :to="retryPath" class="underline underline-offset-4 text-gold-dark ml-1">Try again</router-link>
                 </p>
                 <p class="text-[10px] tracking-widest uppercase text-black/40 mt-4">
                     Reference: <span class="font-mono">{{ reference }}</span><span v-if="attempts > 0"> · check {{ attempts }}</span>

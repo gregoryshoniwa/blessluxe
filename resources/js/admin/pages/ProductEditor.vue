@@ -18,7 +18,8 @@ export default {
             saved: false,
             product: null,
             catalogues: [],
-            form: { title: '', handle: '', subtitle: '', description: '', status: 'draft', sourcing: 'local', default_courier_id: null, catalogue_ids: [] },
+            form: { title: '', handle: '', subtitle: '', description: '', status: 'draft', sourcing: 'local', supplier_id: null, default_courier_id: null, catalogue_ids: [] },
+            suppliers: [], newSupplier: '', addingSupplier: false,
             couriers: [],
             reviews: [],            // what shoppers said, hidden ones included
             reviewBusy: '',
@@ -98,9 +99,13 @@ export default {
                     // 'local' = already in Zimbabwe, no courier fee charged.
                     // 'import' = carried in by a courier the buyer chooses and pays for.
                     sourcing:    this.product.sourcing || 'local',
+                    supplier_id: this.product.supplier_id || null,
                     default_courier_id: this.product.default_courier_id || null,
                     catalogue_ids: this.product.catalogue_ids || [],
                 };
+                try {
+                    this.suppliers = (await api.get('/api/admin/suppliers')).suppliers || [];
+                } catch { this.suppliers = []; }
                 try {
                     const c = await api.get('/api/admin/couriers');
                     this.couriers = (c.couriers || []).filter((x) => x.is_active);
@@ -113,6 +118,20 @@ export default {
             } finally {
                 this.loading = false;
             }
+        },
+        /** A supplier who isn't on file yet: add them here and pick them. Saved with the product. */
+        async addSupplier() {
+            const name = this.newSupplier.trim();
+            if (!name) return;
+            this.addingSupplier = true; this.error = '';
+            try {
+                const { supplier } = await api.post('/api/admin/suppliers', { name });
+                this.suppliers = [...this.suppliers, supplier].sort((a, b) => a.name.localeCompare(b.name));
+                this.form.supplier_id = supplier.id;
+                this.newSupplier = '';
+            } catch (e) {
+                this.error = (e.payload?.errors && Object.values(e.payload.errors)[0]?.[0]) || 'Could not add that supplier.';
+            } finally { this.addingSupplier = false; }
         },
         async save() {
             this.saving = true; this.error = ''; this.saved = false;
@@ -353,6 +372,18 @@ export default {
                                 Pick one only if this item must travel a particular way.
                             </p>
                         </div>
+                    </div>
+                    <div class="col-span-2">
+                        <p class="text-xs tracking-widest uppercase text-zinc-500 mb-1">Supplier</p>
+                        <div class="flex flex-wrap items-center gap-2">
+                            <select v-model="form.supplier_id" class="border border-zinc-300 px-3 py-2 text-sm bg-white w-full sm:w-72">
+                                <option :value="null">— Not linked —</option>
+                                <option v-for="s in suppliers" :key="s.id" :value="s.id">{{ s.name }}</option>
+                            </select>
+                            <input v-model="newSupplier" @keydown.enter.prevent="addSupplier" maxlength="120" placeholder="Or add a new supplier" class="border border-zinc-300 px-3 py-2 text-sm w-full sm:w-56" />
+                            <button type="button" @click="addSupplier" :disabled="addingSupplier || !newSupplier.trim()" class="border border-zinc-300 px-3 py-2 text-xs tracking-widest uppercase hover:border-gold hover:text-gold disabled:opacity-40">Add</button>
+                        </div>
+                        <p class="text-xs text-zinc-500 mt-1">Staff only — shoppers never see it. Paid orders for this product appear under this supplier in Quick process → Orders.</p>
                     </div>
                     <div class="col-span-2">
                         <p class="text-xs tracking-widest uppercase text-zinc-500 mb-1">Catalogues</p>

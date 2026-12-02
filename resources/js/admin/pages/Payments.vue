@@ -9,11 +9,11 @@ import { toast, toastError } from '../../lib/dialog.js';
  */
 export default {
     name: 'AdminPayments',
-    data() { return { settings: null, methods: [], preview: [], recent: [], pendingCount: 0, loading: true, saving: false, reconciling: false }; },
+    data() { return { settings: null, methods: [], preview: [], recent: [], pendingCount: 0, loading: true, saving: false, reconciling: false, credit: null, creditForm: null, savingCredit: false }; },
     computed: {
         gatewayList() { return this.settings ? Object.values(this.settings.gateways) : []; },
     },
-    mounted() { this.load(); },
+    mounted() { this.load(); this.loadCredit(); },
     methods: {
         async load() {
             try { this.apply(await api.get('/api/admin/payments')); }
@@ -23,6 +23,28 @@ export default {
         apply(d) { this.settings = d.settings; this.methods = d.methods; this.preview = d.preview; if (d.recent) { this.recent = d.recent; this.pendingCount = d.pending_count; } },
         /** Gateways that could take this method right now. */
         choicesFor(methodId) { return this.gatewayList.filter((g) => g.enabled && g.methods.includes(methodId)); },
+        /** Store credit: its own settings key, saved on its own. The form works in dollars. */
+        async loadCredit() {
+            try { this.applyCredit(await api.get('/api/admin/store-credit')); } catch { this.credit = null; }
+        },
+        applyCredit(d) {
+            this.credit = d;
+            const s = d.settings;
+            this.creditForm = { enabled: s.enabled, vouchers: s.vouchers, ...Object.fromEntries(Object.keys(d.limits).map((k) => [k, s[k] / 100])) };
+        },
+        dollars(c) { return '$' + (c / 100).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }); },
+        async saveCredit() {
+            this.savingCredit = true;
+            try {
+                const f = this.creditForm;
+                const body = { enabled: f.enabled, vouchers: f.vouchers };
+                for (const k of Object.keys(this.credit.limits)) body[k] = Math.round(Number(f[k]) * 100);
+                this.applyCredit(await api.put('/api/admin/store-credit', body));
+                toast('Store credit settings saved');
+            } catch (e) {
+                toastError(e, 'Could not save — check each amount is inside its range.');
+            } finally { this.savingCredit = false; }
+        },
         async save() {
             this.saving = true;
             try {
@@ -113,6 +135,46 @@ export default {
                         Zimbabwe requires prices quoted to the public to already include VAT, so this only <strong>discloses</strong> the tax inside a price — it never adds to what a customer pays.
                         The standard rate is 15.5% from 1 January 2026 (Finance Act 2025). Only switch it on if BLESSLUXE is VAT-registered, which is required once turnover passes US$25,000 in any 12 months.
                     </p>
+                </div>
+            </section>
+
+            <!-- Store credit and gift vouchers -->
+            <section v-if="credit && creditForm" class="bg-white border border-zinc-200 mb-6">
+                <h2 class="px-4 py-3 border-b border-zinc-200 text-xs tracking-widest uppercase text-zinc-500">Store credit and gift vouchers</h2>
+                <div class="p-4 space-y-4">
+                    <p class="text-sm text-zinc-600 max-w-3xl">
+                        Account holders pay money in ahead and spend it at checkout. It is for shopping here only:
+                        <strong>it can't be sent to another account or withdrawn</strong> — a balance that can is a mobile-money wallet and needs the Reserve Bank's approval.
+                        Paying for someone else is done with a gift voucher. Have a lawyer confirm this before switching it on.
+                    </p>
+                    <div class="flex flex-wrap gap-x-8 gap-y-3">
+                        <label class="flex items-center gap-2 cursor-pointer">
+                            <input type="checkbox" v-model="creditForm.enabled" class="accent-gold w-4 h-4" />
+                            <span class="text-sm font-medium">Store credit is on</span>
+                        </label>
+                        <label class="flex items-center gap-2 cursor-pointer">
+                            <input type="checkbox" v-model="creditForm.vouchers" :disabled="!creditForm.enabled" class="accent-gold w-4 h-4" />
+                            <span :class="['text-sm font-medium', !creditForm.enabled && 'text-zinc-400']">Gift vouchers are on sale</span>
+                        </label>
+                    </div>
+                    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+                        <label v-for="f in [['max_balance', 'Most an account can hold'], ['min_topup', 'Smallest top-up'], ['max_topup', 'Largest top-up'], ['min_voucher', 'Smallest voucher'], ['max_voucher', 'Largest voucher']]" :key="f[0]" class="flex flex-col gap-1">
+                            <span class="text-xs text-zinc-600">{{ f[1] }}</span>
+                            <span class="flex items-center border border-zinc-300 bg-white">
+                                <span class="pl-3 text-zinc-500 text-sm">$</span>
+                                <input type="number" step="1" :min="credit.limits[f[0]][0] / 100" :max="credit.limits[f[0]][1] / 100" v-model.number="creditForm[f[0]]" class="w-full px-2 py-2 text-sm text-zinc-900 focus:outline-none" />
+                            </span>
+                            <span class="text-[11px] text-zinc-400">${{ credit.limits[f[0]][0] / 100 }} – ${{ (credit.limits[f[0]][1] / 100).toLocaleString() }}</span>
+                        </label>
+                    </div>
+                    <div class="flex flex-wrap items-center justify-between gap-3 border-t border-zinc-200 pt-4">
+                        <p class="text-sm text-zinc-600">
+                            Owed to customers right now: <strong class="text-zinc-900">{{ dollars(credit.outstanding.credit) }}</strong> in credit across {{ credit.outstanding.holders }} account{{ credit.outstanding.holders === 1 ? '' : 's' }},
+                            and <strong class="text-zinc-900">{{ dollars(credit.outstanding.vouchers) }}</strong> in {{ credit.outstanding.voucher_count }} unused voucher{{ credit.outstanding.voucher_count === 1 ? '' : 's' }}.
+                            This money has been received but not yet earned — keep it aside.
+                        </p>
+                        <button @click="saveCredit" :disabled="savingCredit" class="bg-gold text-white px-5 py-2 text-xs font-semibold tracking-[0.25em] uppercase hover:bg-gold-dark disabled:opacity-50">{{ savingCredit ? 'Saving…' : 'Save store credit' }}</button>
+                    </div>
                 </div>
             </section>
 

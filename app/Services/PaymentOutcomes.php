@@ -72,7 +72,26 @@ class PaymentOutcomes
                 }
             }
 
+            // The same for store credit that was handed back on a "failed".
+            if ($fresh->kind === 'order' && ! empty($snap['credit_refunded']) && (int) ($snap['credit_debited'] ?? 0) > 0 && $fresh->customer_id) {
+                try {
+                    StoreCredit::debit($fresh->customer_id, (int) $snap['credit_debited'], 'order', 'order-redebit-' . $fresh->id, $fresh->reference);
+                    unset($snap['credit_refunded']);
+                    $fresh->update(['cart_snapshot' => $snap]);
+                    $fresh = $fresh->fresh();
+                } catch (\Throwable $e) {
+                    // They spent it elsewhere in between. The gateway's money is
+                    // in, so the order stands; staff are told the credit is owed.
+                    Log::warning('[payments] could not re-debit store credit for a late paid', ['reference' => $fresh->reference, 'error' => $e->getMessage()]);
+                    Notifications::forAllAdmins('credit_shortfall', 'Store credit owed on an order', "Order {$fresh->reference} was paid late and its store credit had already been returned and spent. \$" . number_format(((int) $snap['credit_debited']) / 100, 2) . ' is owed.', '/admin/orders');
+                }
+            }
+
             match ($fresh->kind) {
+                // Money paid in advance, and a voucher bought for someone: neither
+                // is an order, so neither earns Bees or an affiliate's commission.
+                StoreCredit::TOPUP_KIND      => StoreCredit::topUpPaid($fresh),
+                GiftVouchers::SESSION_KIND   => GiftVouchers::paid($fresh),
                 PackForwarding::SESSION_KIND => PackForwarding::markFeePaid($fresh),
                 // Exclusivity only goes live once the money is in — first to PAY
                 // wins, and activate() re-checks nobody beat them to it.
@@ -93,6 +112,13 @@ class PaymentOutcomes
             if ($beesDebited > 0 && ! $alreadyRefunded && $fresh->customer_id) {
                 Bees::credit($fresh->customer_id, $beesDebited, 'checkout_cancel_refund', $fresh->reference);
                 $snap['blits_refunded'] = true;
+                $fresh->update(['cart_snapshot' => $snap]);
+            }
+            // Store credit put towards it comes back the same way, once.
+            $creditDebited = (int) ($snap['credit_debited'] ?? 0);
+            if ($creditDebited > 0 && empty($snap['credit_refunded']) && $fresh->customer_id) {
+                StoreCredit::credit($fresh->customer_id, $creditDebited, 'checkout_return', 'order-return-' . $fresh->reference . '-' . $fresh->id, $fresh->reference);
+                $snap['credit_refunded'] = true;
                 $fresh->update(['cart_snapshot' => $snap]);
             }
         }
@@ -171,10 +197,13 @@ class PaymentOutcomes
                 'billing_address'  => $snap['billing_address']  ?? null,
                 'metadata'        => [
                     'blits_debited'     => (int) ($snap['blits_debited'] ?? 0),
+                    // The part of the total paid from store credit; a refund sends it back there.
+                    'credit_debited'    => (int) ($snap['credit_debited'] ?? 0),
                     // For reconciliation and disputes: the gateway's own reference (Paynow's
                     // paynowreference, Velocity's TXN number), as the statement shows it.
                     'payment_gateway'   => $session->provider,
                     'payment_reference' => $session->provider_reference,
+                    'contact'           => $snap['contact'] ?? null,
                 ],
             ]);
 

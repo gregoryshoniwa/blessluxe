@@ -47,6 +47,22 @@ class AdminPaymentsController extends Controller
         return $this->shape();
     }
 
+    /** GET /api/admin/store-credit — the switches, the limits, and what the shop owes. */
+    public function storeCredit()
+    {
+        return ['settings' => \App\Services\StoreCredit::settings(), 'limits' => \App\Services\StoreCredit::LIMITS, 'outstanding' => \App\Services\StoreCredit::outstanding()];
+    }
+
+    /** PUT /api/admin/store-credit — amounts in cents, each held inside StoreCredit::LIMITS. */
+    public function updateStoreCredit(Request $request)
+    {
+        $rules = ['enabled' => ['sometimes', 'boolean'], 'vouchers' => ['sometimes', 'boolean']];
+        foreach (\App\Services\StoreCredit::LIMITS as $k => [$lo, $hi]) $rules[$k] = ['sometimes', 'integer', "min:{$lo}", "max:{$hi}"];
+        \App\Services\StoreCredit::setConfig($request->validate($rules));
+
+        return $this->storeCredit();
+    }
+
     /** POST /api/admin/payments/reconcile — ask the gateways about anything still pending. */
     public function reconcile()
     {

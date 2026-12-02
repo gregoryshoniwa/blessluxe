@@ -215,6 +215,9 @@ class CartController extends Controller
                 'quantity'     => $line->quantity,
                 'unit_price'   => $line->unit_price,
                 'line_total'   => $line->unit_price * $line->quantity,
+                // A size held in a series: it is imported with the run and handed
+                // over when it lands, so it asks for no delivery address now.
+                'series'       => (bool) ($line->metadata['pack_slot_id'] ?? null),
                 // Local stock is already in Zimbabwe and is never charged courier
                 // shipping; imported stock is carried in by a courier the buyer picks.
                 'sourcing'     => $product?->sourcing ?? 'local',
@@ -233,6 +236,8 @@ class CartController extends Controller
             'id'         => $cart->id,
             'items'      => $items,
             'item_count' => (int) $items->sum('quantity'),
+            // Nothing but series sizes → checkout needs contact details only.
+            'series_only' => $items->isNotEmpty() && $items->every(fn ($i) => $i['series']),
             'subtotal'   => $subtotal,
             'currency_code' => 'usd',
             'shipping'   => [

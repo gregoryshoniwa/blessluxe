@@ -12,10 +12,13 @@ use App\Services\Exclusivity;
 use App\Services\PaymentOutcomes;
 use App\Services\Payments\PaymentIntent;
 use App\Services\Payments\Payments;
+use App\Services\Payments\StatusResult;
+use App\Services\StoreCredit;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
 
 /**
  * Checkout payments, whichever gateway takes them.
@@ -62,67 +65,116 @@ class PaymentController extends Controller
             'auth_phone'        => ['nullable', 'string'],
             'auth_name'         => ['nullable', 'string'],
             'bees_to_use'       => ['nullable', 'integer', 'min:0'],
+            'credit_to_use'     => ['nullable', 'integer', 'min:0'],          // cents of store credit
             self::LEGACY_POINTS_FIELD => ['nullable', 'integer', 'min:0'],
         ]);
         $email = strtolower(trim((string) ($data['email'] ?? $customer?->email ?? '')));
         if ($email === '') return response()->json(['error' => 'Email is required for checkout.'], 422);
 
-        $resolved = Payments::resolveOption($data['option'] ?? null);
-        if (! $resolved) return response()->json(['error' => "Payments aren't available right now. Please try again shortly."], 503);
-        [$gateway, $method] = $resolved;
-        $phone = trim((string) ($data['phone'] ?? $data['auth_phone'] ?? ''));
-        if (in_array('phone', $gateway->needs($method), true) && $phone === '') {
-            return response()->json(['errors' => ['phone' => ['Enter the phone number that will pay.']]], 422);
-        }
-
         $subtotal = (int) $lines->sum(fn ($l) => $l->unit_price * $l->quantity);
 
-        // ─── Bees redemption ──────────────────────────────────────────────
-        // Debited now with an idempotency key from the reference, so a retried
-        // initiate can't double-charge; given back if the start fails.
+        // ─── What will be paid with what — worked out BEFORE anything is taken ─
+        // Bees come off the price; store credit then pays part or all of what's
+        // left; a gateway is only needed for the remainder.
         $reference = Payments::reference();
-        $beesDebited = 0; $discountCents = 0;
         $beesWanted = (int) ($data['bees_to_use'] ?? $data[self::LEGACY_POINTS_FIELD] ?? 0);
-        if ($beesWanted > 0 && $customer) {
-            $preview = Bees::previewDiscount($beesWanted, $subtotal, (int) $customer->loyalty_points);
-            if ($preview['bees'] > 0) {
-                $beesDebited = Bees::debit($customer->id, $preview['bees'], 'checkout_redeem', 'bees-checkout-' . $reference, $reference)['blits_debited'];
-                $discountCents = $preview['discount_cents'];
+        $preview = $beesWanted > 0 && $customer ? Bees::previewDiscount($beesWanted, $subtotal, (int) $customer->loyalty_points) : ['bees' => 0, 'discount_cents' => 0];
+        $discountCents = $preview['bees'] > 0 ? (int) $preview['discount_cents'] : 0;
+
+        $total = max(0, $subtotal - $discountCents);                 // the goods: what the order is worth
+        if ($total <= 0) return response()->json(['error' => 'Order total must be greater than zero.'], 422);
+
+        $creditPlan = StoreCredit::usable($customer, (int) ($data['credit_to_use'] ?? 0), $total);
+        $due = $total - $creditPlan;                                 // what a gateway must still collect
+
+        $gateway = null; $method = null;
+        $phone = trim((string) ($data['phone'] ?? $data['auth_phone'] ?? ''));
+        if ($due > 0) {
+            $resolved = Payments::resolveOption($data['option'] ?? null);
+            if (! $resolved) return response()->json(['error' => "Payments aren't available right now. Please try again shortly."], 503);
+            [$gateway, $method] = $resolved;
+            if (in_array('phone', $gateway->needs($method), true) && $phone === '') {
+                return response()->json(['errors' => ['phone' => ['Enter the phone number that will pay.']]], 422);
             }
         }
-        $giveBeesBack = function (string $why) use ($beesDebited, $customer, $reference) {
+
+        // ─── Take them ────────────────────────────────────────────────────
+        // Each with an idempotency key from the reference, so a retried
+        // initiate can't double-charge; each given back if the start fails.
+        $beesDebited = 0; $creditDebited = 0;
+        try {
+            if ($preview['bees'] > 0) {
+                $beesDebited = Bees::debit($customer->id, $preview['bees'], 'checkout_redeem', 'bees-checkout-' . $reference, $reference)['blits_debited'];
+            }
+            if ($creditPlan > 0) {
+                $creditDebited = StoreCredit::debit($customer->id, $creditPlan, 'order', 'order-' . $reference, $reference);
+            }
+        } catch (\RuntimeException $e) {
+            // A balance moved between the preview and now (another tab). Nothing is kept.
+            if ($beesDebited > 0) Bees::credit($customer->id, $beesDebited, 'checkout_start_failed_refund', $reference);
+
+            return response()->json(['error' => 'Your balance changed — please check the summary and try again.'], 409);
+        }
+        $giveBack = function (string $why) use ($beesDebited, $creditDebited, $customer, $reference) {
             if ($beesDebited > 0 && $customer) Bees::credit($customer->id, $beesDebited, $why, $reference);
+            if ($creditDebited > 0 && $customer) StoreCredit::credit($customer->id, $creditDebited, 'checkout_return', 'order-return-' . $reference, $reference);
         };
 
-        $total = max(0, $subtotal - $discountCents);
-        if ($total <= 0) {
-            $giveBeesBack('checkout_zero_total_refund');
-
-            return response()->json(['error' => 'Order total must be greater than zero.'], 422);
-        }
-
-        $intent = new PaymentIntent(
-            reference: $reference, kind: 'order', amountCents: $total, currency: 'usd',
-            email: $email, phone: $phone ?: null, name: $data['auth_name'] ?? null, method: $method,
-            description: 'BLESSLUXE order', returnUrl: Payments::returnUrl($reference),
-        );
         $snapshot = [
             'cart_id'  => $cart->id,
             'items'    => $lines->map(fn ($l) => ['variant_id' => $l->variant_id, 'quantity' => $l->quantity, 'unit_price' => $l->unit_price, 'metadata' => $l->metadata])->values()->all(),
-            'subtotal' => $subtotal, 'discount_total' => $discountCents, 'total' => $total, 'blits_debited' => $beesDebited,
+            // `total` stays the goods amount whatever paid for it; the gateway's
+            // share is the session's own `amount`.
+            'subtotal' => $subtotal, 'discount_total' => $discountCents, 'total' => $total, 'blits_debited' => $beesDebited, 'credit_debited' => $creditDebited,
             'shipping_address' => $data['shipping_address'] ?? null, 'billing_address' => $data['billing_address'] ?? null, 'region_id' => $data['region_id'] ?? null,
+            // Who to ring about this order. For a guest it is all we know of them,
+            // and a series bought with contact details only has no address to read.
+            'contact' => array_filter(['name' => trim((string) ($data['auth_name'] ?? '')), 'phone' => trim((string) ($data['auth_phone'] ?? $data['phone'] ?? ''))]),
         ];
+
+        // ─── Credit covered all of it: no gateway, the order exists now ───
+        if ($due === 0) {
+            try {
+                $session = PaymentSession::create([
+                    'id' => 'payses_' . Str::random(20), 'reference' => $reference, 'provider' => 'store_credit', 'method' => 'store_credit',
+                    'kind' => 'order', 'status' => 'pending', 'amount' => 0, 'currency_code' => 'usd', 'email' => $email,
+                    'customer_id' => $customer->id, 'cart_snapshot' => $snapshot,
+                ]);
+                PaymentOutcomes::apply($session, new StatusResult($reference, StatusResult::PAID, 'store_credit'));
+            } catch (\Throwable $e) {
+                Log::error('[payments initiate] store credit order failed: ' . $e->getMessage(), ['exception' => $e]);
+                if (empty($session) || ! $session->fresh()?->order_id) {
+                    $giveBack('checkout_start_failed_refund');
+                    if (! empty($session)) $session->update(['status' => 'failed']);
+
+                    return response()->json(['error' => 'Could not place the order. Nothing was taken — please try again.'], 500);
+                }
+            }
+            $order = Order::find($session->fresh()->order_id);
+
+            return [
+                'reference' => $reference, 'session_id' => $session->id, 'paid' => true,
+                'redirect_url' => null, 'browser_url' => null, 'instruction' => null, 'popup' => null,
+                'return_path' => '/checkout/confirmation?order=' . urlencode($order?->order_number ?? $reference),
+            ];
+        }
+
+        $intent = new PaymentIntent(
+            reference: $reference, kind: 'order', amountCents: $due, currency: 'usd',
+            email: $email, phone: $phone ?: null, name: $data['auth_name'] ?? null, method: $method,
+            description: 'BLESSLUXE order', returnUrl: Payments::returnUrl($reference),
+        );
 
         try {
             [$session, $result] = Payments::start($gateway, $intent, $snapshot, $customer?->id);
         } catch (\Throwable $e) {
             Log::error('[payments initiate] ' . $e->getMessage(), ['gateway' => $gateway->id(), 'exception' => $e]);
-            $giveBeesBack('checkout_start_failed_refund');
+            $giveBack('checkout_start_failed_refund');
 
             return response()->json(['error' => 'Could not start the payment. Please try again.'], 500);
         }
         if (! $session) {
-            $giveBeesBack('checkout_start_failed_refund');
+            $giveBack('checkout_start_failed_refund');
 
             return response()->json(['error' => $result->error], 502);
         }
@@ -197,7 +249,7 @@ class PaymentController extends Controller
             'reference'       => $session->reference,
             'status'          => $session->status,
             'provider'        => $session->provider,
-            'provider_label'  => $gateway?->label() ?? ucfirst($session->provider),
+            'provider_label'  => $gateway?->label() ?? ($session->provider === 'store_credit' ? 'Store credit' : ucfirst($session->provider)),
             'method'          => $session->method,
             'provider_status' => $session->provider_status,
             'instruction'     => $session->status === 'pending' ? (($session->provider_meta ?? [])['instruction'] ?? null) : null,
@@ -205,6 +257,8 @@ class PaymentController extends Controller
             'reason'          => in_array($session->status, ['failed', 'cancelled'], true) ? (($session->provider_meta ?? [])['error_message'] ?? null) : null,
             'amount'          => $session->amount,
             'currency_code'   => $session->currency_code,
+            // order | credit_topup | gift_voucher | … — where the return page sends them next.
+            'kind'            => $session->kind,
             'order_id'        => $session->order_id,
             'updated_at'      => optional($session->updated_at)->toIso8601String(),
         ]];

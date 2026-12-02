@@ -69,6 +69,8 @@ class AdminProductController extends Controller
             'status'      => $product->status,
             // Decides whether this product attracts a courier fee at all.
             'sourcing'    => $product->sourcing,
+            'supplier_id' => $product->supplier_id,
+            'origin_country' => $product->origin_country,
             'default_courier_id' => $product->default_courier_id,
             'catalogue_ids' => $product->catalogues->pluck('id'),
             'variants'    => $product->variants->map(fn ($v) => [
@@ -151,6 +153,8 @@ class AdminProductController extends Controller
             'thumbnail'     => ['sometimes', 'nullable', 'string'],
             'status'        => ['sometimes', Rule::in(['draft', 'published'])],
             'sourcing'      => ['sometimes', Rule::in(['local', 'import'])],
+            // Who it comes from — what the per-supplier order list is grouped by.
+            'supplier_id'   => ['sometimes', 'nullable', 'string', 'exists:suppliers,id'],
             'default_courier_id' => ['sometimes', 'nullable', 'string'],
             'catalogue_ids' => ['sometimes', 'array'],
             'catalogue_ids.*' => ['string', 'exists:catalogues,id'],

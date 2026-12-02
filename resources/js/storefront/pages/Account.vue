@@ -3,16 +3,17 @@ import { api } from '../../lib/api.js';
 import { authStore } from '../auth-store.js';
 import { confirmDialog, toast } from '../../lib/dialog.js';
 import { wishlist } from '../wishlist-store.js';
+import AccountCredit from '../components/AccountCredit.vue';
 import {
     LayoutGrid, Package, Sparkles, RotateCcw, TrendingUp, MapPin, Heart,
-    ArrowRight, ExternalLink, ChevronRight, ShoppingBag,
+    ArrowRight, ExternalLink, ChevronRight, ShoppingBag, Wallet,
 } from 'lucide-vue-next';
 
 export default {
     name: 'AccountPage',
     components: {
         LayoutGrid, Package, Sparkles, RotateCcw, TrendingUp, MapPin, Heart,
-        ArrowRight, ExternalLink, ChevronRight, ShoppingBag,
+        ArrowRight, ExternalLink, ChevronRight, ShoppingBag, Wallet, AccountCredit,
     },
     data() {
         return {
@@ -41,6 +42,8 @@ export default {
                 { id: 'overview',     label: 'Overview',     icon: 'LayoutGrid' },
                 { id: 'transactions', label: 'Orders',       icon: 'Package' },
                 { id: 'bees',        label: 'Bees',        icon: 'Sparkles' },
+                // Store credit — dropped again below if staff have it switched off.
+                { id: 'credit',       label: 'Store credit', icon: 'Wallet' },
                 { id: 'returns',      label: 'Returns',      icon: 'RotateCcw' },
                 { id: 'affiliate',    label: 'Affiliate',    icon: 'TrendingUp' },
                 { id: 'addresses',    label: 'Addresses',    icon: 'MapPin' },
@@ -120,6 +123,14 @@ export default {
         else if (v === 'expired') this.verifyState = 'That link expired. Send a new one below.';
         else if (v) this.verifyState = 'That link is invalid. Send a new one below.';
         await this.loadMe();
+        // The Store credit tab only exists while staff have it switched on —
+        // a tab that opens onto "not available" is worse than no tab.
+        try {
+            if (!(await api.get('/api/store/credit/options')).credit?.enabled) throw new Error('off');
+        } catch {
+            this.tabs = this.tabs.filter((t) => t.id !== 'credit');
+            if (this.activeTab === 'credit') this.activeTab = 'overview';
+        }
         // If we landed via "Request return" deep link, hydrate the form.
         if (this.activeTab === 'returns') {
             await this.loadReturns();
@@ -548,6 +559,10 @@ export default {
                                 <div class="flex justify-between py-2"><dt class="text-black/55">Last login</dt><dd>{{ customer.last_login_at || '—' }}</dd></div>
                             </dl>
                         </section>
+                    </div>
+                    <div v-else-if="activeTab === 'credit'">
+                        <h2 class="font-display text-xl tracking-widest uppercase mb-4">Store credit</h2>
+                        <AccountCredit />
                     </div>
                     <div v-else-if="activeTab === 'bees'">
                         <h2 class="font-display text-xl tracking-widest uppercase mb-4">Bees</h2>

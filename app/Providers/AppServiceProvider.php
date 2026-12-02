@@ -40,6 +40,9 @@ class AppServiceProvider extends ServiceProvider
             'product-engage' => 20, 'product-tap' => 120, 'product-read' => 180,
             // The series chat: a page polls every 8s, a person posts far less often.
             'series-talk' => 30, 'series-read' => 240,
+            // Starting a top-up or a voucher payment; and trying a voucher code —
+            // few a minute, so codes can't be guessed at speed.
+            'credit-pay' => 10, 'credit-redeem' => 6,
         ] as $name => $perMinute) {
             \Illuminate\Support\Facades\RateLimiter::for($name, fn (\Illuminate\Http\Request $request) => \Illuminate\Cache\RateLimiting\Limit::perMinute($perMinute)
                 ->by($name . '|' . (Auth::guard('customer')->id() ?: $request->ip())));

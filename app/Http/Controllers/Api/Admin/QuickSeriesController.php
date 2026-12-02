@@ -96,6 +96,47 @@ class QuickSeriesController extends Controller
             ->whereColumn('m.product_id', $productColumn)->where('cat.heading_id', $heading));
     }
 
+    /**
+     * POST /api/admin/quick/catalogues  { heading_id, name }
+     *
+     * A new sub-category under a department — "Men › Tracksuits" — made from
+     * the form, so filing a series never means leaving it. The address is
+     * worked out here. Asking for one that already exists hands that one back
+     * rather than making a second "Shoes" under Men.
+     */
+    public function addCatalogue(Request $request)
+    {
+        $d = $request->validate([
+            'heading_id' => ['required', 'string', Rule::exists('headings', 'id')->where(fn ($q) => $q->where('is_sale', false))],
+            'name'       => ['required', 'string', 'min:2', 'max:60'],
+        ]);
+        $name = trim(preg_replace('/\s+/', ' ', $d['name']));
+        $heading = \Illuminate\Support\Facades\DB::table('headings')->where('id', $d['heading_id'])->first(['id', 'name', 'handle']);
+
+        $existing = \App\Models\Catalogue::where('heading_id', $heading->id)->whereRaw('LOWER(name) = ?', [mb_strtolower($name)])->first();
+        if (! $existing) {
+            // "shoes" under Men and under Women can't share an address.
+            $base = \Illuminate\Support\Str::slug($name) ?: 'category';
+            $handle = $base;
+            if (\App\Models\Catalogue::where('handle', $handle)->exists()) $handle = \Illuminate\Support\Str::slug($heading->name) . '-' . $base;
+            for ($i = 2; \App\Models\Catalogue::where('handle', $handle)->exists(); $i++) $handle = \Illuminate\Support\Str::slug($heading->name) . "-{$base}-{$i}";
+
+            $existing = \App\Models\Catalogue::create([
+                'id'         => 'cat_' . \Illuminate\Support\Str::random(12),
+                'heading_id' => $heading->id,
+                'name'       => $name,
+                'handle'     => $handle,
+                'rank'       => (int) \App\Models\Catalogue::where('heading_id', $heading->id)->max('rank') + 1,
+                'is_active'  => true,
+            ]);
+        }
+
+        return [
+            'catalogue'  => ['id' => $existing->id, 'label' => "{$heading->name} › {$existing->name}"],
+            'catalogues' => QuickSeries::catalogues(),
+        ];
+    }
+
     /** POST /api/admin/quick/series/read  { shots[] } — fills the form; saves nothing. */
     public function read(Request $request)
     {

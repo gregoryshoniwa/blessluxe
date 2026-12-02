@@ -30,6 +30,10 @@ export default {
             beesToUse: 0,       // slider value
             beesPreview: null,  // server-confirmed { bees, discount_cents, reason }
             previewing: false,
+            // Store credit: money this account paid in advance. Null for a guest
+            // or while staff have it switched off.
+            credit: null,       // { balance }
+            useCredit: false,
         };
     },
     computed: {
@@ -46,10 +50,16 @@ export default {
          * order total plus its charge, so the customer must see that before
          * they approve it. Mirrors Payments::quote() on the server.
          */
+        /** Store credit put towards this order: all of the balance, up to what's owed. */
+        creditCents() { return this.useCredit && this.credit ? Math.min(this.credit.balance, this.totalCents) : 0; },
+        /** What a gateway still has to collect once credit has paid its part. */
+        dueCents() { return this.totalCents - this.creditCents; },
+        /** Credit covers everything: no gateway is involved at all. */
+        creditCovers() { return this.creditCents > 0 && this.dueCents === 0; },
         surchargeLines() {
             const r = this.chosen?.surcharge;
-            if (!r?.percent) return [];
-            const charge = Math.round(this.totalCents * r.percent / 100);
+            if (!r?.percent || this.creditCovers) return [];
+            const charge = Math.round(this.dueCents * r.percent / 100);
             if (charge <= 0) return [];
             const out = [{ label: `${r.label} (${this.pct(r.percent)}%)`, cents: charge }];
             const tax = r.tax_percent > 0 ? Math.round(charge * r.tax_percent / 100) : 0;
@@ -58,7 +68,7 @@ export default {
             return out;
         },
         feesCents() { return this.surchargeLines.reduce((n, l) => n + l.cents, 0); },
-        payTotalCents() { return this.totalCents + this.feesCents; },
+        payTotalCents() { return this.dueCents + this.feesCents; },
         payTotal() { return (this.payTotalCents / 100).toFixed(2); },
         /** VAT already inside the price, not added to it — what Zimbabwe requires us to show. */
         taxIncludedCents() {
@@ -79,12 +89,13 @@ export default {
             return this.options.length === 1 && this.gatewayLogo(this.options[0]) ? this.options[0] : null;
         },
         payLabel() {
+            if (this.creditCovers) return this.submitting ? 'Placing your order…' : 'Place order';
             if (this.submitting) return this.promptsPhone ? 'Sending the prompt…' : `Redirecting to ${this.chosen?.label || 'payment'}…`;
             return `Pay $${this.payTotal}`;
         },
         readyToPay() {
             const d = this.draft;
-            return d.email && d.shipping_address?.address1 && d.shipping_address?.city;
+            return d.email && (d.contact_only || (d.shipping_address?.address1 && d.shipping_address?.city));
         },
         canUseBees() {
             return this.bees && this.beesSettings?.enabled && this.bees.balance > 0 && this.subtotalCents > 0;
@@ -99,11 +110,13 @@ export default {
     },
     async mounted() {
         try {
-            const [cartRes, beesRes, optRes] = await Promise.all([
+            const [cartRes, beesRes, optRes, creditRes] = await Promise.all([
                 api.get('/api/store/cart'),
                 api.get('/api/account/bees').catch(() => ({ bees: null, settings: null })),
                 api.get('/api/store/payments/options').catch(() => ({ options: [] })),
+                api.get('/api/account/credit').catch(() => null),
             ]);
+            if (creditRes?.credit?.enabled && creditRes.balance > 0) this.credit = { balance: creditRes.balance };
             this.cart = cartRes.cart;
             this.options = optRes.options || [];
             this.tax = optRes.tax || null;
@@ -187,10 +200,10 @@ export default {
         },
         pct(n) { return String(Number(n)).replace(/\.0+$/, ''); },
         async pay() {
-            if (!this.chosen) return;
+            if (!this.chosen && !this.creditCovers) return;
             this.phoneError = '';
             if (this.needsPhone && !this.askPhone) this.phone = this.draft.phone;
-            if (this.needsPhone && !this.phoneLooksValid(this.phone)) {
+            if (!this.creditCovers && this.needsPhone && !this.phoneLooksValid(this.phone)) {
                 this.phoneRevealed = true;
                 this.phoneError = this.promptsPhone ? 'Enter the phone number that will pay, e.g. 077 123 4567.' : 'Enter a mobile number for your receipt, e.g. 077 123 4567.';
                 return;
@@ -208,10 +221,18 @@ export default {
                     email: this.draft.email,
                     auth_name: [this.draft.first_name, this.draft.last_name].filter(Boolean).join(' '),
                     auth_phone: this.draft.phone,
-                    shipping_address: this.draft.shipping_address,
+                    shipping_address: this.draft.contact_only ? null : this.draft.shipping_address,
                     bees_to_use: this.canUseBees ? this.beesToUse : 0,
+                    credit_to_use: this.creditCents,
                 };
                 const data = await api.post('/api/store/payments/initiate', payload);
+                // Store credit paid for all of it: the order already exists.
+                if (data.paid) {
+                    checkoutStore.clear();
+                    window.dispatchEvent(new CustomEvent('blessluxe:cart-updated'));
+                    this.$router.replace(data.return_path);
+                    return;
+                }
                 // A gateway set to open over our page: the shopper pays in a pop-up and never leaves the shop.
                 if (data.redirect_url && data.popup && await this.payInPopup(data)) return;
                 if (data.redirect_url) { window.location.href = data.redirect_url; return; }
@@ -327,8 +348,27 @@ export default {
                             </div>
                         </section>
 
+                        <!-- Store credit: money already paid in. One tick uses as much as the order needs. -->
+                        <section v-if="credit" class="border border-gold/20 p-4">
+                            <label class="flex items-start gap-3 cursor-pointer">
+                                <input type="checkbox" v-model="useCredit" class="mt-1 accent-gold w-4 h-4" />
+                                <span class="flex-1 min-w-0">
+                                    <span class="font-display text-base tracking-widest uppercase flex items-center gap-2"><Wallet class="w-4 h-4 text-gold" /> Use my store credit</span>
+                                    <span class="block text-sm text-black/60 mt-1">
+                                        You have {{ money(credit.balance) }}.
+                                        <template v-if="useCredit && creditCovers">It covers this order — nothing else to pay.</template>
+                                        <template v-else-if="useCredit">{{ money(creditCents) }} comes off, and you pay the remaining {{ money(dueCents) }} below.</template>
+                                    </span>
+                                </span>
+                            </label>
+                        </section>
+
+                        <p v-if="creditCovers" class="border border-emerald-200 bg-emerald-50 text-emerald-800 text-sm px-4 py-3 flex items-center gap-2">
+                            <Check class="w-4 h-4 flex-shrink-0" /> Paid in full with store credit. Press Place order to finish.
+                        </p>
+
                         <!-- One hosted gateway is the only way to pay: nothing to choose, so it gets the room to say what happens next. -->
-                        <section v-if="soleGateway" class="border-2 border-gold grid sm:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]" aria-label="How you will pay">
+                        <section v-else-if="soleGateway" class="border-2 border-gold grid sm:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]" aria-label="How you will pay">
                             <div class="bg-black flex flex-col items-center justify-center gap-6 px-8 py-8 sm:py-10">
                                 <template v-for="(l, i) in gatewayLogo(soleGateway).logos" :key="l.src">
                                     <span v-if="i" class="block w-16 h-px bg-gold/60" aria-hidden="true"></span>
@@ -430,12 +470,16 @@ export default {
                                 <span>Bees ({{ beesPreview.bees }})</span>
                                 <span>-${{ discount }}</span>
                             </div>
+                            <div v-if="creditCents > 0" class="flex justify-between text-emerald-600">
+                                <span>Store credit</span>
+                                <span>-{{ money(creditCents) }}</span>
+                            </div>
                             <div v-for="l in surchargeLines" :key="l.label" class="flex justify-between">
                                 <span class="text-black/60">{{ l.label }}</span>
                                 <span>{{ money(l.cents) }}</span>
                             </div>
                             <div class="flex justify-between pt-2 border-t border-gold/20 text-base font-semibold">
-                                <span>Total</span>
+                                <span>{{ creditCents > 0 ? 'To pay now' : 'Total' }}</span>
                                 <span>${{ payTotal }}</span>
                             </div>
                             <p v-if="feesCents > 0" class="text-xs text-black/50">
@@ -449,7 +493,7 @@ export default {
                         <!-- Pay sits under the total it charges, and rides the sticky panel. -->
                         <button
                             @click="pay"
-                            :disabled="submitting || loading || !chosen"
+                            :disabled="submitting || loading || (!chosen && !creditCovers)"
                             :class="['flex items-center justify-center gap-2 w-full bg-gold text-white py-4 mt-6 text-xs font-semibold tracking-[0.3em] uppercase transition-colors', submitting ? 'cursor-wait' : 'hover:bg-gold-dark disabled:opacity-50']"
                         >
                             <!-- Working, not broken: the button keeps its colour and spins. -->

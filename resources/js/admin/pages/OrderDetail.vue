@@ -164,8 +164,9 @@ export default {
                 <aside class="space-y-4">
                     <section class="bg-white border border-zinc-200 p-4">
                         <p class="text-xs tracking-widest uppercase text-zinc-500 mb-2 inline-flex items-center gap-1"><User class="w-3 h-3" /> Customer</p>
-                        <p class="font-medium">{{ data.order.customer?.name || '—' }}</p>
+                        <p class="font-medium">{{ data.order.customer?.name || data.order.metadata?.contact?.name || '—' }} <span v-if="!data.order.customer" class="text-[10px] tracking-widest uppercase text-zinc-400 ml-1">Guest</span></p>
                         <p class="text-sm text-zinc-600">{{ data.order.email }}</p>
+                        <p v-if="data.order.metadata?.contact?.phone" class="text-sm text-zinc-600">{{ data.order.metadata.contact.phone }}</p>
                         <p v-if="data.order.customer" class="text-xs text-zinc-500 mt-2">
                             <Sparkles class="w-3 h-3 inline -mt-0.5" /> {{ data.order.customer.loyalty_points }} Bees
                         </p>

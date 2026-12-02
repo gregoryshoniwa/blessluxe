@@ -44,7 +44,8 @@ export default {
     emits: ['saved'],
     data() {
         return {
-            opts: { catalogues: [], suppliers: [], origins: [], open_days: [], defaults: {}, reader: true },
+            opts: { catalogues: [], headings: [], suppliers: [], origins: [], open_days: [], defaults: {}, reader: true },
+            cat: { open: false, heading_id: '', name: '', saving: false },
             form: blank(),
             shots: [],            // screenshots for the reader: { file, url }
             photos: [],           // the product photos: { file, url }
@@ -198,6 +199,21 @@ export default {
         removeRun(r) { this.form.size_runs.splice(r, 1); this.sizeDraft.splice(r, 1); if (!this.form.size_runs.length) this.addRun(); },
         usePreset(p) { this.form.size_runs = p.runs.map((r) => [...r]); this.sizeDraft = p.runs.map(() => ''); },
 
+        /** A new sub-category under a department, made here and chosen straight away. */
+        async addCatalogue() {
+            if (this.cat.saving || !this.cat.heading_id || this.cat.name.trim().length < 2) return;
+            this.cat.saving = true;
+            try {
+                const r = await api.post('/api/admin/quick/catalogues', { heading_id: this.cat.heading_id, name: this.cat.name.trim() });
+                this.opts.catalogues = r.catalogues;
+                this.form.catalogue_ids = [r.catalogue.id];
+                this.cat = { open: false, heading_id: '', name: '', saving: false };
+                toast(`${r.catalogue.label} is ready`);
+            } catch (e) {
+                toast((e.payload?.errors && Object.values(e.payload.errors)[0]?.[0]) || 'Could not add that sub-category.', { tone: 'error' });
+                this.cat.saving = false;
+            }
+        },
         pickSupplier(s) { this.form.supplier = { id: s.id, name: s.name, phone: s.phone || '', link: s.link || '' }; if (s.country) this.form.origin = s.country; },
         onSupplierName() {
             const m = this.supplierMatch;
@@ -291,13 +307,26 @@ export default {
                         <span class="text-xs text-zinc-600">Description</span>
                         <textarea v-model="form.description" rows="4" maxlength="3000" class="border border-zinc-300 px-3 py-2 text-sm"></textarea>
                     </label>
-                    <label class="flex flex-col gap-1">
-                        <span class="text-xs text-zinc-600">Where it goes in the shop</span>
-                        <select :value="form.catalogue_ids[0] || ''" @change="form.catalogue_ids = $event.target.value ? [$event.target.value] : []" class="border border-zinc-300 px-3 py-2 text-sm bg-white">
+                    <div class="flex flex-col gap-1">
+                        <label for="quick-where" class="text-xs text-zinc-600">Where it goes in the shop</label>
+                        <select id="quick-where" :value="form.catalogue_ids[0] || ''" @change="form.catalogue_ids = $event.target.value ? [$event.target.value] : []" class="border border-zinc-300 px-3 py-2 text-sm bg-white">
                             <option value="">— Choose —</option>
                             <option v-for="c in opts.catalogues" :key="c.id" :value="c.id">{{ c.label }}</option>
                         </select>
-                    </label>
+                        <button v-if="!cat.open" type="button" @click="cat.open = true" class="self-start text-xs text-gold-dark underline hover:text-black">+ New sub-category</button>
+                        <div v-else class="border border-zinc-200 bg-zinc-50 p-2 flex flex-col gap-2">
+                            <select v-model="cat.heading_id" class="border border-zinc-300 px-2 py-2 text-sm bg-white" aria-label="Department">
+                                <option value="">Department…</option>
+                                <option v-for="h in opts.headings" :key="h.id" :value="h.id">{{ h.name }}</option>
+                            </select>
+                            <input v-model="cat.name" @keydown.enter.prevent="addCatalogue" maxlength="60" placeholder="e.g. Tracksuits" class="border border-zinc-300 px-2 py-2 text-sm" aria-label="Sub-category name" />
+                            <div class="flex items-center gap-3">
+                                <button type="button" @click="addCatalogue" :disabled="cat.saving || !cat.heading_id || cat.name.trim().length < 2" class="bg-black text-white px-3 py-2 text-xs tracking-widest uppercase disabled:opacity-40">{{ cat.saving ? 'Adding…' : 'Add' }}</button>
+                                <button type="button" @click="cat.open = false" class="text-xs text-zinc-500 underline">Cancel</button>
+                            </div>
+                            <p class="text-[11px] text-zinc-500">It appears in the shop menu and as a filter on the Series page as soon as something open is filed in it.</p>
+                        </div>
+                    </div>
                     <label class="flex flex-col gap-1">
                         <span class="text-xs text-zinc-600">Supplier's code <span class="text-zinc-400">(optional)</span></span>
                         <input v-model="form.reference" maxlength="60" placeholder="e.g. 2095" class="border border-zinc-300 px-3 py-2 text-sm" />

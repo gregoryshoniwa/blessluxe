@@ -14,6 +14,7 @@ const routes = [
     { path: '/shop/series/:code', redirect: (to) => `/shop/series/${to.params.code}` },
     { path: '/shop/:handle', name: 'product', component: () => import('./pages/ProductDetail.vue'), meta: { crumbs: [{ label: 'Shop', to: '/shop' }] } },
     { path: '/cart', name: 'cart', component: () => import('./pages/Cart.vue'), meta: { crumbs: [{ label: 'Bag' }] } },
+    { path: '/gift-voucher', name: 'gift-voucher', component: () => import('./pages/GiftVoucher.vue'), meta: { crumbs: [{ label: 'Gift voucher' }] } },
     { path: '/wishlist', name: 'wishlist', component: () => import('./pages/Wishlist.vue'), meta: { crumbs: [{ label: 'Wishlist' }] } },
     { path: '/checkout', name: 'checkout-info', component: () => import('./pages/CheckoutInfo.vue'), meta: { crumbs: false } },
     { path: '/checkout/shipping', name: 'checkout-shipping', component: () => import('./pages/CheckoutShipping.vue'), meta: { crumbs: false } },

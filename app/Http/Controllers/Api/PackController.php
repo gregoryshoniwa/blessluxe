@@ -48,6 +48,54 @@ class PackController extends Controller
     }
 
     /** "RM" for Rudo Moyo. The most a public page ever says about a buyer. */
+    /**
+     * Two initials for a PAID size: the account's name, or — for someone who
+     * bought without one — the initials kept from the name they checked out with.
+     */
+    public static function slotInitials(PackSlot $slot): ?string
+    {
+        return self::initials($slot->customer) ?: ($slot->buyer_initials ?: null);
+    }
+
+    /** "Rudo Moyo" → "RM". */
+    public static function initialsOf(?string $name): ?string
+    {
+        $parts = preg_split('/\s+/', trim((string) $name), -1, PREG_SPLIT_NO_EMPTY) ?: [];
+        if (! $parts) return null;
+        $s = mb_strtoupper(mb_substr($parts[0], 0, 1) . (count($parts) > 1 ? mb_substr(end($parts), 0, 1) : ''));
+
+        return $s !== '' ? $s : null;
+    }
+
+    /**
+     * Who is acting on a size: the signed-in customer, and/or this browser's
+     * own holder token — a guest has only the second.
+     *
+     * @return array{0: ?string, 1: string}  [customer id, holder token]
+     */
+    private static function holder(Request $request): array
+    {
+        $token = $request->session()->get('series_holder');
+        if (! $token) {
+            $token = Str::random(40);
+            $request->session()->put('series_holder', $token);
+        }
+
+        return [optional(Auth::guard('customer')->user())->id, $token];
+    }
+
+    private static function holds(PackSlot|\stdClass $slot, ?string $customerId, ?string $token): bool
+    {
+        return ($customerId && $slot->customer_id === $customerId)
+            || ($token && $slot->holder_token && hash_equals((string) $slot->holder_token, $token));
+    }
+
+    /** One person, however many sizes: their account, else the order they paid on. */
+    private static function buyerKey(PackSlot $slot): string
+    {
+        return $slot->customer_id ?: ('o:' . ($slot->order_id ?: $slot->id));
+    }
+
     public static function initials($customer): ?string
     {
         if (! $customer) return null;
@@ -71,6 +119,7 @@ class PackController extends Controller
             ->update([
                 'status'        => 'available',
                 'customer_id'   => null,
+                'holder_token'  => null,
                 'reserved_until' => null,
                 'updated_at'    => now(),
             ]);
@@ -150,9 +199,9 @@ class PackController extends Controller
         $heroes = PackSlot::whereIn('pack_campaign_id', $ids)->whereNull('deleted_at')
             ->with(['variant.product:id,thumbnail,sourcing,rating_count,rating_sum,likes_count,purchases_count', 'variant.product.media'])
             ->orderBy('size_label')->get()->groupBy('pack_campaign_id');
-        $people = PackSlot::whereIn('pack_campaign_id', $ids)->where('status', 'paid')->whereNotNull('customer_id')
+        $people = PackSlot::whereIn('pack_campaign_id', $ids)->where('status', 'paid')
             ->with('customer:id,first_name,last_name')->get()->groupBy('pack_campaign_id')
-            ->map(fn ($rows) => $rows->unique('customer_id')->map(fn ($r) => self::initials($r->customer))->filter()->values()->all());
+            ->map(fn ($rows) => $rows->unique(fn ($r) => self::buyerKey($r))->map(fn ($r) => self::slotInitials($r))->filter()->values()->all());
 
         return [
             'categories' => self::facets($placedAll),
@@ -215,12 +264,12 @@ class PackController extends Controller
     {
         $ids = $open()->pluck('id');
 
-        $joins = PackSlot::whereIn('pack_campaign_id', $ids)->where('status', 'paid')->whereNotNull('customer_id')->whereNull('deleted_at')
+        $joins = PackSlot::whereIn('pack_campaign_id', $ids)->where('status', 'paid')->whereNull('deleted_at')
             ->with(['customer:id,first_name,last_name', 'campaign:id,public_code,title,pack_definition_id', 'campaign.definition:id,title'])
             ->orderByDesc('updated_at')->limit($limit)->get()
             ->map(fn ($s) => [
                 'kind'     => 'joined',
-                'initials' => self::initials($s->customer),
+                'initials' => self::slotInitials($s),
                 'size'     => $s->size_label,
                 'series'   => $s->campaign?->title ?: $s->campaign?->definition?->title,
                 'code'     => $s->campaign?->public_code,
@@ -316,6 +365,8 @@ class PackController extends Controller
         $this->reapExpired($campaign->id);
 
         $customerId = optional(Auth::guard('customer')->user())->id;
+        // Read only — a visitor who has never held a size gets no token here.
+        $token = request()->hasSession() ? request()->session()->get('series_holder') : null;
 
         $slots = PackSlot::query()
             ->where('pack_campaign_id', $campaign->id)
@@ -329,15 +380,15 @@ class PackController extends Controller
             ])
             ->orderBy('size_label')
             ->get()
-            ->map(function (PackSlot $s) use ($customerId) {
+            ->map(function (PackSlot $s) use ($customerId, $token) {
                 $price = optional($s->variant?->prices->first())->amount;
                 return [
                     'id'            => $s->id,
                     'status'        => $s->status,
-                    'is_mine'       => $customerId && $s->customer_id === $customerId,
+                    'is_mine'       => self::holds($s, $customerId, $token),
                     'size_label'    => $s->size_label,
                     'reserved_until'=> $s->reserved_until?->toIso8601String(),
-                    'buyer'         => $s->status === 'paid' ? self::initials($s->customer) : null,
+                    'buyer'         => $s->status === 'paid' ? self::slotInitials($s) : null,
                     'product' => [
                         'id'        => $s->variant?->product?->id,
                         'title'     => $s->variant?->product?->title,
@@ -388,9 +439,9 @@ class PackController extends Controller
                 // Who is already in: two initials each, paid sizes only, no names.
                 // It's the thing a stranger looks for before joining — "is anyone
                 // actually in this?" — and it gives nothing away.
-                'people'      => PackSlot::where('pack_campaign_id', $campaign->id)->where('status', 'paid')->whereNotNull('customer_id')
-                    ->with('customer:id,first_name,last_name')->get()->unique('customer_id')
-                    ->map(fn ($s) => self::initials($s->customer))->filter()->values()->all(),
+                'people'      => PackSlot::where('pack_campaign_id', $campaign->id)->where('status', 'paid')
+                    ->with('customer:id,first_name,last_name')->get()->unique(fn ($s) => self::buyerKey($s))
+                    ->map(fn ($s) => self::slotInitials($s))->filter()->values()->all(),
                 // Inherited from the piece, so the series page says what the
                 // product page says rather than starting a second scoreboard.
                 'reputation'  => self::reputation($slots->isNotEmpty() ? PackSlot::where('pack_campaign_id', $campaign->id)->with('variant.product')->first()?->variant?->product : null),
@@ -411,17 +462,16 @@ class PackController extends Controller
     }
 
     /**
-     * Claim a slot for the signed-in customer for the next 10 minutes.
+     * Claim a slot for the next 10 minutes — with or without an account. A
+     * guest holds it by a token kept in their session; a signed-in customer by
+     * both, so signing in mid-way doesn't lose the size.
      * Atomic: takes a row lock on the slot so two simultaneous reserves
      * for the same slot don't both succeed. Adds the variant to the cart
      * with `metadata.pack_slot_id` so checkout knows to flip it to paid.
      */
     public function reserve(Request $request, string $code, string $slotId)
     {
-        $customer = Auth::guard('customer')->user();
-        if (! $customer) {
-            return response()->json(['error' => 'Sign in to reserve a slot.'], 401);
-        }
+        [$customerId, $token] = self::holder($request);
 
         $campaign = PackCampaign::where('public_code', strtoupper($code))->whereNull('deleted_at')->first();
         if (! $campaign) return response()->json(['error' => 'Pack not found.'], 404);
@@ -434,7 +484,7 @@ class PackController extends Controller
         // abort(response()->json(...)) inside the transaction throws
         // HttpResponseException — DB::transaction rolls back, Laravel's
         // exception handler renders the JSON response. No try/catch needed.
-        $result = DB::transaction(function () use ($slotId, $campaign, $customer, $request) {
+        $result = DB::transaction(function () use ($slotId, $campaign, $customerId, $token, $request) {
             $slot = PackSlot::query()
                 ->where('id', $slotId)
                 ->where('pack_campaign_id', $campaign->id)
@@ -443,14 +493,15 @@ class PackController extends Controller
             if (! $slot) {
                 abort(response()->json(['error' => 'Slot not found.'], 404));
             }
-            $isMine = $slot->status === 'reserved' && $slot->customer_id === $customer->id;
+            $isMine = $slot->status === 'reserved' && self::holds($slot, $customerId, $token);
             if ($slot->status !== 'available' && ! $isMine) {
                 abort(response()->json(['error' => 'Sorry — someone else just claimed that slot.'], 409));
             }
 
             $slot->update([
                 'status'         => 'reserved',
-                'customer_id'    => $customer->id,
+                'customer_id'    => $customerId,
+                'holder_token'   => $token,
                 'reserved_until' => now()->addMinutes(self::RESERVATION_MINUTES),
             ]);
 
@@ -494,26 +545,23 @@ class PackController extends Controller
     /** Release a slot the customer is currently holding. */
     public function release(Request $request, string $code, string $slotId)
     {
-        $customer = Auth::guard('customer')->user();
-        if (! $customer) {
-            return response()->json(['error' => 'Sign in to release a slot.'], 401);
-        }
+        [$customerId, $token] = self::holder($request);
 
         $campaign = PackCampaign::where('public_code', strtoupper($code))->whereNull('deleted_at')->first();
         if (! $campaign) return response()->json(['error' => 'Pack not found.'], 404);
 
-        DB::transaction(function () use ($slotId, $campaign, $customer, $request) {
+        DB::transaction(function () use ($slotId, $campaign, $customerId, $token, $request) {
             $slot = PackSlot::query()
                 ->where('id', $slotId)
                 ->where('pack_campaign_id', $campaign->id)
-                ->where('customer_id', $customer->id)
                 ->where('status', 'reserved')
                 ->lockForUpdate()
                 ->first();
-            if (! $slot) return;
+            if (! $slot || ! self::holds($slot, $customerId, $token)) return;
             $slot->update([
                 'status'         => 'available',
                 'customer_id'    => null,
+                'holder_token'   => null,
                 'reserved_until' => null,
             ]);
             // Drop the matching cart line.
@@ -550,6 +598,13 @@ class PackController extends Controller
      */
     public static function markPaidForOrder(string $orderId, array $items, array $slotLineIds = []): void
     {
+        // A buyer without an account has no name to read initials from later, so
+        // they are taken now from the name on the order. Initials only — never
+        // the name itself — and they're what the board shows beside a paid size.
+        $order = DB::table('orders')->where('id', $orderId)->first(['customer_id', 'metadata']);
+        $contact = json_decode((string) ($order->metadata ?? ''), true)['contact'] ?? [];
+        $initials = $order && ! $order->customer_id ? self::initialsOf($contact['name'] ?? null) : null;
+
         // $items is the cart_snapshot items array — each may carry
         // metadata.pack_slot_id which we already passed through Paynow's
         // session. Flip each one to 'paid' and stamp the order link.
@@ -561,6 +616,9 @@ class PackController extends Controller
                 ->whereIn('status', ['reserved', 'available'])
                 ->update([
                     'status'         => 'paid',
+                    'buyer_initials' => $initials,
+                    // Held as a guest, paid signed in: the size becomes that account's.
+                    'customer_id'    => $order?->customer_id ? DB::raw('COALESCE(customer_id, ' . DB::getPdo()->quote($order->customer_id) . ')') : DB::raw('customer_id'),
                     'order_id'       => $orderId,
                     'line_item_id'   => $slotLineIds[$slotId] ?? null,
                     'reserved_until' => null,
@@ -620,6 +678,21 @@ class PackController extends Controller
                 );
             } catch (\Throwable $e) {
                 \Illuminate\Support\Facades\Log::warning('[series] could not notify a buyer it filled', ['campaign' => $campaignId, 'customer' => $customerId, 'error' => $e->getMessage()]);
+            }
+        }
+
+        // Buyers without an account have no bell to ring — they get the same
+        // news by email, at the address their receipt went to. One per order.
+        $guestOrders = DB::table('pack_slots as ps')->join('orders as o', 'o.id', '=', 'ps.order_id')
+            ->where('ps.pack_campaign_id', $campaignId)->where('ps.status', 'paid')
+            ->whereNull('ps.customer_id')->whereNull('ps.deleted_at')
+            ->distinct()->get(['o.id', 'o.email', 'o.order_number']);
+        foreach ($guestOrders as $o) {
+            if (! $o->email) continue;
+            try {
+                \Illuminate\Support\Facades\Mail::to($o->email)->send(new \App\Mail\SeriesFilledMail($title, $campaign->public_code, (string) $o->order_number));
+            } catch (\Throwable $e) {
+                \Illuminate\Support\Facades\Log::warning('[series] could not email a guest it filled', ['campaign' => $campaignId, 'order' => $o->id, 'error' => $e->getMessage()]);
             }
         }
     }

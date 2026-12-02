@@ -89,6 +89,13 @@ class OrderRefunds
                 $beesRefunded = $beesDebited;
             }
 
+            // 2b. The part paid from store credit goes back to store credit —
+            //     that IS the way it was paid. Once per order, whatever happens.
+            $creditDebited = (int) ($order->metadata['credit_debited'] ?? 0);
+            if ($creditDebited > 0 && $order->customer_id) {
+                StoreCredit::credit($order->customer_id, $creditDebited, 'order_refund', 'order-refund-' . $order->id, $order->order_number);
+            }
+
             // 3. Cancel affiliate sales for this order. Reverse the
             //    affiliate's running earnings only if the sale was still
             //    `pending` — paid sales already settled through a payout

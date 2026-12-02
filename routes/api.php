@@ -168,6 +168,10 @@ Route::prefix('store')->group(function () {
         Route::get ('/payments/status/{reference}',   [PaymentController::class, 'status']);
         // Buys a right, not goods — deliberately outside the cart flow.
         Route::post('/payments/exclusivity/{exclusivityId}', [PaymentController::class, 'initiateExclusivity']);
+
+        // Store credit and gift vouchers. A voucher needs no account to BUY.
+        Route::get ('/credit/options', [\App\Http\Controllers\Api\StoreCreditController::class, 'options']);
+        Route::post('/vouchers',       [\App\Http\Controllers\Api\StoreCreditController::class, 'buyVoucher'])->middleware('throttle:credit-pay');
         // Provider callbacks authenticate themselves (Paynow: SHA512 hash), so no CSRF.
         Route::post('/payments/{gateway}/webhook',    [PaymentController::class, 'webhook'])
             ->withoutMiddleware(\Illuminate\Foundation\Http\Middleware\VerifyCsrfToken::class);
@@ -361,6 +365,12 @@ Route::middleware('web')->prefix('account')->group(function () {
     // Show Room "My Products" (digitise the customer's own merch; same cap).
     // Saying something about a piece. Named limiters per action: a plain
     // throttle shares ONE counter per visitor, so hearts would use up comments.
+    // Store credit: money paid in advance, spendable only here. There is no
+    // route that sends it to another account or pays it out — keep it so.
+    Route::get   ('/credit',        [\App\Http\Controllers\Api\StoreCreditController::class, 'show']);
+    Route::post  ('/credit/topup',  [\App\Http\Controllers\Api\StoreCreditController::class, 'topUp'])->middleware('throttle:credit-pay');
+    Route::post  ('/credit/redeem', [\App\Http\Controllers\Api\StoreCreditController::class, 'redeem'])->middleware('throttle:credit-redeem');
+
     Route::post  ('/series/{code}/talk',         [SeriesTalkController::class, 'store'])->middleware('throttle:series-talk');
     Route::delete('/series-posts/{id}',          [SeriesTalkController::class, 'destroy'])->middleware('throttle:series-talk');
 
@@ -416,6 +426,15 @@ Route::middleware('web')->prefix('admin')->group(function () {
         Route::get ('/quick/series/options', [\App\Http\Controllers\Api\Admin\QuickSeriesController::class, 'options']);
         Route::post('/quick/series/read',    [\App\Http\Controllers\Api\Admin\QuickSeriesController::class, 'read'])->middleware('throttle:20,1');
         Route::post('/quick/series',         [\App\Http\Controllers\Api\Admin\QuickSeriesController::class, 'store']);
+        // A new sub-category (Men › Tracksuits) without leaving the form.
+        Route::post('/quick/catalogues',     [\App\Http\Controllers\Api\Admin\QuickSeriesController::class, 'addCatalogue']);
+
+        // Suppliers, and the list of paid pieces to order from each.
+        Route::get ('/suppliers',                   [\App\Http\Controllers\Api\Admin\AdminSupplierController::class, 'index']);
+        Route::post('/suppliers',                   [\App\Http\Controllers\Api\Admin\AdminSupplierController::class, 'store']);
+        Route::get ('/suppliers/orders',            [\App\Http\Controllers\Api\Admin\AdminSupplierController::class, 'orders']);
+        Route::put ('/suppliers/order-lines/{id}',  [\App\Http\Controllers\Api\Admin\AdminSupplierController::class, 'confirmLine']);
+        Route::put ('/suppliers/{id}',              [\App\Http\Controllers\Api\Admin\AdminSupplierController::class, 'update']);
         Route::get   ('/headings',       [AdminHeadingController::class, 'index']);
         Route::post  ('/headings',       [AdminHeadingController::class, 'store']);
         Route::put   ('/headings/{id}',  [AdminHeadingController::class, 'update']);
@@ -469,6 +488,8 @@ Route::middleware('web')->prefix('admin')->group(function () {
         Route::get   ('/payments',                   [AdminPaymentsController::class, 'index']);
         Route::put   ('/payments',                   [AdminPaymentsController::class, 'update']);
         Route::post  ('/payments/reconcile',         [AdminPaymentsController::class, 'reconcile']);
+        Route::get   ('/store-credit',               [AdminPaymentsController::class, 'storeCredit']);
+        Route::put   ('/store-credit',               [AdminPaymentsController::class, 'updateStoreCredit']);
         Route::get   ('/hive/reports',               [AdminHiveController::class, 'reports']);
         Route::put   ('/hive/reports/{id}',          [AdminHiveController::class, 'resolve']);
         Route::get   ('/hive/challenges',              [AdminHiveController::class, 'challenges']);
