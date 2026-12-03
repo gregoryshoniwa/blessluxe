@@ -193,7 +193,7 @@ export default {
         },
         async fetchSeries() {
             try {
-                const res = await fetch('/api/store/series?limit=10&sort=closest', { credentials: 'include' });
+                const res = await fetch(`/api/store/series?limit=10&sort=closest&mix=1&seed=${Math.floor(Math.random() * 1e6)}`, { credentials: 'include' });
                 if (!res.ok) return;
                 const d = await res.json();
                 this.series = d.packs || [];

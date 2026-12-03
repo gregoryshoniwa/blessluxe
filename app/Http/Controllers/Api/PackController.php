@@ -241,8 +241,31 @@ class PackController extends Controller
             default   => $query->latest(),
         };
 
+        // ── A mix of departments (the home page's "Filling now") ───────────
+        // Sorted alone, ten places can all go to one department while another's
+        // series are never seen. With `mix=1` the departments take turns — each
+        // in the order above, so it is still the nearest to shipping of each —
+        // and a department with nothing open simply has no turn.
+        $mixed = null;
+        if ($request->boolean('mix')) {
+            $lanes = [];
+            foreach ((clone $query)->setEagerLoads([])->get()->pluck('id') as $id) {
+                $lanes[$placedAll[$id][0]['heading'] ?? ''][] = $id;
+            }
+            $mixed = [];
+            while ($lanes && count($mixed) < $limit) {
+                foreach (array_keys($lanes) as $lane) {
+                    $mixed[] = array_shift($lanes[$lane]);
+                    if (! $lanes[$lane]) unset($lanes[$lane]);
+                    if (count($mixed) >= $limit) break;
+                }
+            }
+            $query->whereIn('id', $mixed);
+        }
+
         $paginator = $query->paginate($limit);
         $campaigns = $paginator->getCollection();
+        if ($mixed !== null) $campaigns = $campaigns->sortBy(fn ($c) => array_search($c->id, $mixed))->values();
         $ids = $campaigns->pluck('id')->all();
 
         // The piece behind each card, and who is already in — one query each

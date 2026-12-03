@@ -51,6 +51,19 @@ class HeadingController extends Controller
         $perHeading = \Illuminate\Support\Facades\DB::table('product_catalogue_map as m')->join('catalogues as c', 'c.id', '=', 'm.catalogue_id')
             ->whereIn('m.product_id', $sellable)->groupBy('c.heading_id')->selectRaw('c.heading_id, count(distinct m.product_id) as n')->pluck('n', 'heading_id');
 
+        // ── A department's picture ─────────────────────────────────────────
+        // A department staff gave no picture would be a blank tile on the home
+        // page, so it wears its newest published piece's photo instead (a piece
+        // sold only as a series counts: it is still what the department looks
+        // like). One small query per department WITHOUT a picture, never per piece.
+        $cover = fn ($h) => \Illuminate\Support\Facades\DB::table('products as p')
+            ->join('product_catalogue_map as m', 'm.product_id', '=', 'p.id')
+            ->join('catalogues as c', 'c.id', '=', 'm.catalogue_id')
+            ->where('c.heading_id', $h->id)->where('p.status', 'published')
+            ->whereNotNull('p.thumbnail')->where('p.thumbnail', '!=', '')
+            ->when($curated !== null, fn ($q) => $q->whereIn('p.id', $curated))
+            ->orderByDesc('p.created_at')->orderByDesc('p.id')->value('p.thumbnail');
+
         return [
             'headings' => $headings->map(fn ($h) => [
                 'id'      => $h->id,
@@ -58,7 +71,7 @@ class HeadingController extends Controller
                 'handle'  => $h->handle,
                 'rank'    => $h->rank,
                 'is_sale' => (bool) $h->is_sale,
-                'image_url' => $h->image_url,
+                'image_url' => $h->image_url ?: $cover($h),
                 // Pieces on sale under this department. The department itself always stays
                 // in the menu — it is the shop's own structure — but says when it is empty.
                 'count'   => (int) ($perHeading[$h->id] ?? 0),

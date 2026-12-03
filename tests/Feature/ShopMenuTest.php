@@ -49,4 +49,27 @@ class ShopMenuTest extends TestCase
         DB::table('products')->where('id', 'draft-shirt')->update(['status' => 'published']);
         $this->assertSame(['Shirts', 'Trousers', 'Suits'], array_column(collect($this->getJson('/api/store/headings')->json('headings'))->firstWhere('handle', 'men')['catalogues'], 'name'));
     }
+
+    #[Test]
+    public function a_department_without_a_picture_wears_its_newest_piece(): void
+    {
+        DB::table('headings')->insert([
+            ['id' => 'h_men', 'name' => 'Men', 'handle' => 'men', 'rank' => 1, 'image_url' => null, 'created_at' => now(), 'updated_at' => now()],
+            ['id' => 'h_women', 'name' => 'Women', 'handle' => 'women', 'rank' => 2, 'image_url' => '/storage/headings/women.jpg', 'created_at' => now(), 'updated_at' => now()],
+            ['id' => 'h_kids', 'name' => 'Children', 'handle' => 'children', 'rank' => 3, 'image_url' => null, 'created_at' => now(), 'updated_at' => now()],
+        ]);
+        foreach ([['c_suits', 'h_men'], ['c_dresses', 'h_women']] as [$id, $h]) {
+            DB::table('catalogues')->insert(['id' => $id, 'heading_id' => $h, 'name' => $id, 'handle' => $id, 'rank' => 1, 'created_at' => now(), 'updated_at' => now()]);
+        }
+        $this->piece('old-suit', ['c_suits'], ['thumbnail' => '/storage/products/old.jpg', 'created_at' => now()->subDay()]);
+        $this->piece('new-suit', ['c_suits'], ['thumbnail' => '/storage/products/new.jpg']);
+        $this->piece('draft-suit', ['c_suits'], ['thumbnail' => '/storage/products/draft.jpg', 'status' => 'draft', 'created_at' => now()->addDay()]);
+        $this->piece('dress', ['c_dresses'], ['thumbnail' => '/storage/products/dress.jpg']);
+
+        $menu = collect($this->getJson('/api/store/headings')->assertOk()->json('headings'))->keyBy('handle');
+
+        $this->assertSame('/storage/products/new.jpg', $menu['men']['image_url']);        // newest published piece, never a draft
+        $this->assertSame('/storage/headings/women.jpg', $menu['women']['image_url']);    // staff's own picture wins
+        $this->assertNull($menu['children']['image_url']);                                // nothing in it: nothing to show
+    }
 }

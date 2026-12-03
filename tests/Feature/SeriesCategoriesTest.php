@@ -141,4 +141,26 @@ class SeriesCategoriesTest extends TestCase
         $this->assertSame([], $res->json('categories'));
         $this->assertSame([[], []], [$res->json('packs.0.headings'), $res->json('packs.0.catalogues')]);
     }
+
+    #[Test]
+    public function the_home_page_gets_a_mix_of_departments_not_ten_from_one(): void
+    {
+        foreach (range(1, 6) as $n) $this->series("W$n", ['dresses']);
+        $this->series('M1', ['suits']);
+        $this->series('M2', ['suits']);
+        $this->series('K1', ['girls']);
+
+        $of = fn (array $pack) => $pack['headings'][0];
+        $mixed = $this->getJson('/api/store/series?limit=6&sort=closest&mix=1&seed=3')->assertOk()->json('packs');
+
+        // Six places, three departments: each takes its turn until it runs out.
+        $this->assertCount(6, $mixed);
+        $this->assertSame(['children' => 1, 'men' => 2, 'women' => 3], collect($mixed)->countBy($of)->sortKeys()->all());
+        // …and they alternate, rather than sitting in blocks.
+        $this->assertCount(3, array_unique(array_map($of, array_slice($mixed, 0, 3))));
+
+        // A department with nothing open has no turn; the places go to the others.
+        DB::table('pack_campaigns')->whereIn('id', ['camp_M1', 'camp_M2', 'camp_K1'])->update(['status' => 'closed']);
+        $this->assertSame(['women' => 6], collect($this->getJson('/api/store/series?limit=6&mix=1')->json('packs'))->countBy($of)->all());
+    }
 }
