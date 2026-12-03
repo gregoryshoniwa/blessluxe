@@ -135,6 +135,71 @@ TXT;
         ];
     }
 
+    /** How a size and a colour are written as ONE variant: "44 / Black". Size first, so it still sorts by size. */
+    public static function variantKey(string $size, ?string $colour): string
+    {
+        return $colour ? "{$size} / {$colour}" : $size;
+    }
+
+    /**
+     * Colours as staff (or the reader) gave them: distinct names, each with the
+     * photo that shows it, if one does. A single colour is not a choice, so one
+     * name alone still counts — the series is then named for it.
+     *
+     * @return list<array{name: string, photo: ?int}>
+     */
+    public static function cleanColours(mixed $colours): array
+    {
+        $out = [];
+        foreach (is_array($colours) ? $colours : [] as $c) {
+            $name = is_array($c) ? ($c['name'] ?? '') : $c;
+            // No "/" in a name: it is the separator inside a variant's title.
+            $name = Str::limit(trim(preg_replace('~\s+~', ' ', str_replace(['/', '\\'], ' ', (string) $name))), 30, '');
+            if ($name === '' || isset($out[mb_strtolower($name)])) continue;
+            $photo = is_array($c) && is_numeric($c['photo'] ?? null) ? (int) $c['photo'] : null;
+            $out[mb_strtolower($name)] = ['name' => Str::title($name), 'photo' => $photo];
+        }
+
+        return array_slice(array_values($out), 0, 12);
+    }
+
+    /**
+     * Look at the product photos and say which colour of the piece each one
+     * shows. Saves nothing — it fills the form's colours for staff to check.
+     *
+     * @param  array<int, array{base64: string, mime: string}>  $images  the photos, in the form's order
+     * @return array{colours: list<array{name: string, photo: int}>, ai_cost: float}
+     */
+    public static function colours(array $images): array
+    {
+        $system = <<<TXT
+You are shown the product photos of ONE clothing item that a shop is about to list. The photos are numbered from 0 in the order given. Some show the same garment in different colours; some may be detail shots, size charts or collages.
+
+For each photo that clearly shows the garment in ONE colourway, name that colour the way a shop would on a colour button: one or two plain English words ("Black", "Navy", "Beige", "Burgundy", "Light Blue"). If a garment has a constant part (for example a denim top on every version) and a part that changes, name the part that CHANGES. Use the same name for photos showing the same colour. Leave out photos that show several colours at once, close-ups where the colour is unclear, and size charts.
+
+Reply with JSON only: {"colours":[{"photo": 0, "name": "Black"}]}
+TXT;
+        GeminiService::$usageContext = ['surface' => 'quick_series'];
+        GeminiService::$lastUsage = null;
+        try {
+            $raw = (new GeminiService())->generateText($system, 'Name the colour in each photo.', ['images' => $images, 'json_mode' => true, 'temperature' => 0.1]);
+        } finally {
+            GeminiService::$usageContext = [];
+        }
+        $d = json_decode(preg_replace('~^```(?:json)?|```$~m', '', trim($raw)), true);
+
+        // The first photo showing a colour is that colour's picture.
+        $seen = [];
+        foreach ((array) ($d['colours'] ?? []) as $c) {
+            $i = is_numeric($c['photo'] ?? null) ? (int) $c['photo'] : -1;
+            $clean = self::cleanColours([['name' => $c['name'] ?? '', 'photo' => $i]]);
+            if ($i < 0 || $i >= count($images) || ! $clean || isset($seen[$clean[0]['name']])) continue;
+            $seen[$clean[0]['name']] = $clean[0];
+        }
+
+        return ['colours' => array_values($seen), 'ai_cost' => round((float) (GeminiService::$lastUsage['cost'] ?? 0), 5)];
+    }
+
     /** Runs of distinct, trimmed sizes in size order; empties and one-size "runs" dropped. */
     public static function cleanRuns(array $runs, int $min = 2): array
     {
@@ -173,6 +238,13 @@ TXT;
         if (! $runs) throw new \InvalidArgumentException('Add at least two sizes.');
         $publish = (bool) $d['publish'];
         $sizes = array_values(array_unique(array_merge(...$runs)));
+        // Colours, when the piece comes in more than one. `series`: a run is ONE colour, so
+        // each colour is its own series. `pick`: a run is any colour, the buyer chooses.
+        $colours = self::cleanColours($d['colours'] ?? []);
+        // Buyers choosing within ONE series is the default (the owner's preference); a
+        // series per colour is only for a supplier who insists a whole run is one colour.
+        $pick = $colours && ($d['colour_mode'] ?? 'pick') !== 'series';
+        $d['_colours'] = array_column($colours, 'name');
 
         // The supplier also sells it one at a time: the same piece goes on sale singly,
         // at THEIR single price plus our markup, for the shopper who won't wait for a series.
@@ -180,7 +252,7 @@ TXT;
         $copies = [];
 
         try {
-            return self::withPhotos($files, function (array $urls) use ($d, $runs, $publish, $sizes, $singleToo, &$copies) {
+            return self::withPhotos($files, function (array $urls) use ($d, $runs, $publish, $sizes, $singleToo, &$copies, $colours, $pick) {
             [$product, $variants, $price] = self::makeProduct($d, $urls, $sizes, $publish, 'import', []);
 
             $single = null;
@@ -216,24 +288,35 @@ TXT;
             $codes = [];
             if ($publish) {
                 $days = (int) ($d['open_days'] ?? 0);
-                foreach ($runs as $run) {
-                    $code = AdminPackController::makePublicCode();
-                    $camp = PackCampaign::create([
-                        'id'                 => 'pcam_' . Str::random(16),
-                        'pack_definition_id' => $def->id,
-                        'host_kind'          => 'admin',
-                        'public_code'        => $code,
-                        'status'             => 'open',
-                        'title'              => count($runs) > 1 ? "{$d['title']} · sizes {$run[0]}–" . end($run) : $d['title'],
-                        'expires_at'         => $days > 0 ? now()->addDays($days) : null,
-                    ]);
-                    foreach ($run as $size) {
-                        PackSlot::create([
-                            'id' => 'pslot_' . Str::random(16), 'pack_campaign_id' => $camp->id,
-                            'variant_id' => $variants[$size], 'size_label' => $size, 'status' => 'available',
+                $cover = fn (?array $c) => $c && $c['photo'] !== null ? ($urls[$c['photo']] ?? null) : null;
+                // One series per run — and, when a run is one colour, per colour too.
+                $each = $colours && ! $pick ? $colours : [null];
+                foreach ($each as $colour) {
+                    foreach ($runs as $run) {
+                        $code = AdminPackController::makePublicCode();
+                        $camp = PackCampaign::create([
+                            'id'                 => 'pcam_' . Str::random(16),
+                            'pack_definition_id' => $def->id,
+                            'host_kind'          => 'admin',
+                            'public_code'        => $code,
+                            'status'             => 'open',
+                            'title'              => $d['title'] . ($colour ? " · {$colour['name']}" : '') . (count($runs) > 1 ? " · sizes {$run[0]}–" . end($run) : ''),
+                            'expires_at'         => $days > 0 ? now()->addDays($days) : null,
+                            'colour'             => $colour['name'] ?? null,
+                            'cover_url'          => $cover($colour),
+                            'colours'            => $pick ? array_map(fn ($c) => ['name' => $c['name'], 'cover' => $cover($c)], $colours) : null,
                         ]);
+                        // A size nobody has taken yet has no colour in a pick-your-colour series;
+                        // it sits on the first until a buyer chooses (PackController::reserve).
+                        $held = $colour['name'] ?? ($pick ? $colours[0]['name'] : null);
+                        foreach ($run as $size) {
+                            PackSlot::create([
+                                'id' => 'pslot_' . Str::random(16), 'pack_campaign_id' => $camp->id,
+                                'variant_id' => $variants[self::variantKey($size, $held)], 'size_label' => $size, 'status' => 'available',
+                            ]);
+                        }
+                        $codes[] = $code;
                     }
-                    $codes[] = $code;
                 }
             }
 
@@ -351,20 +434,27 @@ TXT;
             ProductImage::create(['id' => 'img_' . Str::random(16), 'product_id' => $id, 'url' => $url, 'rank' => $i + 1]);
         }
 
+        // One variant per size — or per size AND colour, titled "44 / Black". The colour
+        // being IN the variant is what puts it on the order line, the receipt and the
+        // supplier's list with nothing else needing to know colours exist.
         $variants = [];
         foreach (Sizes::sort(collect($sizes)->map(fn ($s) => ['title' => $s]))->pluck('title') as $size) {
-            $local = $sourcing === 'local';
-            $v = ProductVariant::create([
-                'id'                 => 'var_' . Str::random(16),
-                'product_id'         => $id,
-                'title'              => $size,
-                'sku'                => $handle . '-' . (Str::slug($size) ?: Str::random(4)),
-                'manage_inventory'   => $local,           // a shelf count for stock here; imports are bought to order
-                'inventory_quantity' => $local ? max(0, (int) ($stock[$size] ?? 0)) : 0,
-                'cost_price'         => $cost,
-            ]);
-            VariantPrice::create(['id' => 'vpr_' . Str::random(12), 'variant_id' => $v->id, 'currency_code' => 'usd', 'amount' => $price]);
-            $variants[$size] = $v->id;
+            foreach (($d['_colours'] ?? []) ?: [null] as $colour) {
+                $title = self::variantKey($size, $colour);
+                $local = $sourcing === 'local';
+                $v = ProductVariant::create([
+                    'id'                 => 'var_' . Str::random(16),
+                    'product_id'         => $id,
+                    'title'              => $title,
+                    'sku'                => $handle . '-' . (Str::slug($title) ?: Str::random(4)),
+                    'manage_inventory'   => $local,           // a shelf count for stock here; imports are bought to order
+                    'inventory_quantity' => $local ? max(0, (int) ($stock[$size] ?? 0)) : 0,
+                    'cost_price'         => $cost,
+                    'metadata'           => $colour ? ['size' => $size, 'colour' => $colour] : null,
+                ]);
+                VariantPrice::create(['id' => 'vpr_' . Str::random(12), 'variant_id' => $v->id, 'currency_code' => 'usd', 'amount' => $price]);
+                $variants[$title] = $v->id;
+            }
         }
 
         return [$product, $variants, $price];

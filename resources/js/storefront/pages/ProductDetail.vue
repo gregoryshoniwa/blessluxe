@@ -42,6 +42,22 @@ export default {
             if (!this.product) return null;
             return this.product.variants.find((v) => v.id === this.selectedVariantId) || this.product.variants[0] || null;
         },
+        /**
+         * A piece whose variants are size AND colour ("44 / Black") is offered as two
+         * choices. Null for an ordinary piece, which keeps its single row of sizes.
+         */
+        options() {
+            const vs = this.product?.variants || [];
+            if (!vs.length || !vs.every((v) => String(v.title).includes(' / '))) return null;
+            const parts = vs.map((v) => String(v.title).split(' / '));
+            const mine = String(this.selectedVariant?.title || '').split(' / ');
+            const uniq = (i) => [...new Set(parts.map((p) => p[i]))];
+
+            return [
+                { label: 'Colour', part: 1, values: uniq(1), chosen: mine[1] },
+                { label: 'Size', part: 0, values: uniq(0), chosen: mine[0] },
+            ];
+        },
         priceLabel() {
             const cents = this.selectedVariant?.price;
             return cents != null ? '$' + (cents / 100).toFixed(2) : '—';
@@ -83,6 +99,13 @@ export default {
     },
     beforeUnmount() { clearTimeout(this.flashTimer); },
     methods: {
+        /** Change the size or the colour, keeping the other; the variant is whichever has both. */
+        choose(part, value) {
+            const now = String(this.selectedVariant?.title || '').split(' / ');
+            now[part] = value;
+            const v = this.product.variants.find((x) => x.title === now.join(' / '));
+            if (v) this.selectedVariantId = v.id;
+        },
         showImage(i) {
             const n = this.gallery.length;
             if (n) this.imageIndex = (i + n) % n;
@@ -264,7 +287,17 @@ export default {
                     {{ product.description }}
                 </p>
 
-                <div v-if="product.variants.length" class="mb-6">
+                <!-- Sizes AND colours ("44 / Black"): two choices, not one long row of every pair. -->
+                <div v-if="options" class="mb-6 space-y-4">
+                    <div v-for="o in options" :key="o.label">
+                        <p class="text-xs tracking-widest uppercase text-black/55 mb-2">{{ o.label }} · {{ o.chosen || '—' }}</p>
+                        <div class="flex flex-wrap gap-2">
+                            <button v-for="v in o.values" :key="v" :aria-pressed="o.chosen === v" @click="choose(o.part, v)"
+                                :class="['border px-4 py-2 text-sm transition-colors', o.chosen === v ? 'border-gold text-gold' : 'border-black/15 hover:border-gold']">{{ v }}</button>
+                        </div>
+                    </div>
+                </div>
+                <div v-else-if="product.variants.length" class="mb-6">
                     <p class="text-xs tracking-widest uppercase text-black/55 mb-2">
                         Size · {{ selectedVariant?.title || '—' }}
                     </p>

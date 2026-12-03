@@ -232,7 +232,10 @@ class PackController extends Controller
                     'people'         => $people->get($c->id, []),
                     'title'          => $c->title ?? $c->definition?->title,
                     'description'    => $c->definition?->description,
-                    'thumbnail'      => $product?->thumbnail,
+                    // A series in one colour shows THAT colour's picture, not the piece's cover.
+                    'thumbnail'      => $c->cover_url ?: $product?->thumbnail,
+                    'colour'         => $c->colour,
+                    'colours'        => array_column((array) $c->colours, 'name'),
                     'host_kind'      => $c->host_kind,
                     'expires_at'     => $c->expires_at?->toIso8601String(),
                     'slots_total'     => $c->slots_count,
@@ -393,6 +396,8 @@ class PackController extends Controller
                     'status'        => $s->status,
                     'is_mine'       => self::holds($s, $customerId, $token),
                     'size_label'    => $s->size_label,
+                    // In a pick-your-colour series: what whoever holds or bought this size chose.
+                    'colour'        => $s->status !== 'available' ? (($s->variant?->metadata ?? [])['colour'] ?? null) : null,
                     'reserved_until'=> $s->reserved_until?->toIso8601String(),
                     'buyer'         => $s->status === 'paid' ? self::slotInitials($s) : null,
                     'product' => [
@@ -434,8 +439,9 @@ class PackController extends Controller
                     'title'       => $product->title,
                     'handle'      => $product->handle,
                     'description' => $product->description,
+                    // This series' own colour first, then the rest of the gallery.
                     'images'      => array_values(array_unique(array_filter(array_merge(
-                        [$product->thumbnail],
+                        [$campaign->cover_url, $product->thumbnail],
                         $product->images->pluck('url')->all(),
                     )))),
                     'price_label' => $heroPrice !== null ? '$' . number_format($heroPrice / 100, 2) : null,
@@ -445,6 +451,9 @@ class PackController extends Controller
                 // The same piece sold one at a time, when the supplier offers it: for
                 // the shopper who would sooner pay more than wait for the series to fill.
                 'single'      => $product ? \App\Services\QuickSeries::otherWay($product) : null,
+                // One colour for the whole run, or a list the buyer picks from as they take a size.
+                'colour'      => $campaign->colour,
+                'colours'     => array_values((array) $campaign->colours),
                 // Who is already in: two initials each, paid sizes only, no names.
                 // It's the thing a stranger looks for before joining — "is anyone
                 // actually in this?" — and it gives nothing away.
@@ -507,8 +516,22 @@ class PackController extends Controller
                 abort(response()->json(['error' => 'Sorry — someone else just claimed that slot.'], 409));
             }
 
+            // A series whose sizes come in any colour: the buyer says which, and the size
+            // becomes that colour's variant — so the colour is on the order, not in a note.
+            $variantId = $slot->variant_id;
+            $choices = array_column((array) $campaign->colours, 'name');
+            if ($choices) {
+                $colour = (string) $request->input('colour', '');
+                if (! in_array($colour, $choices, true)) {
+                    abort(response()->json(['error' => 'Choose a colour first.', 'needs' => 'colour'], 422));
+                }
+                $productId = ProductVariant::where('id', $slot->variant_id)->value('product_id');
+                $variantId = ProductVariant::where('product_id', $productId)->where('title', \App\Services\QuickSeries::variantKey((string) $slot->size_label, $colour))->value('id') ?: $variantId;
+            }
+
             $slot->update([
                 'status'         => 'reserved',
+                'variant_id'     => $variantId,
                 'customer_id'    => $customerId,
                 'holder_token'   => $token,
                 'reserved_until' => now()->addMinutes(self::RESERVATION_MINUTES),
@@ -531,6 +554,10 @@ class PackController extends Controller
                 ->where('cart_id', $cartId)
                 ->where('metadata->pack_slot_id', $slot->id)
                 ->first();
+            // Held already and the colour changed: the bag line follows.
+            if ($existing && $existing->variant_id !== $slot->variant_id) {
+                DB::table('cart_line_items')->where('id', $existing->id)->update(['variant_id' => $slot->variant_id, 'unit_price' => $unitPrice, 'updated_at' => now()]);
+            }
             if (! $existing) {
                 CartLineItem::create([
                     'id'         => 'cli_' . Str::random(20),

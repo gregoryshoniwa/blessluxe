@@ -271,4 +271,86 @@ class QuickSeriesTest extends TestCase
         $this->publish(['single_too' => '1', 'single_price' => ''])->assertStatus(422)->assertJsonValidationErrors('single_price');
         $this->assertSame($before, DB::table('products')->count());
     }
+
+    // ─── Colours ───────────────────────────────────────────────────────────
+
+    private const TWO_COLOURS = '[{"name":"black","photo":0},{"name":"Navy / blue","photo":1},{"name":"BLACK","photo":1}]';
+
+    #[Test]
+    public function when_a_run_is_one_colour_each_colour_is_its_own_series_with_its_own_picture(): void
+    {
+        $r = $this->publish(['colours' => self::TWO_COLOURS, 'colour_mode' => 'series'])->assertOk()->json();
+
+        // Two runs × two colours (the repeated "BLACK" is one colour; a "/" can't be in a name).
+        $this->assertCount(4, $r['codes']);
+        $series = DB::table('pack_campaigns')->orderBy('title')->get();
+        $this->assertSame(['Three-Piece Check Suit · Black · sizes 46–50', 'Three-Piece Check Suit · Black · sizes 50–54', 'Three-Piece Check Suit · Navy Blue · sizes 46–50', 'Three-Piece Check Suit · Navy Blue · sizes 50–54'], $series->pluck('title')->all());
+        $photos = DB::table('product_images')->where('product_id', $r['product_id'])->orderBy('rank')->pluck('url')->all();
+        $this->assertSame([$photos[0], $photos[0], $photos[1], $photos[1]], $series->pluck('cover_url')->all());
+
+        // Every size is that colour's variant, so the colour is on whatever is ordered.
+        $navy = $series[2];
+        $titles = DB::table('pack_slots as s')->join('product_variants as v', 'v.id', '=', 's.variant_id')->where('s.pack_campaign_id', $navy->id)->pluck('v.title')->all();
+        $this->assertEqualsCanonicalizing(['46 / Navy Blue', '48 / Navy Blue', '50 / Navy Blue'], $titles);
+        $this->assertSame(10, DB::table('product_variants')->where('product_id', $r['product_id'])->count());      // 5 sizes × 2 colours
+
+        // The listing and the page show the colour's own picture, and nobody is asked to choose.
+        $card = collect($this->getJson('/api/store/series')->json('packs'))->firstWhere('public_code', $navy->public_code);
+        $this->assertSame([$photos[1], 'Navy Blue', []], [$card['thumbnail'], $card['colour'], $card['colours']]);
+        $page = $this->getJson('/api/store/series/' . $navy->public_code)->json('campaign');
+        $this->assertSame([$photos[1], 'Navy Blue', []], [$page['product']['images'][0], $page['colour'], $page['colours']]);
+        $slot = DB::table('pack_slots')->where('pack_campaign_id', $navy->id)->where('size_label', '48')->value('id');
+        $this->postJson("/api/store/series/{$navy->public_code}/slots/{$slot}/reserve")->assertOk();
+        $this->assertSame('48 / Navy Blue', DB::table('cart_line_items as l')->join('product_variants as v', 'v.id', '=', 'l.variant_id')->value('v.title'));
+    }
+
+    #[Test]
+    public function when_a_run_can_be_any_colour_the_buyer_picks_one_and_it_is_what_they_are_charged_for(): void
+    {
+        $r = $this->publish(['colours' => self::TWO_COLOURS, 'colour_mode' => 'pick', 'single_too' => '1'])->assertOk()->json();
+
+        $this->assertCount(2, $r['codes']);                                     // one per size run, not per colour
+        $page = $this->getJson('/api/store/series/' . $r['codes'][0])->json();
+        $this->assertSame(['Black', 'Navy Blue'], array_column($page['campaign']['colours'], 'name'));
+        $this->assertNotNull($page['campaign']['colours'][1]['cover']);
+        $this->assertNull($page['campaign']['colour']);
+        $slot = collect($page['slots'])->firstWhere('size_label', '48');
+        $this->assertNull($slot['colour']);                                     // nobody has chosen yet
+
+        // No colour, or one that isn't offered: refused, and the size stays open.
+        $url = "/api/store/series/{$r['codes'][0]}/slots/{$slot['id']}/reserve";
+        $this->postJson($url)->assertStatus(422)->assertJson(['needs' => 'colour']);
+        $this->postJson($url, ['colour' => 'Pink'])->assertStatus(422);
+        $this->assertSame('available', DB::table('pack_slots')->where('id', $slot['id'])->value('status'));
+
+        $this->postJson($url, ['colour' => 'Navy Blue'])->assertOk();
+        $line = fn () => DB::table('cart_line_items as l')->join('product_variants as v', 'v.id', '=', 'l.variant_id')->where('l.metadata->pack_slot_id', $slot['id'])->value('v.title');
+        $this->assertSame('48 / Navy Blue', $line());
+        $mine = collect($this->getJson('/api/store/series/' . $r['codes'][0])->json('slots'))->firstWhere('id', $slot['id']);
+        $this->assertSame(['reserved', 'Navy Blue', true], [$mine['status'], $mine['colour'], $mine['is_mine']]);
+        // Changed their mind before paying: the same hold, the other colour, still one line in the bag.
+        $this->postJson($url, ['colour' => 'Black'])->assertOk();
+        $this->assertSame('48 / Black', $line());
+        $this->assertSame(1, DB::table('cart_line_items')->count());
+
+        // The single-sale twin offers every size in every colour, and is chosen on its own page.
+        $this->assertSame(10, DB::table('product_variants')->where('product_id', $r['single']['product_id'])->count());
+        $grid = collect($this->getJson('/api/store/products')->json('products'))->firstWhere('id', $r['single']['product_id']);
+        $this->assertSame([], $grid['sizes']);
+    }
+
+    #[Test]
+    public function the_reader_names_the_colour_each_photo_shows_and_saves_nothing(): void
+    {
+        Http::fake(['*' => Http::response(['candidates' => [['content' => ['parts' => [['text' => json_encode(['colours' => [
+            ['photo' => 0, 'name' => 'black'], ['photo' => 1, 'name' => 'Navy'], ['photo' => 2, 'name' => 'Black'],      // the same colour twice: the first photo is its picture
+            ['photo' => 9, 'name' => 'Ghost'], ['photo' => 3, 'name' => ''],                                              // a photo that isn't there, and no name
+        ]])]]]]], 'usageMetadata' => ['promptTokenCount' => 3000, 'candidatesTokenCount' => 100]])]);
+
+        $r = $this->post('/api/admin/quick/series/colours', ['photos' => [UploadedFile::fake()->image('a.jpg'), UploadedFile::fake()->image('b.jpg'), UploadedFile::fake()->image('c.jpg'), UploadedFile::fake()->image('d.jpg')]], ['Accept' => 'application/json'])->assertOk()->json();
+
+        $this->assertSame([['name' => 'Black', 'photo' => 0], ['name' => 'Navy', 'photo' => 1]], $r['colours']);
+        $this->assertGreaterThan(0, $r['ai_cost']);
+        $this->assertSame(0, DB::table('products')->count());
+    }
 }

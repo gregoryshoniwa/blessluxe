@@ -30,6 +30,9 @@ function blank(defaults = {}) {
         // Series only: when the supplier gives a single-piece price, the piece is ALSO put on
         // sale one at a time. Its markup follows the series' until one of these is typed.
         single_too: true, single_margin: '', single_fixed: '',
+        // Series only: the colours it comes in. Each { name, photo } — `photo` is that photo's
+        // preview address (it survives re-ordering; it becomes a position when saved).
+        colours: [], colour_mode: 'pick',        // pick = ONE series, buyers choose their colour (the default) · series = each colour its own series
         supplier: { id: null, name: '', phone: '', link: '' },
         origin: 'TR',
         size_runs: [[]],
@@ -60,6 +63,7 @@ export default {
             videoNote: '',
             sizeDraft: [''],      // what's being typed into each run
             reading: false,
+            findingColours: false, colourNote: '',
             lastReadCost: null,
             readNote: '',
             saving: false,
@@ -103,7 +107,10 @@ export default {
         singlePrice() { return this.singleCost ? Math.round(this.singleCost * (100 + this.singleMargin) + this.singleFixed * 100) / 100 : 0; },
         sellSingly() { return !this.isProduct && this.form.single_too && this.singleCost > 0; },
         runs() { return this.form.size_runs.filter((r) => r.length); },
-        slots() { return this.runs.reduce((n, r) => n + r.length, 0); },
+        colourNames() { return this.isProduct ? [] : this.form.colours.map((c) => c.name.trim()).filter(Boolean); },
+        /** One series per run — times the colours, when each colour is its own series. */
+        seriesCount() { return this.runs.length * (this.colourNames.length && this.form.colour_mode === 'series' ? this.colourNames.length : 1); },
+        slots() { return this.runs.reduce((n, r) => n + r.length, 0) * (this.runs.length ? this.seriesCount / this.runs.length : 1); },
         supplierMatch() {
             const n = this.form.supplier.name.trim().toLowerCase();
             return n ? this.opts.suppliers.find((s) => s.name.toLowerCase() === n) : null;
@@ -189,7 +196,36 @@ export default {
             this.takeVideo(files);
             this.addFiles(this[this.pasteTarget], files, this.pasteTarget === 'shots' ? 4 : 10);
         },
-        removeFrom(list, i) { URL.revokeObjectURL(list[i].url); list.splice(i, 1); },
+        removeFrom(list, i) {
+            // A colour that was shown by this photo is no longer shown by anything.
+            for (const c of this.form.colours) if (c.photo === list[i].url) c.photo = null;
+            URL.revokeObjectURL(list[i].url); list.splice(i, 1);
+        },
+
+        // ── Colours ─────────────────────────────────────────────────────
+        addColour() { if (this.form.colours.length < 12) this.form.colours.push({ name: '', photo: null }); },
+        /** Tap a colour's picture to move on to the next photo (and round to none). */
+        nextPhoto(c) {
+            const urls = [null, ...this.photos.map((p) => p.url)];
+            c.photo = urls[(urls.indexOf(c.photo) + 1) % urls.length];
+        },
+        /** Ask the AI which colour each product photo shows. Fills the list; saves nothing. */
+        async findColours() {
+            if (!this.photos.length || this.findingColours) return;
+            this.findingColours = true; this.colourNote = '';
+            try {
+                const fd = new FormData();
+                // Small copies: naming a colour doesn't need the detail, and it keeps the read cheap.
+                for (const p of this.photos) fd.append('photos[]', await resizeImage(p.file, { max: 768, quality: 0.8 }), 'photo.jpg');
+                const r = await api.post('/api/admin/quick/series/colours', fd);
+                this.form.ai_cost = Math.round(((this.form.ai_cost || 0) + (r.ai_cost || 0)) * 1e5) / 1e5;
+                if (!r.colours.length) { this.colourNote = 'No separate colours could be told apart in these photos — type them in if there are any.'; return; }
+                this.form.colours = r.colours.map((c) => ({ name: c.name, photo: this.photos[c.photo]?.url || null }));
+                this.colourNote = `Found ${r.colours.length} colour${r.colours.length === 1 ? '' : 's'} (cost ${this.aiMoney(r.ai_cost)}). Check the names and that each has the right picture.`;
+            } catch (e) {
+                this.colourNote = e?.payload?.error || 'The colours couldn\'t be read just now — type them in.';
+            } finally { this.findingColours = false; }
+        },
         move(list, i, by) { const [x] = list.splice(i, 1); list.splice(i + by, 0, x); },
         /** The post's own pictures are often the product photos too. */
         useShotsAsPhotos() { this.addFiles(this.photos, this.shots.map((s) => s.file), 10); this.pasteTarget = 'photos'; },
@@ -206,7 +242,10 @@ export default {
                 f.ai_cost = Math.round(((f.ai_cost || 0) + (draft.ai_cost || 0)) * 1e5) / 1e5;
                 this.lastReadCost = draft.ai_cost || 0;
                 if (draft.title) f.title = draft.title;
-                if (draft.description) f.description = draft.description + (draft.colours?.length > 1 ? `\n\nColours: ${draft.colours.join(', ')}.` : '');
+                if (draft.description) f.description = draft.description + (this.isProduct && draft.colours?.length > 1 ? `\n\nColours: ${draft.colours.join(', ')}.` : '');
+                // Colours named in the post go into the colours step (a series can be built from them);
+                // "Find the colours in the photos" then matches each to its picture.
+                if (!this.isProduct && draft.colours?.length && !f.colours.length) f.colours = draft.colours.slice(0, 12).map((name) => ({ name, photo: null }));
                 if (draft.reference) f.reference = draft.reference;
                 if (draft.catalogue_ids?.length) f.catalogue_ids = draft.catalogue_ids;
                 if (this.isProduct) {
@@ -294,6 +333,11 @@ export default {
                     fd.append('stock', JSON.stringify(stock));
                 } else {
                     fd.append('size_runs', JSON.stringify(this.runs));
+                    const colours = this.form.colours.filter((c) => c.name.trim()).map((c) => {
+                        const at = this.photos.findIndex((p) => p.url === c.photo);
+                        return { name: c.name.trim(), photo: at >= 0 ? at : null };
+                    });
+                    if (colours.length) { fd.append('colours', JSON.stringify(colours)); fd.append('colour_mode', f.colour_mode); }
                 }
                 fd.append('catalogue_ids', JSON.stringify(f.catalogue_ids));
                 fd.append('publish', publish ? '1' : '0');
@@ -443,6 +487,52 @@ export default {
                         </div>
                     </div>
                     <p v-if="videoNote" class="text-xs text-red-700 mt-2">{{ videoNote }}</p>
+                </div>
+            </section>
+
+            <!-- Colours: series only. Suppliers sell a run in one colour, or in any mix. -->
+            <section v-if="!isProduct" class="bg-white border border-zinc-200 p-5">
+                <div class="flex flex-wrap items-start justify-between gap-3 mb-1">
+                    <h3 class="text-xs tracking-widest uppercase text-zinc-500">Colours <span class="normal-case tracking-normal text-zinc-400">(optional — leave empty if it comes in one colour)</span></h3>
+                    <button v-if="opts.reader" class="border border-zinc-300 px-3 py-1.5 text-xs flex items-center gap-1.5 hover:border-zinc-500 disabled:opacity-40" :disabled="!photos.length || findingColours" @click="findColours">
+                        <Sparkles class="w-3.5 h-3.5 text-gold" /> {{ findingColours ? 'Looking at the photos…' : 'Find the colours in the photos' }}
+                    </button>
+                </div>
+                <p class="text-xs text-zinc-500 mb-3">The colour a buyer gets is written on their order and on the supplier's list. Tap a colour's picture to change which photo shows it.</p>
+                <p v-if="colourNote" class="text-xs text-zinc-700 bg-zinc-50 border border-zinc-200 px-3 py-2 mb-3">{{ colourNote }}</p>
+
+                <div class="flex flex-wrap gap-3">
+                    <div v-for="(c, i) in form.colours" :key="i" class="w-28">
+                        <button class="block w-28 aspect-[3/4] bg-zinc-100 border border-zinc-200 overflow-hidden text-[11px] text-zinc-500" :title="photos.length ? 'Tap to choose which photo shows this colour' : 'Add photos first'" @click="nextPhoto(c)">
+                            <img v-if="c.photo" :src="c.photo" alt="" class="w-full h-full object-cover object-top" />
+                            <span v-else class="flex items-center justify-center h-full px-2 text-center">No picture — tap to choose</span>
+                        </button>
+                        <div class="flex items-center gap-1 mt-1">
+                            <input v-model="c.name" type="text" maxlength="30" placeholder="Colour" class="min-w-0 flex-1 border border-zinc-300 px-2 py-1.5 text-sm" />
+                            <button class="w-8 h-8 inline-flex items-center justify-center text-zinc-500 hover:text-red-600" :aria-label="`Remove ${c.name || 'this colour'}`" @click="form.colours.splice(i, 1)"><X class="w-4 h-4" /></button>
+                        </div>
+                    </div>
+                    <button v-if="form.colours.length < 12" class="w-28 aspect-[3/4] border-2 border-dashed border-zinc-300 flex flex-col items-center justify-center gap-1 text-xs text-zinc-500 hover:border-zinc-500 hover:text-black" @click="addColour">
+                        <Plus class="w-5 h-5" /> Add a colour
+                    </button>
+                </div>
+
+                <div v-if="colourNames.length" class="mt-4 pt-4 border-t border-zinc-100">
+                    <p class="text-xs text-zinc-600 mb-2">How should the colours be sold?</p>
+                    <div class="grid sm:grid-cols-2 gap-2">
+                        <button :class="['px-3 py-2.5 text-left border', form.colour_mode === 'pick' ? 'border-gold bg-gold/10' : 'border-zinc-300 hover:border-zinc-500']" @click="form.colour_mode = 'pick'">
+                            <span class="block text-sm font-medium">One series — buyers choose their colour</span>
+                            <span class="block text-xs text-zinc-500 mt-0.5">The usual way. Everyone joins the same series and picks a colour with their size. It ships when all the sizes are paid, whatever colours were chosen.</span>
+                        </button>
+                        <button :class="['px-3 py-2.5 text-left border', form.colour_mode === 'series' ? 'border-gold bg-gold/10' : 'border-zinc-300 hover:border-zinc-500']" @click="form.colour_mode = 'series'">
+                            <span class="block text-sm font-medium">A separate series for each colour</span>
+                            <span class="block text-xs text-zinc-500 mt-0.5">Only when the supplier insists a whole run is ONE colour. Each colour then fills and ships on its own.</span>
+                        </button>
+                    </div>
+                    <p class="text-xs text-zinc-600 mt-2">
+                        <template v-if="form.colour_mode === 'series'">This will make <strong>{{ seriesCount || colourNames.length }} series</strong>: {{ colourNames.join(', ') }}<template v-if="runs.length > 1">, each in {{ runs.length }} size runs</template>.</template>
+                        <template v-else>This will make <strong>{{ seriesCount || 1 }} series</strong>{{ runs.length > 1 ? ' (one per size run)' : '' }}. Buyers will choose from: {{ colourNames.join(', ') }}.</template>
+                    </p>
                 </div>
             </section>
 
@@ -605,7 +695,7 @@ export default {
                 <div v-if="form.sourcing === 'local' && units" class="flex justify-between font-semibold"><dt>Profit if it all sells</dt><dd class="text-emerald-700">{{ cost ? money(profit * units - (form.ai_cost || 0)) : '—' }}</dd></div>
             </dl>
             <dl v-else class="text-xs space-y-1.5 border-t border-zinc-100 pt-3">
-                <div class="flex justify-between"><dt class="text-zinc-500">Series</dt><dd>{{ runs.length || '—' }}</dd></div>
+                <div class="flex justify-between"><dt class="text-zinc-500">Series</dt><dd>{{ seriesCount || '—' }}</dd></div>
                 <div class="flex justify-between"><dt class="text-zinc-500">Sizes to fill</dt><dd>{{ slots || '—' }}</dd></div>
                 <div class="flex justify-between"><dt class="text-zinc-500">We pay when all fill</dt><dd>{{ cost && slots ? money(cost * slots) : '—' }}</dd></div>
                 <div v-if="form.ai_cost" class="flex justify-between"><dt class="text-zinc-500">AI reading</dt><dd>{{ aiMoney(form.ai_cost) }}<span v-if="slots" class="text-zinc-400"> · {{ aiMoney(form.ai_cost / slots) }}/piece</span></dd></div>
@@ -622,7 +712,7 @@ export default {
             <p v-if="missing.length" class="text-xs text-zinc-500">Still needed: {{ missing.join(', ') }}.</p>
             <div class="flex flex-col gap-2">
                 <button @click="save(true)" :disabled="saving" class="bg-gold text-white px-5 py-3 text-xs font-semibold tracking-[0.3em] uppercase hover:bg-gold-dark disabled:opacity-50">
-                    {{ saving ? 'Saving…' : isProduct ? 'Publish product' : runs.length > 1 ? `Publish ${runs.length} series` : 'Publish series' }}
+                    {{ saving ? 'Saving…' : isProduct ? 'Publish product' : seriesCount > 1 ? `Publish ${seriesCount} series` : 'Publish series' }}
                 </button>
                 <button @click="save(false)" :disabled="saving || !form.title.trim()" class="border border-zinc-300 px-5 py-2.5 text-xs font-semibold tracking-[0.2em] uppercase hover:border-zinc-500 disabled:opacity-40">Save as draft</button>
             </div>

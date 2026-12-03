@@ -152,6 +152,25 @@ class QuickSeriesController extends Controller
         ];
     }
 
+    /** POST /api/admin/quick/series/colours { photos[] } — names the colour each product photo shows; saves nothing. */
+    public function colours(Request $request)
+    {
+        $request->validate([
+            'photos'   => ['required', 'array', 'min:1', 'max:10'],
+            'photos.*' => ['file', 'image', 'mimes:jpg,jpeg,png,webp', 'max:8192'],
+        ]);
+        if (! (new GeminiService())->isConfigured()) return response()->json(['error' => 'The AI reader isn\'t set up on this server.'], 422);
+        $images = array_map(fn ($f) => ['base64' => base64_encode(file_get_contents($f->getRealPath())), 'mime' => $f->getMimeType() ?: 'image/jpeg'], $request->file('photos'));
+
+        try {
+            return QuickSeries::colours($images);
+        } catch (\Throwable $e) {
+            Log::warning('[quick series colours] ' . $e->getMessage());
+
+            return response()->json(['error' => 'The colours couldn\'t be read just now — type them in, or try again.'], 422);
+        }
+    }
+
     /** POST /api/admin/quick/series/read  { shots[] } — fills the form; saves nothing. */
     public function read(Request $request)
     {
@@ -177,7 +196,7 @@ class QuickSeriesController extends Controller
     public function store(Request $request)
     {
         // Nested fields arrive as JSON in a multipart form.
-        foreach (['size_runs', 'supplier', 'catalogue_ids'] as $k) {
+        foreach (['size_runs', 'supplier', 'catalogue_ids', 'colours'] as $k) {
             if (is_string($request->input($k))) $request->merge([$k => json_decode($request->input($k), true)]);
         }
         $publish = $request->boolean('publish');
@@ -193,6 +212,11 @@ class QuickSeriesController extends Controller
             'single_too'     => ['nullable', 'boolean'],
             'single_margin'  => ['nullable', 'integer', 'min:0', 'max:500'],
             'single_fixed'   => ['nullable', 'numeric', 'min:0', 'max:10000'],
+            // Colours: each its own series (a run is one colour) or the buyer's choice (any colour in a run).
+            'colours'         => ['nullable', 'array', 'max:12'],
+            'colours.*.name'  => ['required', 'string', 'max:30'],
+            'colours.*.photo' => ['nullable', 'integer', 'min:0', 'max:9'],
+            'colour_mode'     => ['nullable', Rule::in(['series', 'pick'])],
             'reference'      => ['nullable', 'string', 'max:60'],
             'ai_cost'        => ['nullable', 'numeric', 'min:0', 'max:5'],
             'supplier'       => ['nullable', 'array'],

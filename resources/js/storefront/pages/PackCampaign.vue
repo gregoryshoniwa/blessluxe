@@ -39,6 +39,8 @@ export default {
             now: Date.now(),
             actingOnSlotId: null,
             nudging: false,          // the size board is being pointed at: nobody has picked a size yet
+            colour: '',              // a pick-your-colour series: the colour chosen for the size about to be taken
+            colourNudge: false,
             image: 0,                // which gallery picture is up
             copied: false,
         };
@@ -79,6 +81,8 @@ export default {
         /** A hold is the only state a shopper can act on after claiming. */
         myReservedSlot() { return this.slots.find((s) => s.is_mine && s.status === 'reserved'); },
         openSlots() { return this.open ? this.slots.filter((s) => s.status === 'available') : []; },
+        /** Colours a buyer chooses from as they take a size. Empty when the run is one colour, or has none. */
+        colourChoices() { return this.campaign?.colours || []; },
         myPaidSlots() { return this.slots.filter((s) => s.is_mine && s.status === 'paid'); },
         iAmIn() { return this.myPaidSlots.length > 0; },
 
@@ -151,6 +155,7 @@ export default {
     beforeUnmount() {
         clearInterval(this.tickInterval);
         clearTimeout(this.nudgeTimer);
+        clearTimeout(this.colourTimer);
     },
     methods: {
         async fetch() {
@@ -182,7 +187,19 @@ export default {
          * like nothing happened: the board is brought into view, the open sizes
          * nod, and a line says what to do.
          */
+        /** No colour chosen yet in a series that needs one: point at the colours, and say so. */
+        needsColour() {
+            if (!this.colourChoices.length || this.colour) return false;
+            document.getElementById('colours')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            this.colourNudge = false;
+            this.$nextTick(() => { this.colourNudge = true; });
+            clearTimeout(this.colourTimer);
+            this.colourTimer = setTimeout(() => { this.colourNudge = false; }, 6000);
+            toast('Choose your colour first, then tap your size.');
+            return true;
+        },
         toSizes() {
+            if (this.needsColour()) return;
             if (this.openSlots.length === 1) { this.reserve(this.openSlots[0]); return; }
             document.getElementById('sizes')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
             this.nudging = false;
@@ -193,15 +210,16 @@ export default {
         },
         async reserve(slot) {
             if (!this.open || slot.status !== 'available') return;
+            if (this.needsColour()) return;
             // No account needed: a guest holds a size by this browser's session.
             this.actingOnSlotId = slot.id;
             this.error = '';
             try {
-                await api.post(`/api/store/series/${encodeURIComponent(this.code)}/slots/${slot.id}/reserve`);
+                await api.post(`/api/store/series/${encodeURIComponent(this.code)}/slots/${slot.id}/reserve`, this.colourChoices.length ? { colour: this.colour } : undefined);
                 window.dispatchEvent(new CustomEvent('blessluxe:cart-updated'));
                 this.nudging = false;
                 await this.fetch();
-                toast(`Size ${this.sizeOf(slot)} is held for you for ${this.campaign?.reservation_minutes || 10} minutes. Pay to keep it.`, { tone: 'success' });
+                toast(`Size ${this.sizeOf(slot)}${this.colourChoices.length ? ` in ${this.colour}` : ''} is held for you for ${this.campaign?.reservation_minutes || 10} minutes. Pay to keep it.`, { tone: 'success' });
             } catch (e) {
                 this.error = e.payload?.error || 'Could not claim that size.';
                 toast(this.error, { tone: 'error' });
@@ -381,6 +399,21 @@ export default {
                             </div>
                         </section>
 
+                        <!-- A run that comes in any colour: the buyer's choice, made before the size. -->
+                        <section v-if="colourChoices.length && open && !full" id="colours" class="scroll-mt-28">
+                            <p class="text-[10px] tracking-widest uppercase text-black/55 mb-1">Choose your colour<template v-if="colour"> · {{ colour }}</template></p>
+                            <p :class="['text-sm mb-3 transition-colors', colourNudge ? 'text-gold-dark font-semibold' : 'text-black/60']" aria-live="polite">Pick the colour you want, then take your size. It is written on your order.</p>
+                            <div class="flex flex-wrap gap-2">
+                                <button v-for="c in colourChoices" :key="c.name" :aria-pressed="colour === c.name"
+                                    :class="['flex items-center gap-2 min-h-11 pr-3 border-2 text-sm transition-colors', c.cover ? 'pl-1' : 'pl-3',
+                                        colour === c.name ? 'border-gold bg-gold/10 text-gold-dark' : (colourNudge ? 'border-gold bg-white nudge-once' : 'border-black/15 bg-white hover:border-gold')]"
+                                    @click="colour = c.name; colourNudge = false">
+                                    <img v-if="c.cover" :src="c.cover" alt="" class="w-8 h-10 object-cover object-top" loading="lazy" />
+                                    {{ c.name }}
+                                </button>
+                            </div>
+                        </section>
+
                         <!-- Sizes -->
                         <section id="sizes" class="scroll-mt-28">
                             <p class="text-[10px] tracking-widest uppercase text-black/55 mb-1">{{ open ? 'Take your size' : 'Sizes' }}</p>
@@ -408,7 +441,7 @@ export default {
                                     >
                                         <span class="block font-display text-lg leading-none">{{ sizeOf(slot) }}</span>
                                         <span class="block text-[10px] tracking-wider uppercase mt-1.5">
-                                            <template v-if="slot.status === 'paid'"><Check class="w-3 h-3 inline -mt-0.5" /> {{ slot.is_mine ? 'Yours' : slot.buyer || 'Paid' }}</template>
+                                            <template v-if="slot.status === 'paid'"><Check class="w-3 h-3 inline -mt-0.5" /> {{ slot.is_mine ? (slot.colour || 'Yours') : slot.buyer || 'Paid' }}</template>
                                             <template v-else-if="slot.status === 'reserved' && slot.is_mine"><Clock class="w-3 h-3 inline -mt-0.5" /> {{ formatSeconds(secondsLeft(slot)) }}</template>
                                             <template v-else-if="slot.status === 'reserved'"><Lock class="w-3 h-3 inline -mt-0.5" /> Held</template>
                                             <template v-else-if="actingOnSlotId === slot.id"><LoaderCircle class="w-3 h-3 inline animate-spin" /></template>
@@ -427,7 +460,7 @@ export default {
                                     to="/cart"
                                     class="flex items-center justify-center gap-2 w-full bg-gold text-white py-4 text-xs font-semibold tracking-[0.3em] uppercase hover:bg-gold-dark transition-colors"
                                 >
-                                    Pay for size {{ sizeOf(myReservedSlot) }}<template v-if="myReservedSlot.variant?.price_label"> · {{ myReservedSlot.variant.price_label }}</template>
+                                    Pay for size {{ sizeOf(myReservedSlot) }}<template v-if="myReservedSlot.colour"> in {{ myReservedSlot.colour }}</template><template v-if="myReservedSlot.variant?.price_label"> · {{ myReservedSlot.variant.price_label }}</template>
                                     <ArrowRight class="w-4 h-4" />
                                 </router-link>
                                 <div class="flex items-center justify-between gap-3 mt-2 text-xs text-black/55">

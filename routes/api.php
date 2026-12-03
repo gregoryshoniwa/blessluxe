@@ -435,6 +435,7 @@ Route::middleware('web')->prefix('admin')->group(function () {
         Route::get ('/quick/series',         [\App\Http\Controllers\Api\Admin\QuickSeriesController::class, 'index']);
         Route::get ('/quick/series/options', [\App\Http\Controllers\Api\Admin\QuickSeriesController::class, 'options']);
         Route::post('/quick/series/read',    [\App\Http\Controllers\Api\Admin\QuickSeriesController::class, 'read'])->middleware('throttle:20,1');
+        Route::post('/quick/series/colours', [\App\Http\Controllers\Api\Admin\QuickSeriesController::class, 'colours'])->middleware('throttle:20,1');
         Route::post('/quick/series',         [\App\Http\Controllers\Api\Admin\QuickSeriesController::class, 'store']);
         // A new sub-category (Men › Tracksuits) without leaving the form.
         Route::post('/quick/catalogues',     [\App\Http\Controllers\Api\Admin\QuickSeriesController::class, 'addCatalogue']);
