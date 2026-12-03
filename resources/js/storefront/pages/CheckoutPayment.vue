@@ -3,11 +3,11 @@ import { api } from '../../lib/api.js';
 import { toast } from '../../lib/dialog.js';
 import { checkoutStore } from '../checkout-store.js';
 import { gatewayMark, marksFor } from '../../lib/payment-marks.js';
-import { Lock, ArrowRight, Loader2, Smartphone, ShieldCheck, Sparkles, CreditCard, Wallet, Landmark, Shield, Check } from 'lucide-vue-next';
+import { Lock, ArrowRight, Loader2, Smartphone, ShieldCheck, Sparkles, CreditCard, Wallet, Landmark, Shield, Check, Ticket, X } from 'lucide-vue-next';
 
 export default {
     name: 'CheckoutPayment',
-    components: { Lock, ArrowRight, Loader2, Smartphone, ShieldCheck, Sparkles, CreditCard, Wallet, Landmark, Shield, Check },
+    components: { Lock, ArrowRight, Loader2, Smartphone, ShieldCheck, Sparkles, CreditCard, Wallet, Landmark, Shield, Check, Ticket, X },
     data() {
         return {
             cart: null,
@@ -34,6 +34,9 @@ export default {
             // or while staff have it switched off.
             credit: null,       // { balance }
             useCredit: false,
+            // A voucher typed here pays first — no account needed. { code, balance } once it checks out.
+            voucher: null,
+            voucherOpen: false, voucherInput: '', voucherBusy: false, voucherError: '',
         };
     },
     computed: {
@@ -51,11 +54,13 @@ export default {
          * they approve it. Mirrors Payments::quote() on the server.
          */
         /** Store credit put towards this order: all of the balance, up to what's owed. */
-        creditCents() { return this.useCredit && this.credit ? Math.min(this.credit.balance, this.totalCents) : 0; },
-        /** What a gateway still has to collect once credit has paid its part. */
-        dueCents() { return this.totalCents - this.creditCents; },
+        /** A voucher pays first: as much of the order as is on it. */
+        voucherCents() { return this.voucher ? Math.min(this.voucher.balance, this.totalCents) : 0; },
+        creditCents() { return this.useCredit && this.credit ? Math.min(this.credit.balance, this.totalCents - this.voucherCents) : 0; },
+        /** What a gateway still has to collect once a voucher and credit have paid their part. */
+        dueCents() { return this.totalCents - this.voucherCents - this.creditCents; },
         /** Credit covers everything: no gateway is involved at all. */
-        creditCovers() { return this.creditCents > 0 && this.dueCents === 0; },
+        creditCovers() { return (this.creditCents + this.voucherCents) > 0 && this.dueCents === 0; },
         surchargeLines() {
             const r = this.chosen?.surcharge;
             if (!r?.percent || this.creditCovers) return [];
@@ -183,6 +188,20 @@ export default {
                 return false;
             }
         },
+        /** Ask what a typed voucher is worth. Nothing is spent until the order is paid. */
+        async applyVoucher() {
+            const code = this.voucherInput.trim();
+            if (!code || this.voucherBusy) return;
+            this.voucherBusy = true; this.voucherError = '';
+            try {
+                const r = await api.post('/api/store/vouchers/check', { code });
+                this.voucher = { code: r.code, balance: r.balance };
+                this.voucherInput = '';
+            } catch (e) {
+                this.voucherError = e.status === 429 ? 'Too many tries — wait a minute, then try again.' : (e.payload?.error || 'That code could not be checked.');
+            } finally { this.voucherBusy = false; }
+        },
+        removeVoucher() { this.voucher = null; this.voucherError = ''; },
         icon(o) { return { smartphone: 'Smartphone', wallet: 'Wallet', landmark: 'Landmark', 'credit-card': 'CreditCard' }[o.icon] || 'Shield'; },
         logos(o) { return marksFor(o.method); },
         // A hosted gateway wears its own logo, with the marks of what it takes underneath.
@@ -225,6 +244,7 @@ export default {
                     shipping_address: this.draft.contact_only ? null : this.draft.shipping_address,
                     bees_to_use: this.canUseBees ? this.beesToUse : 0,
                     credit_to_use: this.creditCents,
+                    voucher_code: this.voucher?.code,
                 };
                 const data = await api.post('/api/store/payments/initiate', payload);
                 // Store credit paid for all of it: the order already exists.
@@ -244,6 +264,8 @@ export default {
                 // A field problem sits under the field; anything the gateway said is a notification.
                 this.phoneError = e.payload?.errors?.phone?.[0] || '';
                 if (this.phoneError) this.phoneRevealed = true;
+                // The voucher was used up between checking it and paying: take it off and say so by its box.
+                if (e.payload?.errors?.voucher_code) { this.voucherError = e.payload.errors.voucher_code[0]; this.voucher = null; this.voucherOpen = true; }
                 if (!this.phoneError) toast(e.payload?.error || (e.payload?.errors && Object.values(e.payload.errors)[0]?.[0]) || 'Payment could not be started.', { tone: 'error' });
             } finally {
                 this.submitting = false;
@@ -349,6 +371,33 @@ export default {
                             </div>
                         </section>
 
+                        <!-- A voucher: typed here, it pays first. No account needed, and what isn't used stays on it. -->
+                        <section class="border border-gold/20 p-4">
+                            <div v-if="voucher" class="flex items-start gap-3">
+                                <Ticket class="w-4 h-4 text-gold mt-1 flex-shrink-0" />
+                                <div class="flex-1 min-w-0">
+                                    <p class="font-display text-base tracking-widest uppercase">Voucher applied</p>
+                                    <p class="text-sm text-black/60 mt-1">
+                                        <span class="font-mono">{{ voucher.code }}</span> · {{ money(voucherCents) }} comes off this order<template v-if="voucher.balance > voucherCents">, and {{ money(voucher.balance - voucherCents) }} stays on the voucher for next time</template>.
+                                    </p>
+                                </div>
+                                <button class="min-w-10 min-h-11 inline-flex items-center justify-center text-black/50 hover:text-red-600" aria-label="Remove the voucher" @click="removeVoucher"><X class="w-4 h-4" /></button>
+                            </div>
+                            <button v-else-if="!voucherOpen" class="min-h-11 text-sm text-black/70 hover:text-gold flex items-center gap-2" @click="voucherOpen = true">
+                                <Ticket class="w-4 h-4 text-gold" /> Have a voucher code?
+                            </button>
+                            <form v-else @submit.prevent="applyVoucher">
+                                <label class="font-display text-base tracking-widest uppercase flex items-center gap-2" for="voucher-code"><Ticket class="w-4 h-4 text-gold" /> Voucher code</label>
+                                <div class="flex flex-wrap gap-2 mt-2">
+                                    <input id="voucher-code" v-model="voucherInput" type="text" autocomplete="off" autocapitalize="characters" placeholder="BL-XXXX-XXXX-XXXX"
+                                        class="flex-1 min-w-0 w-full sm:w-auto border border-black/15 px-4 py-3 font-mono uppercase focus:outline-none focus:border-gold" />
+                                    <button type="submit" class="bg-gold text-white px-6 py-3 text-xs font-semibold tracking-[0.2em] uppercase disabled:opacity-50" :disabled="voucherBusy || !voucherInput.trim()">{{ voucherBusy ? 'Checking…' : 'Apply' }}</button>
+                                </div>
+                                <p v-if="voucherError" class="text-sm text-red-600 mt-2" role="alert">{{ voucherError }}</p>
+                                <p v-else class="text-xs text-black/50 mt-2">Type it as it appears in your email. It pays first; anything it doesn't cover you pay below.</p>
+                            </form>
+                        </section>
+
                         <!-- Store credit: money already paid in. One tick uses as much as the order needs. -->
                         <section v-if="credit" class="border border-gold/20 p-4">
                             <label class="flex items-start gap-3 cursor-pointer">
@@ -365,7 +414,7 @@ export default {
                         </section>
 
                         <p v-if="creditCovers" class="border border-emerald-200 bg-emerald-50 text-emerald-800 text-sm px-4 py-3 flex items-center gap-2">
-                            <Check class="w-4 h-4 flex-shrink-0" /> Paid in full with store credit. Press Place order to finish.
+                            <Check class="w-4 h-4 flex-shrink-0" /> Paid in full with your {{ voucherCents && creditCents ? 'voucher and store credit' : voucherCents ? 'voucher' : 'store credit' }}. Press Place order to finish.
                         </p>
 
                         <!-- One hosted gateway is the only way to pay: nothing to choose, so it gets the room to say what happens next. -->
@@ -471,6 +520,10 @@ export default {
                                 <span>Bees ({{ beesPreview.bees }})</span>
                                 <span>-${{ discount }}</span>
                             </div>
+                            <div v-if="voucherCents > 0" class="flex justify-between text-emerald-600">
+                                <span>Voucher</span>
+                                <span>-{{ money(voucherCents) }}</span>
+                            </div>
                             <div v-if="creditCents > 0" class="flex justify-between text-emerald-600">
                                 <span>Store credit</span>
                                 <span>-{{ money(creditCents) }}</span>
@@ -480,7 +533,7 @@ export default {
                                 <span>{{ money(l.cents) }}</span>
                             </div>
                             <div class="flex justify-between pt-2 border-t border-gold/20 text-base font-semibold">
-                                <span>{{ creditCents > 0 ? 'To pay now' : 'Total' }}</span>
+                                <span>{{ creditCents + voucherCents > 0 ? 'To pay now' : 'Total' }}</span>
                                 <span>${{ payTotal }}</span>
                             </div>
                             <p v-if="feesCents > 0" class="text-xs text-black/50">

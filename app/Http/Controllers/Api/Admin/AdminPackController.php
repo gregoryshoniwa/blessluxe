@@ -88,9 +88,10 @@ class AdminPackController extends Controller
         // Cascade: also mark its open campaigns as cancelled so they don't
         // accept new reservations after the template's been pulled.
         $def->delete();
-        PackCampaign::where('pack_definition_id', $id)
-            ->where('status', 'open')
-            ->update(['status' => 'cancelled', 'updated_at' => now()]);
+        $open = PackCampaign::where('pack_definition_id', $id)->where('status', 'open')->get();
+        PackCampaign::whereIn('id', $open->pluck('id'))->update(['status' => 'cancelled', 'updated_at' => now()]);
+        // Anyone who had already paid gets it back now (credit or a voucher).
+        foreach ($open as $campaign) \App\Services\SeriesRefunds::cancel($campaign);
         return ['ok' => true];
     }
 
@@ -179,6 +180,8 @@ class AdminPackController extends Controller
     {
         $campaign = PackCampaign::findOrFail($id);
         $campaign->update(['status' => 'cancelled']);
+        // Everyone who had paid is paid back at once, as store credit or a voucher.
+        $refunded = \App\Services\SeriesRefunds::cancel($campaign);
         // Release any live reservations so customers don't see frozen carts.
         PackSlot::where('pack_campaign_id', $id)
             ->where('status', 'reserved')

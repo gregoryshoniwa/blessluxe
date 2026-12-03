@@ -249,10 +249,14 @@ table code {
 .pop-once { animation: pop .45s cubic-bezier(.34, 1.56, .64, 1); }
 @keyframes pop { 0% { transform: scale(1); } 40% { transform: scale(1.35); } 100% { transform: scale(1); } }
 
+/* "This is what to tap": the choices a shopper skipped past nod once, in turn. */
+.nudge-once { animation: nudge .5s ease-in-out 2; }
+@keyframes nudge { 0%, 100% { transform: none; } 30% { transform: translateY(-5px); } 60% { transform: translateY(2px); } }
+
 @media (prefers-reduced-motion: reduce) {
     :where(button.bg-gold, a.bg-gold):not(.fixed, .absolute, .sticky)::after, .btn-shine::after, .img-shine::after { display: none; }
     :where(button.bg-gold, a.bg-gold):active, .press:active { transform: none; }
-    .glow-gold, .pop-once { animation: none; }
+    .glow-gold, .pop-once, .nudge-once { animation: none; }
 }
 
 /* A page rises in on arrival — no exit animation, so there's never a blank beat. */

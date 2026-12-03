@@ -18,3 +18,7 @@ Artisan::command('inspire', function () {
 | fire twice: a date gets one daily run (Agents::daily).
 */
 Schedule::command('agents:run')->dailyAt('06:00')->timezone('Africa/Harare')->withoutOverlapping();
+
+// A series past its deadline closes and pays its buyers back. The series page
+// does the same the moment anyone opens it; this catches the ones nobody opens.
+Schedule::command('series:settle')->hourly()->withoutOverlapping();

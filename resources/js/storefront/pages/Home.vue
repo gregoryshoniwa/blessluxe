@@ -300,7 +300,7 @@ export default {
                 <div>
                     <p class="font-script text-3xl text-gold leading-none">Buy it together</p>
                     <h2 class="font-display text-2xl md:text-3xl tracking-widest uppercase mt-1">Filling now</h2>
-                    <p class="text-sm text-black/55 mt-2 max-w-md">Claim your size in a limited run. When every size is taken it ships — if it never fills, you're refunded.</p>
+                    <p class="text-sm text-black/55 mt-2 max-w-md">Claim your size in a limited run. When every size is taken it ships — if it never fills, what you paid comes back as BLESSLUXE credit or a voucher.</p>
                 </div>
                 <router-link to="/shop/series" class="inline-flex items-center gap-2 border border-gold text-gold-dark px-6 py-3 text-[10px] font-semibold tracking-[0.25em] uppercase hover:bg-gold hover:text-white transition-colors press">
                     All series <ArrowRight class="w-3.5 h-3.5" />

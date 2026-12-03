@@ -165,6 +165,8 @@ Route::prefix('store')->group(function () {
             Route::get  ("/{$word}/{code}",                         [PackController::class, 'show']);
             Route::post ("/{$word}/{code}/slots/{slotId}/reserve",  [PackController::class, 'reserve']);
             Route::post ("/{$word}/{code}/slots/{slotId}/release",  [PackController::class, 'release']);
+            // A PAID size given back before the series fills: the money returns as credit or a voucher.
+            Route::post ("/{$word}/{code}/slots/{slotId}/leave",    [PackController::class, 'leave'])->middleware('throttle:10,1');
         }
 
         // ─── Payments — any gateway (App\Services\Payments) ─────────────
@@ -178,6 +180,8 @@ Route::prefix('store')->group(function () {
         // Store credit and gift vouchers. A voucher needs no account to BUY.
         Route::get ('/credit/options', [\App\Http\Controllers\Api\StoreCreditController::class, 'options']);
         Route::post('/vouchers',       [\App\Http\Controllers\Api\StoreCreditController::class, 'buyVoucher'])->middleware('throttle:credit-pay');
+        // What a voucher typed at checkout is worth. Spending it is part of payments/initiate.
+        Route::post('/vouchers/check', [\App\Http\Controllers\Api\StoreCreditController::class, 'checkVoucher'])->middleware('throttle:credit-redeem');
         // Provider callbacks authenticate themselves (Paynow: SHA512 hash), so no CSRF.
         Route::post('/payments/{gateway}/webhook',    [PaymentController::class, 'webhook'])
             ->withoutMiddleware(\Illuminate\Foundation\Http\Middleware\VerifyCsrfToken::class);

@@ -366,6 +366,9 @@ class PackController extends Controller
         }
 
         $this->reapExpired($campaign->id);
+        // A deadline that has passed is dealt with by whoever looks first: the series
+        // closes and every buyer is paid back, without waiting for the hourly sweep.
+        \App\Services\SeriesRefunds::heal($campaign);
 
         $customerId = optional(Auth::guard('customer')->user())->id;
         // Read only — a visitor who has never held a size gets no token here.
@@ -546,6 +549,27 @@ class PackController extends Controller
     }
 
     /** Release a slot the customer is currently holding. */
+    /**
+     * POST /api/store/series/{code}/slots/{slotId}/leave — give back a size that
+     * is already PAID, while the series is still filling. The whole order for it
+     * is returned as store credit or a voucher (App\Services\SeriesRefunds) and
+     * the size is open again. Only its own buyer: the account that paid, or the
+     * browser that held it as a guest.
+     */
+    public function leave(Request $request, string $code, string $slotId)
+    {
+        [$customerId, $token] = self::holder($request);
+        $campaign = PackCampaign::where('public_code', strtoupper($code))->whereNull('deleted_at')->first();
+        $slot = $campaign ? PackSlot::where('id', $slotId)->where('pack_campaign_id', $campaign->id)->where('status', 'paid')->first() : null;
+        if (! $slot || ! self::holds($slot, $customerId, $token)) {
+            return response()->json(['error' => 'That size isn\'t one you have paid for from this device. Message us and we\'ll help.'], 403);
+        }
+
+        $r = \App\Services\SeriesRefunds::leave($slot);
+
+        return $r['ok'] ? ['left' => true, 'refund' => $r['refund']] : response()->json(['error' => $r['error']], 422);
+    }
+
     public function release(Request $request, string $code, string $slotId)
     {
         [$customerId, $token] = self::holder($request);

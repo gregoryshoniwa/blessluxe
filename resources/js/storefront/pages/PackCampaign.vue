@@ -1,6 +1,6 @@
 <script>
 import { api } from '../../lib/api.js';
-import { toast } from '../../lib/dialog.js';
+import { toast, confirmDialog } from '../../lib/dialog.js';
 import SeriesTalk from '../components/SeriesTalk.vue';
 import { setCrumbs } from '../crumbs.js';
 import {
@@ -38,6 +38,7 @@ export default {
             tickInterval: null,
             now: Date.now(),
             actingOnSlotId: null,
+            nudging: false,          // the size board is being pointed at: nobody has picked a size yet
             image: 0,                // which gallery picture is up
             copied: false,
         };
@@ -77,6 +78,7 @@ export default {
 
         /** A hold is the only state a shopper can act on after claiming. */
         myReservedSlot() { return this.slots.find((s) => s.is_mine && s.status === 'reserved'); },
+        openSlots() { return this.open ? this.slots.filter((s) => s.status === 'available') : []; },
         myPaidSlots() { return this.slots.filter((s) => s.is_mine && s.status === 'paid'); },
         iAmIn() { return this.myPaidSlots.length > 0; },
 
@@ -148,6 +150,7 @@ export default {
     },
     beforeUnmount() {
         clearInterval(this.tickInterval);
+        clearTimeout(this.nudgeTimer);
     },
     methods: {
         async fetch() {
@@ -173,8 +176,20 @@ export default {
             return `${Math.floor(s / 60)}:${(s % 60).toString().padStart(2, '0')}`;
         },
         sizeOf(slot) { return slot.size_label || slot.variant?.title || '—'; },
+        /**
+         * The main button, pressed before a size is chosen. With one size left
+         * there is nothing to choose, so it takes it. Otherwise it must not look
+         * like nothing happened: the board is brought into view, the open sizes
+         * nod, and a line says what to do.
+         */
         toSizes() {
+            if (this.openSlots.length === 1) { this.reserve(this.openSlots[0]); return; }
             document.getElementById('sizes')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            this.nudging = false;
+            this.$nextTick(() => { this.nudging = true; });
+            clearTimeout(this.nudgeTimer);
+            this.nudgeTimer = setTimeout(() => { this.nudging = false; }, 6000);
+            toast('Choose your size first — tap one of the open sizes.');
         },
         async reserve(slot) {
             if (!this.open || slot.status !== 'available') return;
@@ -184,10 +199,33 @@ export default {
             try {
                 await api.post(`/api/store/series/${encodeURIComponent(this.code)}/slots/${slot.id}/reserve`);
                 window.dispatchEvent(new CustomEvent('blessluxe:cart-updated'));
+                this.nudging = false;
                 await this.fetch();
+                toast(`Size ${this.sizeOf(slot)} is held for you for ${this.campaign?.reservation_minutes || 10} minutes. Pay to keep it.`, { tone: 'success' });
             } catch (e) {
                 this.error = e.payload?.error || 'Could not claim that size.';
+                toast(this.error, { tone: 'error' });
                 if (e.status === 409) await this.fetch();        // someone was quicker; show the truth
+            } finally { this.actingOnSlotId = null; }
+        },
+        /** Give back a size that is already paid, while the series is still filling. */
+        async leave(slot) {
+            const ok = await confirmDialog({
+                title: `Give back size ${this.sizeOf(slot)}?`,
+                body: 'What you paid for it comes straight back as BLESSLUXE credit — or a voucher by email if you have no account — to spend on another series or anything in the shop. It does not go back to your card or wallet. The size opens up for someone else.',
+                confirmLabel: 'Give it back', tone: 'danger',
+            });
+            if (!ok) return;
+            this.actingOnSlotId = slot.id; this.error = '';
+            try {
+                const r = await api.post(`/api/store/series/${encodeURIComponent(this.code)}/slots/${slot.id}/leave`);
+                const back = r.refund?.kind === 'credit' ? `${r.refund.amount} is in your store credit.`
+                    : r.refund?.kind === 'voucher' ? `A ${r.refund.amount} voucher is on its way to your email.` : 'What you paid has gone back the way you paid it.';
+                toast(`Size ${this.sizeOf(slot)} is given back. ${back}`, { tone: 'success' });
+                await this.fetch();
+            } catch (e) {
+                this.error = e.payload?.error || 'Could not give that size back.';
+                toast(this.error, { tone: 'error' });
             } finally { this.actingOnSlotId = null; }
         },
         async release(slot) {
@@ -339,7 +377,11 @@ export default {
 
                         <!-- Sizes -->
                         <section id="sizes" class="scroll-mt-28">
-                            <p class="text-[10px] tracking-widest uppercase text-black/55 mb-3">{{ open ? 'Take your size' : 'Sizes' }}</p>
+                            <p class="text-[10px] tracking-widest uppercase text-black/55 mb-1">{{ open ? 'Take your size' : 'Sizes' }}</p>
+                            <p v-if="open && !full && !myReservedSlot" :class="['text-sm mb-3 transition-colors', nudging ? 'text-gold-dark font-semibold' : 'text-black/60']" aria-live="polite">
+                                Tap a size to hold it for {{ campaign.reservation_minutes }} minutes while you pay.
+                            </p>
+                            <div v-else class="mb-3"></div>
                             <div v-for="g in groups" :key="g.product?.id || 'piece'" class="mb-4 last:mb-0">
                                 <p v-if="groups.length > 1" class="text-sm font-medium mb-2">{{ g.product?.title }}</p>
                                 <div class="flex flex-wrap gap-2">
@@ -353,7 +395,7 @@ export default {
                                             slot.status === 'paid' && 'bg-emerald-50 border-emerald-200 text-emerald-800 cursor-default',
                                             slot.status === 'reserved' && slot.is_mine && 'bg-gold/10 border-gold text-gold-dark cursor-default',
                                             slot.status === 'reserved' && !slot.is_mine && 'bg-amber-50 border-amber-200 text-amber-800 cursor-default',
-                                            slot.status === 'available' && open && 'bg-white border-black/15 hover:border-gold hover:text-gold',
+                                            slot.status === 'available' && open && (nudging ? 'bg-white border-gold text-gold-dark nudge-once' : 'bg-white border-black/15 hover:border-gold hover:text-gold'),
                                             slot.status === 'available' && !open && 'bg-white border-black/10 text-black/35 cursor-default',
                                         ]"
                                         :title="slot.status === 'paid' ? (slot.is_mine ? 'Yours — paid' : 'Taken') : slot.status === 'reserved' ? (slot.is_mine ? 'Yours — pay to keep it' : 'Someone is paying for this one') : open ? 'Take this size' : 'Closed'"
@@ -396,8 +438,8 @@ export default {
                             </template>
                             <template v-else-if="!open">
                                 <div class="border border-black/10 bg-cream-dark/30 px-4 py-4 text-sm text-black/60 text-center">
-                                    <template v-if="campaign.status === 'cancelled'">This series was cancelled. Anyone who had paid is refunded in full.</template>
-                                    <template v-else-if="expired">The deadline for this series has passed.</template>
+                                    <template v-if="campaign.status === 'cancelled'">This series was cancelled. Everyone who had paid has it back as BLESSLUXE credit, or a voucher by email.</template>
+                                    <template v-else-if="expired || campaign.status === 'closed'">This series didn't fill in time, so nothing was ordered. Everyone who had paid has it back as BLESSLUXE credit, or a voucher by email.</template>
                                     <template v-else>This series is closed.</template>
                                 </div>
                             </template>
@@ -406,14 +448,28 @@ export default {
                                     @click="toSizes"
                                     class="flex items-center justify-center gap-2 w-full bg-gold text-white py-4 text-xs font-semibold tracking-[0.3em] uppercase hover:bg-gold-dark transition-colors"
                                 >
-                                    Take a size <ArrowRight class="w-4 h-4" />
+                                    <template v-if="openSlots.length === 1">Take size {{ sizeOf(openSlots[0]) }} — the last one</template>
+                                    <template v-else>Choose your size</template>
+                                    <ArrowRight class="w-4 h-4" />
                                 </button>
+                                <p class="text-xs text-black/55 text-center mt-2">
+                                    <template v-if="openSlots.length === 1">It's held for you for {{ campaign.reservation_minutes }} minutes while you pay.</template>
+                                    <template v-else>Pick one of the open sizes above, then pay. Nothing is charged until you do.</template>
+                                </p>
                             </template>
+
+                            <!-- In, and it hasn't filled yet: the way out is here, not in an email to support. -->
+                            <div v-if="iAmIn && open && !full" class="mt-4 border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
+                                <p><Check class="w-4 h-4 inline -mt-0.5" /> You're in with size {{ myPaidSlots.map(sizeOf).join(', ') }}. We'll tell you the moment the series is full.</p>
+                                <button v-for="s in myPaidSlots" :key="s.id" class="min-h-11 text-xs text-emerald-900/70 underline hover:text-red-700 mr-4 disabled:opacity-50" :disabled="actingOnSlotId === s.id" @click="leave(s)">
+                                    Changed your mind? Give back size {{ sizeOf(s) }}
+                                </button>
+                            </div>
 
                             <!-- The three worries, answered where the money is asked for. -->
                             <ul class="mt-4 space-y-1.5 text-xs text-black/60">
                                 <li class="flex items-start gap-2"><ShieldCheck class="w-3.5 h-3.5 text-emerald-600 mt-0.5 flex-shrink-0" /> Paid to BLESSLUXE, never to a person.</li>
-                                <li class="flex items-start gap-2"><RotateCcw class="w-3.5 h-3.5 text-emerald-600 mt-0.5 flex-shrink-0" /> Doesn't fill? Everyone is refunded in full.</li>
+                                <li class="flex items-start gap-2"><RotateCcw class="w-3.5 h-3.5 text-emerald-600 mt-0.5 flex-shrink-0" /> Doesn't fill? All of it comes back at once as BLESSLUXE credit (a voucher if you have no account) to spend on anything.</li>
                                 <li class="flex items-start gap-2"><Lock class="w-3.5 h-3.5 text-emerald-600 mt-0.5 flex-shrink-0" /> Your size is held for {{ campaign.reservation_minutes }} minutes while you pay — nobody can take it.</li>
                             </ul>
                         </section>
@@ -488,7 +544,7 @@ export default {
                             </li>
                             <li class="flex gap-4 p-4">
                                 <p class="font-script text-2xl text-gold leading-none w-5 flex-shrink-0">3</p>
-                                <div><p class="font-medium text-sm mb-0.5">It ships together</p><p class="text-xs text-black/60 leading-relaxed">When the last size is paid, everyone is told and the run is ordered as one. If it never fills, everyone is refunded in full.</p></div>
+                                <div><p class="font-medium text-sm mb-0.5">It ships together</p><p class="text-xs text-black/60 leading-relaxed">When the last size is paid, everyone is told and the run is ordered as one. If it never fills, what everyone paid comes back at once as BLESSLUXE credit, or a voucher for a buyer without an account.</p></div>
                             </li>
                         </ol>
                     </section>
@@ -525,7 +581,7 @@ export default {
                 </p>
             </div>
             <router-link v-if="myReservedSlot" to="/cart" class="ml-auto bg-gold text-white px-5 py-3 text-[10px] font-semibold tracking-[0.2em] uppercase whitespace-nowrap">Pay now</router-link>
-            <button v-else-if="open && !full" @click="toSizes" class="ml-auto bg-gold text-white px-5 py-3 text-[10px] font-semibold tracking-[0.2em] uppercase whitespace-nowrap">Take a size</button>
+            <button v-else-if="open && !full" @click="toSizes" class="ml-auto bg-gold text-white px-5 py-3 text-[10px] font-semibold tracking-[0.2em] uppercase whitespace-nowrap">{{ openSlots.length === 1 ? `Take size ${sizeOf(openSlots[0])}` : 'Choose a size' }}</button>
             <a v-else-if="open" :href="whatsappHref" target="_blank" rel="noopener" class="ml-auto border border-black/20 px-5 py-3 text-[10px] font-semibold tracking-[0.2em] uppercase whitespace-nowrap">Share</a>
         </div>
     </div>

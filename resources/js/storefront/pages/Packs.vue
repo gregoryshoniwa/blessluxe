@@ -419,7 +419,7 @@ export default {
                             </div>
                         </div>
 
-                        <p class="text-xs text-black/50 mt-4">Pay BLESSLUXE for your size; it ships when every size is taken — and if it never fills, everyone is refunded.</p>
+                        <p class="text-xs text-black/50 mt-4">Pay BLESSLUXE for your size; it ships when every size is taken — and if it never fills, what you paid comes straight back as BLESSLUXE credit or a voucher.</p>
                         <div class="flex flex-wrap items-center gap-3 mt-5">
                             <span class="inline-flex items-center gap-2 bg-gold text-white px-6 py-3 text-[10px] font-semibold tracking-[0.3em] uppercase">Take a size <ArrowRight class="w-4 h-4" /></span>
                             <a :href="whatsapp(featured)" target="_blank" rel="noopener" @click.stop class="inline-flex items-center gap-2 min-h-11 border border-emerald-600 text-emerald-700 px-5 py-3 text-[10px] font-semibold tracking-[0.2em] uppercase hover:bg-emerald-600 hover:text-white transition-colors">

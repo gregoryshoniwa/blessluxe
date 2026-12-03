@@ -88,6 +88,19 @@ class StoreCreditController extends Controller
     }
 
     /**
+     * POST /api/store/vouchers/check { code } — what a typed code is worth at
+     * checkout. Slow-limited like redeem, and one answer for "wrong" and "used".
+     */
+    public function checkVoucher(Request $request)
+    {
+        $d = $request->validate(['code' => ['required', 'string', 'max:40']]);
+        $v = GiftVouchers::spendable($d['code']);
+        if (! $v) return response()->json(['error' => 'That code isn\'t valid, or it has already been used.'], 422);
+
+        return ['code' => $v->code, 'balance' => (int) $v->remaining, 'balance_label' => '$' . number_format($v->remaining / 100, 2)];
+    }
+
+    /**
      * POST /api/store/vouchers
      * { amount (cents), recipient_name, recipient_email, message?, buyer_name, email, option?, phone? }
      *

@@ -87,6 +87,17 @@ class PaymentOutcomes
                 }
             }
 
+            // And for a voucher that was handed back. No account is involved: the code is the holder.
+            if ($fresh->kind === 'order' && ! empty($snap['voucher_refunded']) && (int) ($snap['voucher_debited'] ?? 0) > 0 && ! empty($snap['voucher_code'])) {
+                $again = GiftVouchers::spend($snap['voucher_code'], (int) $snap['voucher_debited'], 'order-redebit-' . $fresh->id, $fresh->reference);
+                if ($again < (int) $snap['voucher_debited']) {
+                    Notifications::forAllAdmins('credit_shortfall', 'Voucher owed on an order', "Order {$fresh->reference} was paid late and its voucher had already been returned and spent. \$" . number_format(((int) $snap['voucher_debited'] - $again) / 100, 2) . ' is owed.', '/admin/orders');
+                }
+                unset($snap['voucher_refunded']);
+                $fresh->update(['cart_snapshot' => $snap]);
+                $fresh = $fresh->fresh();
+            }
+
             match ($fresh->kind) {
                 // Money paid in advance, and a voucher bought for someone: neither
                 // is an order, so neither earns Bees or an affiliate's commission.
@@ -119,6 +130,13 @@ class PaymentOutcomes
             if ($creditDebited > 0 && empty($snap['credit_refunded']) && $fresh->customer_id) {
                 StoreCredit::credit($fresh->customer_id, $creditDebited, 'checkout_return', 'order-return-' . $fresh->reference . '-' . $fresh->id, $fresh->reference);
                 $snap['credit_refunded'] = true;
+                $fresh->update(['cart_snapshot' => $snap]);
+            }
+            // …and so does a voucher: back onto the same code, once.
+            $voucherDebited = (int) ($snap['voucher_debited'] ?? 0);
+            if ($voucherDebited > 0 && empty($snap['voucher_refunded']) && ! empty($snap['voucher_code'])) {
+                GiftVouchers::giveBack($snap['voucher_code'], $voucherDebited, 'order-return-' . $fresh->reference . '-' . $fresh->id, $fresh->reference);
+                $snap['voucher_refunded'] = true;
                 $fresh->update(['cart_snapshot' => $snap]);
             }
         }
@@ -199,6 +217,9 @@ class PaymentOutcomes
                     'blits_debited'     => (int) ($snap['blits_debited'] ?? 0),
                     // The part of the total paid from store credit; a refund sends it back there.
                     'credit_debited'    => (int) ($snap['credit_debited'] ?? 0),
+                    // …and the part paid with a voucher typed at checkout; a refund puts it back on that voucher.
+                    'voucher_debited'   => (int) ($snap['voucher_debited'] ?? 0),
+                    'voucher_code'      => $snap['voucher_code'] ?? null,
                     // For reconciliation and disputes: the gateway's own reference (Paynow's
                     // paynowreference, Velocity's TXN number), as the statement shows it.
                     'payment_gateway'   => $session->provider,

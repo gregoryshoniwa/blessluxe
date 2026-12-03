@@ -258,6 +258,9 @@ class StoreCreditTest extends TestCase
         $this->assertSame([
             'api/account/credit', 'api/account/credit/redeem', 'api/account/credit/topup',
             'api/admin/store-credit', 'api/store/credit/options', 'api/store/vouchers',
+            // Reads what a typed code is worth at checkout (Dec 2026). It moves nothing:
+            // a voucher is spent only as part of paying for an order here.
+            'api/store/vouchers/check',
         ], array_values(array_unique($uris)));
 
         // And a voucher can only be bought through a gateway — never with credit or Bees.

@@ -96,6 +96,12 @@ class OrderRefunds
                 StoreCredit::credit($order->customer_id, $creditDebited, 'order_refund', 'order-refund-' . $order->id, $order->order_number);
             }
 
+            // 2c. …and the part paid with a voucher goes back onto that voucher.
+            $voucherDebited = (int) ($order->metadata['voucher_debited'] ?? 0);
+            if ($voucherDebited > 0 && ! empty($order->metadata['voucher_code'])) {
+                GiftVouchers::giveBack((string) $order->metadata['voucher_code'], $voucherDebited, 'order-refund-' . $order->id, $order->order_number);
+            }
+
             // 3. Cancel affiliate sales for this order. Reverse the
             //    affiliate's running earnings only if the sale was still
             //    `pending` — paid sales already settled through a payout

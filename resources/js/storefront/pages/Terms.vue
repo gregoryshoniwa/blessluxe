@@ -83,7 +83,7 @@ export default {
             <section>
                 <h2 class="font-display text-lg tracking-widest uppercase text-black mb-3">6. Series (group buys)</h2>
                 <p>A series is a run of one piece, split into sizes. You claim a size and pay for it; the run is ordered once every size is claimed, and everyone's pieces arrive together.</p>
-                <p class="mt-3">This means your money is paid before the goods are ordered, which is the nature of buying this way. If a series is cancelled, or does not fill and we close it, everyone who claimed a size is refunded in full. We will not hold a claim indefinitely without telling you where it stands.</p>
+                <p class="mt-3">This means your money is paid before the goods are ordered, which is the nature of buying this way. If a series is cancelled, or does not fill by its deadline, it is closed and nothing is ordered. Everything you paid for your size is then returned to you at once, in full, as BLESSLUXE store credit on your account — or, if you bought without an account or store credit is not available, as a voucher code sent to the email on your order. It is not returned to the card or wallet you paid with. Credit and vouchers do not expire and can be spent on anything in the shop; a voucher is typed at checkout and needs no account. Until a series is full you may give back a size you have paid for, on the same terms. Once a series is full it has been ordered and a size can no longer be given back. We will not hold a claim indefinitely without telling you where it stands.</p>
                 <p class="mt-3">A claim holds a size for a short period before payment; if it isn't paid in that window the size goes back to whoever wants it next.</p>
             </section>
 

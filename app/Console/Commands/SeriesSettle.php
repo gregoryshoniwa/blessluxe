@@ -1,0 +1,25 @@
+<?php
+
+namespace App\Console\Commands;
+
+use App\Services\SeriesRefunds;
+use Illuminate\Console\Command;
+
+/**
+ * Closes every series whose deadline has passed unfilled and pays its buyers
+ * back as store credit or a voucher. Hourly (routes/console.php); safe to run
+ * as often as you like — every step is once-only.
+ */
+class SeriesSettle extends Command
+{
+    protected $signature = 'series:settle';
+    protected $description = 'Close series past their deadline and pay their buyers back';
+
+    public function handle(): int
+    {
+        $r = SeriesRefunds::sweep();
+        $this->info("Closed {$r['expired']} series; paid back {$r['refunded']} order(s).");
+
+        return self::SUCCESS;
+    }
+}

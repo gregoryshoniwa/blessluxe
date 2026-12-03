@@ -13,6 +13,7 @@ use App\Services\PaymentOutcomes;
 use App\Services\Payments\PaymentIntent;
 use App\Services\Payments\Payments;
 use App\Services\Payments\StatusResult;
+use App\Services\GiftVouchers;
 use App\Services\StoreCredit;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -66,6 +67,7 @@ class PaymentController extends Controller
             'auth_name'         => ['nullable', 'string'],
             'bees_to_use'       => ['nullable', 'integer', 'min:0'],
             'credit_to_use'     => ['nullable', 'integer', 'min:0'],          // cents of store credit
+            'voucher_code'      => ['nullable', 'string', 'max:40'],          // a voucher typed at checkout — no account needed
             'whatsapp_updates'  => ['nullable', 'boolean'],                   // the checkout's tick box: "send my updates on WhatsApp"
             self::LEGACY_POINTS_FIELD => ['nullable', 'integer', 'min:0'],
         ]);
@@ -85,8 +87,18 @@ class PaymentController extends Controller
         $total = max(0, $subtotal - $discountCents);                 // the goods: what the order is worth
         if ($total <= 0) return response()->json(['error' => 'Order total must be greater than zero.'], 422);
 
-        $creditPlan = StoreCredit::usable($customer, (int) ($data['credit_to_use'] ?? 0), $total);
-        $due = $total - $creditPlan;                                 // what a gateway must still collect
+        // A voucher typed here pays first (it is a one-off; what it doesn't cover stays on it),
+        // then store credit, then a gateway.
+        $voucher = null;
+        if (filled($data['voucher_code'] ?? null)) {
+            $voucher = GiftVouchers::spendable((string) $data['voucher_code']);
+            // One answer for "no such code" and "used up", as everywhere a code is typed.
+            if (! $voucher) return response()->json(['errors' => ['voucher_code' => ['That code isn\'t valid, or it has already been used.']]], 422);
+        }
+        $voucherPlan = $voucher ? min((int) $voucher->remaining, $total) : 0;
+
+        $creditPlan = StoreCredit::usable($customer, (int) ($data['credit_to_use'] ?? 0), $total - $voucherPlan);
+        $due = $total - $voucherPlan - $creditPlan;                  // what a gateway must still collect
 
         $gateway = null; $method = null;
         $phone = trim((string) ($data['phone'] ?? $data['auth_phone'] ?? ''));
@@ -102,7 +114,12 @@ class PaymentController extends Controller
         // ─── Take them ────────────────────────────────────────────────────
         // Each with an idempotency key from the reference, so a retried
         // initiate can't double-charge; each given back if the start fails.
-        $beesDebited = 0; $creditDebited = 0;
+        $beesDebited = 0; $creditDebited = 0; $voucherDebited = 0;
+        $giveBack = function (string $why) use (&$beesDebited, &$creditDebited, &$voucherDebited, $voucher, $customer, $reference) {
+            if ($beesDebited > 0 && $customer) Bees::credit($customer->id, $beesDebited, $why, $reference);
+            if ($creditDebited > 0 && $customer) StoreCredit::credit($customer->id, $creditDebited, 'checkout_return', 'order-return-' . $reference, $reference);
+            if ($voucherDebited > 0 && $voucher) GiftVouchers::giveBack($voucher->code, $voucherDebited, 'order-return-' . $reference, $reference);
+        };
         try {
             if ($preview['bees'] > 0) {
                 $beesDebited = Bees::debit($customer->id, $preview['bees'], 'checkout_redeem', 'bees-checkout-' . $reference, $reference)['blits_debited'];
@@ -110,16 +127,16 @@ class PaymentController extends Controller
             if ($creditPlan > 0) {
                 $creditDebited = StoreCredit::debit($customer->id, $creditPlan, 'order', 'order-' . $reference, $reference);
             }
+            if ($voucherPlan > 0) {
+                $voucherDebited = GiftVouchers::spend($voucher->code, $voucherPlan, 'order-' . $reference, $reference);
+                if ($voucherDebited < $voucherPlan) throw new \RuntimeException('The voucher was used elsewhere a moment ago.');
+            }
         } catch (\RuntimeException $e) {
             // A balance moved between the preview and now (another tab). Nothing is kept.
-            if ($beesDebited > 0) Bees::credit($customer->id, $beesDebited, 'checkout_start_failed_refund', $reference);
+            $giveBack('checkout_start_failed_refund');
 
             return response()->json(['error' => 'Your balance changed — please check the summary and try again.'], 409);
         }
-        $giveBack = function (string $why) use ($beesDebited, $creditDebited, $customer, $reference) {
-            if ($beesDebited > 0 && $customer) Bees::credit($customer->id, $beesDebited, $why, $reference);
-            if ($creditDebited > 0 && $customer) StoreCredit::credit($customer->id, $creditDebited, 'checkout_return', 'order-return-' . $reference, $reference);
-        };
 
         $snapshot = [
             'cart_id'  => $cart->id,
@@ -127,6 +144,7 @@ class PaymentController extends Controller
             // `total` stays the goods amount whatever paid for it; the gateway's
             // share is the session's own `amount`.
             'subtotal' => $subtotal, 'discount_total' => $discountCents, 'total' => $total, 'blits_debited' => $beesDebited, 'credit_debited' => $creditDebited,
+            'voucher_debited' => $voucherDebited, 'voucher_code' => $voucherDebited > 0 ? $voucher->code : null,
             'shipping_address' => $data['shipping_address'] ?? null, 'billing_address' => $data['billing_address'] ?? null, 'region_id' => $data['region_id'] ?? null,
             // Who to ring about this order. For a guest it is all we know of them,
             // and a series bought with contact details only has no address to read.
@@ -134,15 +152,17 @@ class PaymentController extends Controller
             'contact' => array_filter(['name' => trim((string) ($data['auth_name'] ?? '')), 'phone' => trim((string) ($data['auth_phone'] ?? $data['phone'] ?? '')), 'whatsapp' => (bool) ($data['whatsapp_updates'] ?? false)]),
         ];
 
-        // ─── Credit covered all of it: no gateway, the order exists now ───
+        // ─── Credit and/or a voucher covered all of it: no gateway, the order exists now ───
         if ($due === 0) {
+            // Named for what paid most of it; a guest can only get here with a voucher.
+            $paidWith = $voucherDebited > $creditDebited ? 'voucher' : 'store_credit';
             try {
                 $session = PaymentSession::create([
-                    'id' => 'payses_' . Str::random(20), 'reference' => $reference, 'provider' => 'store_credit', 'method' => 'store_credit',
+                    'id' => 'payses_' . Str::random(20), 'reference' => $reference, 'provider' => $paidWith, 'method' => $paidWith,
                     'kind' => 'order', 'status' => 'pending', 'amount' => 0, 'currency_code' => 'usd', 'email' => $email,
-                    'customer_id' => $customer->id, 'cart_snapshot' => $snapshot,
+                    'customer_id' => $customer?->id, 'cart_snapshot' => $snapshot,
                 ]);
-                PaymentOutcomes::apply($session, new StatusResult($reference, StatusResult::PAID, 'store_credit'));
+                PaymentOutcomes::apply($session, new StatusResult($reference, StatusResult::PAID, $paidWith));
             } catch (\Throwable $e) {
                 Log::error('[payments initiate] store credit order failed: ' . $e->getMessage(), ['exception' => $e]);
                 if (empty($session) || ! $session->fresh()?->order_id) {
