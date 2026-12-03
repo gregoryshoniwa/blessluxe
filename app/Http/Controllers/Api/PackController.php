@@ -47,6 +47,32 @@ class PackController extends Controller
         ];
     }
 
+    /** "38–44" for a run's sizes, in size order. Null when there is only one or none. */
+    private static function sizeRange($slots): ?string
+    {
+        $sizes = \App\Support\Sizes::sort(collect($slots)->pluck('size_label')->filter()->unique()->map(fn ($s) => ['title' => (string) $s])->values())->pluck('title');
+
+        return $sizes->count() > 1 ? $sizes->first() . '–' . $sizes->last() : $sizes->first();
+    }
+
+    /** @return list<array{code: string, sizes: ?string, needs: int}> */
+    private static function otherRuns(PackCampaign $campaign): array
+    {
+        $others = PackCampaign::where('pack_definition_id', $campaign->pack_definition_id)->where('id', '!=', $campaign->id)
+            ->where('status', 'open')->whereNull('deleted_at')
+            ->where(fn ($q) => $q->whereNull('expires_at')->orWhere('expires_at', '>', now()))
+            ->when($campaign->colour, fn ($q) => $q->where('colour', $campaign->colour), fn ($q) => $q->whereNull('colour'))
+            ->get(['id', 'public_code']);
+        if ($others->isEmpty()) return [];
+        $slots = PackSlot::whereIn('pack_campaign_id', $others->pluck('id'))->whereNull('deleted_at')->get(['pack_campaign_id', 'size_label', 'status'])->groupBy('pack_campaign_id');
+
+        return $others->map(fn ($c) => [
+            'code'  => $c->public_code,
+            'sizes' => self::sizeRange($slots->get($c->id, collect())),
+            'needs' => $slots->get($c->id, collect())->where('status', '!=', 'paid')->count(),
+        ])->sortBy('sizes')->values()->all();
+    }
+
     /** "RM" for Rudo Moyo. The most a public page ever says about a buyer. */
     /**
      * Two initials for a PAID size: the account's name, or — for someone who
@@ -182,11 +208,36 @@ class PackController extends Controller
                 ->orWhereHas('slots.variant.product.catalogues', fn ($c) => $c->where('name', 'like', $like)->orWhereHas('heading', fn ($h) => $h->where('name', 'like', $like))));
         }
 
+        // ── One card per piece while browsing ──────────────────────────────
+        // A piece in two size runs is two series with the same picture; side by
+        // side they read as a mistake. Browsing shows ONE of them (the nearest
+        // to shipping) and says how many runs there are — the series page links
+        // to the others. A SEARCH shows every series: someone looking for
+        // "44–50" must be able to find exactly that one. A piece's colours, when
+        // each is its own series, are different pictures and stay separate.
+        $seed = (int) $request->query('seed', now()->dayOfYear);
+        $runsOf = [];
+        if ($q === '') {
+            $groups = (clone $query)->get(['id', 'pack_definition_id', 'colour'])->groupBy(fn ($c) => $c->pack_definition_id . '|' . $c->colour);
+            $keep = [];
+            foreach ($groups as $group) {
+                $best = $group->sortBy(fn ($c) => [-(int) $c->slots_paid, crc32($c->id . $seed)])->first();
+                $keep[] = $best->id;
+                $runsOf[$best->id] = $group->count();
+            }
+            $query->whereIn('id', $keep);
+        }
+
+        // Equal series are shuffled rather than left in the order they were made,
+        // so the same ones aren't always first. The shuffle is fixed by `seed` (the
+        // page sends one per visit) so paging through it never repeats or skips.
+        // A slice of the random id is a shuffle every database agrees on.
+        $shuffle = fn ($query) => $query->orderByRaw('SUBSTR(id, ' . (6 + $seed % 10) . ', 5)');
         match ($sort) {
             // Nearly there first: the series two sizes short is the one worth joining.
-            'closest' => $query->orderByRaw('(slots_count - slots_paid) asc')->latest(),
+            'closest' => $shuffle($query->orderByRaw('(slots_count - slots_paid) asc')),
             // A deadline first, soonest at the top; the undated after them.
-            'ending'  => $query->orderByRaw('CASE WHEN expires_at IS NULL THEN 1 ELSE 0 END')->orderBy('expires_at')->latest(),
+            'ending'  => $shuffle($query->orderByRaw('CASE WHEN expires_at IS NULL THEN 1 ELSE 0 END')->orderBy('expires_at')),
             default   => $query->latest(),
         };
 
@@ -215,7 +266,7 @@ class PackController extends Controller
                 'last_page' => $paginator->lastPage(),
                 'has_more'  => $paginator->hasMorePages(),
             ],
-            'packs' => $campaigns->map(function (PackCampaign $c) use ($placedAll, $heroes, $people) {
+            'packs' => $campaigns->map(function (PackCampaign $c) use ($placedAll, $heroes, $people, $runsOf) {
                 $slots = $heroes->get($c->id, collect());
                 // The tile's picture: the first size still open, else any.
                 $hero = $slots->firstWhere('status', 'available') ?? $slots->first();
@@ -236,6 +287,9 @@ class PackController extends Controller
                     'thumbnail'      => $c->cover_url ?: $product?->thumbnail,
                     'colour'         => $c->colour,
                     'colours'        => array_column((array) $c->colours, 'name'),
+                    // Which sizes this one is for, and how many size runs the piece has in all.
+                    'sizes'          => self::sizeRange($slots),
+                    'runs'           => $runsOf[$c->id] ?? 1,
                     'host_kind'      => $c->host_kind,
                     'expires_at'     => $c->expires_at?->toIso8601String(),
                     'slots_total'     => $c->slots_count,
@@ -454,6 +508,9 @@ class PackController extends Controller
                 // One colour for the whole run, or a list the buyer picks from as they take a size.
                 'colour'      => $campaign->colour,
                 'colours'     => array_values((array) $campaign->colours),
+                // The same piece's other size runs that are still open — the listing shows
+                // one card per piece, so this is how the rest are reached.
+                'other_runs'  => self::otherRuns($campaign),
                 // Who is already in: two initials each, paid sizes only, no names.
                 // It's the thing a stranger looks for before joining — "is anyone
                 // actually in this?" — and it gives nothing away.

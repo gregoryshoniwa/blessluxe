@@ -451,6 +451,11 @@ export default {
                                 </div>
                             </div>
                             <p v-if="error" class="text-sm text-red-600 mt-3">{{ error }}</p>
+                            <!-- The same piece in its other size runs: each is its own series. -->
+                            <p v-if="campaign.other_runs?.length" class="text-sm text-black/65 mt-4">
+                                Need a different size? This piece is also running in
+                                <template v-for="(o, i) in campaign.other_runs" :key="o.code"><template v-if="i"> and </template><router-link :to="`/shop/series/${o.code}`" class="text-gold-dark underline underline-offset-2 hover:text-gold">sizes {{ o.sizes }}</router-link></template>.
+                            </p>
                         </section>
 
                         <!-- The one thing to do next -->

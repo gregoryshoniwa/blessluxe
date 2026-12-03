@@ -117,7 +117,10 @@ export default {
     methods: {
         reload() { this.load(1); },
         query(page) {
-            const p = new URLSearchParams({ page: String(page), limit: '12', sort: this.sort });
+            // One shuffle per visit: equal series come in a different order each time someone
+            // arrives, but the same order on every page of this visit, so nothing repeats.
+            this.seed ??= Math.floor(Math.random() * 1e6);
+            const p = new URLSearchParams({ page: String(page), limit: '12', sort: this.sort, seed: String(this.seed) });
             if (this.$route.query.q) p.set('q', this.$route.query.q);
             if (this.heading) p.set('heading', this.heading);
             if (this.catalogue) p.set('catalogue', this.catalogue);
@@ -470,6 +473,10 @@ export default {
 
                         <div class="p-3">
                             <p class="font-display text-sm leading-tight line-clamp-1 group-hover:text-gold transition-colors">{{ p.title }}</p>
+                            <!-- Which sizes this one is for; and, browsing, that the piece has other size runs too. -->
+                            <p v-if="p.sizes || p.colours?.length" class="text-[11px] text-black/55 truncate mt-0.5">
+                                <template v-if="p.sizes">Sizes {{ p.sizes }}</template><template v-if="p.runs > 1"> · +{{ p.runs - 1 }} more size run{{ p.runs > 2 ? 's' : '' }}</template><template v-if="p.colours?.length">{{ p.sizes ? ' · ' : '' }}{{ p.colours.length }} colours</template>
+                            </p>
                             <div class="flex items-baseline justify-between gap-2 mt-0.5">
                                 <p class="text-xs text-black truncate"><template v-if="p.reputation?.price_label"><span class="text-sm font-semibold">{{ p.reputation.price_label }}</span> <span class="text-black/55">a piece</span></template><template v-else>{{ p.needs }} left</template></p>
                                 <p class="flex items-center gap-2 text-[11px] text-black/55 flex-shrink-0">

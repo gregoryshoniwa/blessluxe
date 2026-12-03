@@ -295,7 +295,8 @@ class QuickSeriesTest extends TestCase
         $this->assertSame(10, DB::table('product_variants')->where('product_id', $r['product_id'])->count());      // 5 sizes × 2 colours
 
         // The listing and the page show the colour's own picture, and nobody is asked to choose.
-        $card = collect($this->getJson('/api/store/series')->json('packs'))->firstWhere('public_code', $navy->public_code);
+        // Searched for, because browsing shows one card per piece-and-colour (see below).
+        $card = collect($this->getJson('/api/store/series?q=Navy')->json('packs'))->firstWhere('public_code', $navy->public_code);
         $this->assertSame([$photos[1], 'Navy Blue', []], [$card['thumbnail'], $card['colour'], $card['colours']]);
         $page = $this->getJson('/api/store/series/' . $navy->public_code)->json('campaign');
         $this->assertSame([$photos[1], 'Navy Blue', []], [$page['product']['images'][0], $page['colour'], $page['colours']]);
@@ -352,5 +353,49 @@ class QuickSeriesTest extends TestCase
         $this->assertSame([['name' => 'Black', 'photo' => 0], ['name' => 'Navy', 'photo' => 1]], $r['colours']);
         $this->assertGreaterThan(0, $r['ai_cost']);
         $this->assertSame(0, DB::table('products')->count());
+    }
+
+    #[Test]
+    public function browsing_shows_one_card_per_piece_and_a_search_shows_every_size_run(): void
+    {
+        $r = $this->publish()->assertOk()->json();                              // one piece, two size runs
+        $other = $this->publish(['title' => 'Linen Shirt', 'size_runs' => json_encode([['S', 'M', 'L']])])->assertOk()->json();
+
+        // Browsing: the suit once, saying it comes in two runs — not the same picture twice.
+        $browse = collect($this->getJson('/api/store/series')->assertOk()->json('packs'));
+        $this->assertCount(2, $browse);
+        $suit = $browse->first(fn ($p) => in_array($p['public_code'], $r['codes'], true));
+        $this->assertSame(2, $suit['runs']);
+        $this->assertContains($suit['sizes'], ['46–50', '50–54']);
+        $this->assertSame(['S–L', 1], [$browse->firstWhere('public_code', $other['codes'][0])['sizes'], $browse->firstWhere('public_code', $other['codes'][0])['runs']]);
+
+        // The one shown is the one nearest to shipping.
+        $second = DB::table('pack_campaigns')->where('public_code', $r['codes'][1])->value('id');
+        DB::table('pack_slots')->where('pack_campaign_id', $second)->limit(1)->update(['status' => 'paid']);
+        $shown = collect($this->getJson('/api/store/series')->json('packs'))->first(fn ($p) => in_array($p['public_code'], $r['codes'], true));
+        $this->assertSame($r['codes'][1], $shown['public_code']);
+
+        // Searching: both runs, so the exact one can be found.
+        $found = array_column($this->getJson('/api/store/series?q=Check Suit')->json('packs'), 'public_code');
+        $this->assertEqualsCanonicalizing($r['codes'], $found);
+
+        // And each series page leads to the piece's other run.
+        $page = $this->getJson('/api/store/series/' . $r['codes'][0])->json('campaign.other_runs');
+        $this->assertSame([['code' => $r['codes'][1], 'sizes' => '50–54', 'needs' => 2]], $page);
+        $this->assertSame([], $this->getJson('/api/store/series/' . $other['codes'][0])->json('campaign.other_runs'));
+    }
+
+    #[Test]
+    public function the_shuffle_is_fixed_by_its_seed_so_paging_never_repeats_or_skips(): void
+    {
+        foreach (range(1, 7) as $n) $this->publish(['title' => "Piece $n", 'size_runs' => json_encode([['S', 'M']])])->assertOk();
+
+        $pages = fn (int $seed) => array_merge(...array_map(fn ($page) => array_column($this->getJson("/api/store/series?limit=3&seed=$seed&page=$page")->json('packs'), 'public_code'), [1, 2, 3]));
+        $a = $pages(11);
+        $this->assertCount(7, array_unique($a));                               // every series once across the pages
+        $this->assertSame($a, $pages(11));                                     // the same visit sees the same order
+        // A different visit is very likely a different order; newest-first is never shuffled.
+        $newest = array_column($this->getJson('/api/store/series?sort=newest&seed=11')->json('packs'), 'public_code');
+        $this->assertSame($newest, array_column($this->getJson('/api/store/series?sort=newest&seed=99')->json('packs'), 'public_code'));
     }
 }
