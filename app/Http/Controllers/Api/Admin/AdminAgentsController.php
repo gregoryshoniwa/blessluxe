@@ -1,0 +1,237 @@
+<?php
+
+namespace App\Http\Controllers\Api\Admin;
+
+use App\Http\Controllers\Controller;
+use App\Models\ContentItem;
+use App\Services\AI\GeminiService;
+use App\Services\Agents\Agents;
+use App\Services\Agents\Guard;
+use App\Services\Agents\OutOfBudget;
+use App\Services\Agents\Publisher;
+use App\Services\Agents\Studio;
+use App\Services\Agents\Writer;
+use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
+
+/**
+ * /admin/agents — the switch, the budget, and the queue of drafts waiting for
+ * a person. See App\Services\Agents\Agents for the rules. No queue worker runs
+ * in production, so the page drives the work itself: `run` plans (one model
+ * call), then `produce` is called once per item.
+ */
+class AdminAgentsController extends Controller
+{
+    /** GET /api/admin/agents — settings, money, and whether the scheduler has ever called. */
+    public function show()
+    {
+        return self::state();
+    }
+
+    /** PUT /api/admin/agents */
+    public function update(Request $request)
+    {
+        $data = $request->validate([
+            'enabled'       => ['sometimes', 'boolean'],
+            'monthly_cap'   => ['sometimes', 'integer', 'min:' . Agents::LIMITS['monthly_cap'][0], 'max:' . Agents::LIMITS['monthly_cap'][1]],
+            'posts_per_day' => ['sometimes', 'integer', 'min:' . Agents::LIMITS['posts_per_day'][0], 'max:' . Agents::LIMITS['posts_per_day'][1]],
+            'pictures'      => ['sometimes', 'boolean'],
+            'platforms'     => ['sometimes', 'array', 'min:1'],
+            'platforms.*'   => [Rule::in(Agents::PLATFORMS)],
+            'voice'         => ['sometimes', 'nullable', 'string', 'max:600'],
+            'auto_post'     => ['sometimes', 'array'],
+            'auto_post.*'   => [Rule::in(Publisher::PLATFORMS)],
+        ]);
+        if (array_key_exists('voice', $data)) $data['voice'] = (string) $data['voice'];
+        Agents::setConfig($data);
+
+        return self::state();
+    }
+
+    /** GET /api/admin/agents/items?status=&page= */
+    public function items(Request $request)
+    {
+        $groups = [
+            'review'   => ['planned', 'review', 'flagged', 'failed'],
+            'approved' => ['approved'],
+            'posted'   => ['posted'],
+            'rejected' => ['rejected'],
+        ];
+        $tab = (string) $request->query('status', 'review');
+        $per = 12;
+        $page = max(1, (int) $request->query('page', 1));
+        $q = ContentItem::whereIn('status', $groups[$tab] ?? $groups['review']);
+        $total = (clone $q)->count();
+
+        return [
+            'items' => $q->orderByDesc('id')->offset(($page - 1) * $per)->limit($per)->get()->map(fn ($i) => self::shape($i))->all(),
+            'pagination' => ['page' => $page, 'last_page' => max(1, (int) ceil($total / $per)), 'total' => $total],
+            'counts' => collect($groups)->map(fn ($statuses) => ContentItem::whereIn('status', $statuses)->count())->all(),
+        ];
+    }
+
+    /** POST /api/admin/agents/run — the Director's sitting, now. Returns the planned items; the page then makes each. */
+    public function run()
+    {
+        try {
+            $plan = Agents::plan('manual', (string) Auth::guard('web')->id());
+        } catch (OutOfBudget $e) {
+            return response()->json(['error' => $e->getMessage() . ' Raise the cap or wait for next month.'], 422);
+        } catch (\Throwable $e) {
+            return response()->json(['error' => $e->getMessage()], 422);
+        }
+
+        return ['items' => array_map(fn ($i) => self::shape($i), $plan['items']), 'note' => $plan['note']] + self::state();
+    }
+
+    /** POST /api/admin/agents/items/{id}/produce — write, picture and check one planned item. */
+    public function produce(string $id)
+    {
+        $item = ContentItem::findOrFail($id);
+        try {
+            $item = Agents::produce($item);
+        } catch (\Throwable $e) {
+            return response()->json(['error' => $e->getMessage()], 422);
+        }
+
+        return ['item' => self::shape($item)] + self::state();
+    }
+
+    /** PUT /api/admin/agents/items/{id} — staff's own edits. The free checks run again on what they wrote. */
+    public function edit(Request $request, string $id)
+    {
+        $item = ContentItem::findOrFail($id);
+        if (! in_array($item->status, ['review', 'flagged', 'approved'], true)) return response()->json(['error' => 'This draft can\'t be edited now.'], 422);
+        $data = $request->validate(['variants' => ['required', 'array'], 'variants.*' => ['nullable', 'string', 'max:2200']]);
+
+        $variants = (array) $item->variants;
+        foreach ($data['variants'] as $where => $text) {
+            if (isset($variants[$where])) $variants[$where] = trim((string) $text);
+        }
+        $item->variants = $variants;
+        if (isset($variants['instagram'])) $item->caption = $variants['instagram'];
+        // The rule findings are worked out afresh. The reviewer's findings can't be re-run for
+        // free, so: one about the picture stays until the picture is redone, and one about a
+        // claim stays for as long as the words it quoted are still in the post.
+        $text = \Illuminate\Support\Str::lower(implode("\n", $variants));
+        $kept = array_values(array_filter((array) $item->issues, function ($i) use ($text) {
+            if (str_starts_with($i, 'The AI picture')) return true;
+            $prefix = 'Says something the shop\'s records don\'t: ';
+
+            return str_starts_with($i, $prefix) && str_contains($text, \Illuminate\Support\Str::lower(trim(substr($i, strlen($prefix)), " \"'…")));
+        }));
+        $item->issues = array_values(array_unique(array_merge($kept, Guard::rules($item))));
+        if ($item->status !== 'approved') $item->status = $item->issues ? 'flagged' : 'review';
+        $item->save();
+
+        return ['item' => self::shape($item)];
+    }
+
+    /** POST /api/admin/agents/items/{id}/redo { what: picture|words } — a paid second try, inside the budget. */
+    public function redo(Request $request, string $id)
+    {
+        $item = ContentItem::findOrFail($id);
+        $what = $request->validate(['what' => ['required', Rule::in(['picture', 'words'])]])['what'];
+        if (! in_array($item->status, ['review', 'flagged'], true)) return response()->json(['error' => 'Only a draft waiting for review can be redone.'], 422);
+        if (! Agents::settings()['enabled']) return response()->json(['error' => 'The agents are switched off.'], 422);
+        set_time_limit(240);
+
+        try {
+            if ($what === 'picture') {
+                Studio::discard($item);
+                $item->cost += Studio::picture($item);
+            } else {
+                $item->cost += Writer::write($item);
+            }
+            $item->cost += Guard::check($item);
+            $item->status = $item->issues ? 'flagged' : 'review';
+            $item->save();
+        } catch (OutOfBudget $e) {
+            return response()->json(['error' => $e->getMessage()], 422);
+        } catch (\Throwable $e) {
+            return response()->json(['error' => 'That didn\'t work: ' . $e->getMessage()], 422);
+        }
+
+        return ['item' => self::shape($item)] + self::state();
+    }
+
+    /** POST /api/admin/agents/items/{id}/decide { decision: approve|reject|posted|reopen, reason? } */
+    public function decide(Request $request, string $id)
+    {
+        $item = ContentItem::findOrFail($id);
+        $data = $request->validate(['decision' => ['required', Rule::in(['approve', 'reject', 'posted', 'reopen'])], 'reason' => ['nullable', 'string', 'max:300']]);
+        $allowed = [
+            'approve' => ['review', 'flagged'], 'reject' => ['planned', 'review', 'flagged', 'failed', 'approved'],
+            'posted' => ['approved'], 'reopen' => ['approved', 'rejected'],
+        ][$data['decision']];
+        if (! in_array($item->status, $allowed, true)) return response()->json(['error' => 'That can\'t be done to this draft now.'], 422);
+
+        $who = (string) Auth::guard('web')->id();
+        match ($data['decision']) {
+            'approve' => $item->fill(['status' => 'approved', 'reviewed_by' => $who, 'reviewed_at' => now()]),
+            // The reason is the Director's lesson for next time — see Director::brief().
+            'reject'  => $item->fill(['status' => 'rejected', 'reject_reason' => trim((string) ($data['reason'] ?? '')) ?: null, 'reviewed_by' => $who, 'reviewed_at' => now()]),
+            'posted'  => $item->fill(['status' => 'posted', 'posted_at' => now()]),
+            'reopen'  => $item->fill(['status' => $item->caption ? ($item->issues ? 'flagged' : 'review') : 'planned', 'reject_reason' => null]),
+        };
+        $item->save();
+
+        // "Post when I approve": the approval just given is the person; the Publisher does the rest.
+        $posted = $data['decision'] === 'approve' ? Publisher::onApproval($item, $who) : [];
+
+        return ['item' => self::shape($item->fresh()), 'posted' => $posted];
+    }
+
+    /** POST /api/admin/agents/items/{id}/publish { platform } — put an approved draft on Facebook or Instagram now. */
+    public function publish(Request $request, string $id)
+    {
+        $item = ContentItem::findOrFail($id);
+        $platform = $request->validate(['platform' => ['required', Rule::in(Publisher::PLATFORMS)]])['platform'];
+        $r = Publisher::publish($item, $platform, (string) Auth::guard('web')->id());
+
+        return response()->json(['result' => $r, 'item' => self::shape($item->fresh())], $r['status'] === 'failed' ? 422 : 200);
+    }
+
+    /** GET /api/admin/agents/connections?fresh=1 — ask Meta again what the token can reach. */
+    public function connections(Request $request)
+    {
+        return ['connections' => Publisher::connections($request->boolean('fresh'))];
+    }
+
+    private static function state(): array
+    {
+        $s = Agents::settings();
+        $last = Agents::lastDaily();
+
+        return [
+            'settings' => $s,
+            'limits' => Agents::LIMITS,
+            'all_platforms' => Agents::PLATFORMS,
+            'connections' => Publisher::connections(),
+            'ai_ready' => (new GeminiService())->isConfigured(),
+            'spent' => round(Agents::spent(), 4),
+            'left' => round(Agents::left(), 4),
+            // Null = the scheduler has never called: the daily run isn't happening by itself.
+            'last_daily' => $last ? Carbon::parse($last)->toIso8601String() : null,
+            'daily_overdue' => $s['enabled'] && (! $last || Carbon::parse($last)->lt(now()->subHours(36))),
+            'drafts_this_month' => DB::table('content_items')->where('created_at', '>=', now()->startOfMonth())->whereNotIn('status', ['planned', 'failed'])->count(),
+        ];
+    }
+
+    private static function shape(ContentItem $i): array
+    {
+        return [
+            'id' => (string) $i->id, 'status' => $i->status, 'subject_type' => $i->subject_type, 'title' => $i->title,
+            'angle' => $i->angle, 'why' => $i->why, 'caption' => $i->caption, 'hashtags' => (array) $i->hashtags,
+            'variants' => collect((array) $i->variants)->except('_raw')->all(), 'link' => $i->link,
+            'image_url' => $i->image_url, 'image_ai' => (bool) $i->image_ai, 'source_image_url' => $i->source_image_url,
+            'price' => $i->facts['price'] ?? null,
+            'posts' => Publisher::posts((string) $i->id),
+            'issues' => (array) $i->issues, 'cost' => round((float) $i->cost, 4), 'error' => $i->error, 'reject_reason' => $i->reject_reason,
+            'created_at' => $i->created_at?->toIso8601String(), 'reviewed_at' => $i->reviewed_at?->toIso8601String(), 'posted_at' => $i->posted_at?->toIso8601String(),
+        ];
+    }
+}

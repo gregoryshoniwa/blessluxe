@@ -505,6 +505,18 @@ Route::middleware('web')->prefix('admin')->group(function () {
         Route::post  ('/hive/challenges/{id}/award',   [AdminHiveController::class, 'award']);
         Route::get   ('/affiliate-inbox/unread',     [AdminAffiliateController::class, 'inboxUnread']);
 
+        // The marketing agents: the switch, the budget and the drafts waiting for a person.
+        Route::get ('/agents',                     [\App\Http\Controllers\Api\Admin\AdminAgentsController::class, 'show']);
+        Route::put ('/agents',                     [\App\Http\Controllers\Api\Admin\AdminAgentsController::class, 'update']);
+        Route::get ('/agents/items',               [\App\Http\Controllers\Api\Admin\AdminAgentsController::class, 'items']);
+        Route::post('/agents/run',                 [\App\Http\Controllers\Api\Admin\AdminAgentsController::class, 'run'])->middleware('throttle:6,1');
+        Route::put ('/agents/items/{id}',          [\App\Http\Controllers\Api\Admin\AdminAgentsController::class, 'edit']);
+        Route::post('/agents/items/{id}/produce',  [\App\Http\Controllers\Api\Admin\AdminAgentsController::class, 'produce'])->middleware('throttle:30,1');
+        Route::post('/agents/items/{id}/redo',     [\App\Http\Controllers\Api\Admin\AdminAgentsController::class, 'redo'])->middleware('throttle:20,1');
+        Route::post('/agents/items/{id}/decide',   [\App\Http\Controllers\Api\Admin\AdminAgentsController::class, 'decide']);
+        Route::post('/agents/items/{id}/publish',  [\App\Http\Controllers\Api\Admin\AdminAgentsController::class, 'publish'])->middleware('throttle:20,1');
+        Route::get ('/agents/connections',         [\App\Http\Controllers\Api\Admin\AdminAgentsController::class, 'connections']);
+
         // WhatsApp: the staff inbox and the templates a chat may be opened with.
         Route::get   ('/whatsapp/chats',                  [\App\Http\Controllers\Api\Admin\AdminWhatsAppController::class, 'chats']);
         Route::get   ('/whatsapp/chats/{phone}',          [\App\Http\Controllers\Api\Admin\AdminWhatsAppController::class, 'thread'])->where('phone', '[0-9]+');

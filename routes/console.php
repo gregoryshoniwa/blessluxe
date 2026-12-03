@@ -2,7 +2,19 @@
 
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Schedule;
 
 Artisan::command('inspire', function () {
     $this->comment(Inspiring::quote());
 })->purpose('Display an inspiring quote');
+
+/*
+| The schedule only runs where a scheduler is switched on (Laravel Cloud:
+| the environment's Scheduler toggle). Nothing else in the app depends on it —
+| the rest of the shop was built to need no cron — so only add things here
+| that also have a button somewhere.
+|
+| The marketing agents draft the day's posts before the shop wakes up. Safe to
+| fire twice: a date gets one daily run (Agents::daily).
+*/
+Schedule::command('agents:run')->dailyAt('06:00')->timezone('Africa/Harare')->withoutOverlapping();

@@ -1,0 +1,387 @@
+<script>
+import { api } from '../../lib/api.js';
+import { Check, Copy, Download, ImagePlus, PenLine, Play, RefreshCw, Send, X } from 'lucide-vue-next';
+
+/**
+ * The marketing agents' office: the switch and the budget at the top, then the
+ * drafts waiting for a person. Approving a draft moves it to "Ready to post":
+ * from there it goes to Facebook or Instagram by a button (or at once, if "post
+ * the moment I approve" is ticked), and anywhere else by copying the text and
+ * downloading the picture.
+ *
+ * No queue runs in production, so "Make today's drafts" plans first (one
+ * request) and then makes each draft in its own request, one after another.
+ */
+const PLATFORM_NAMES = { instagram: 'Instagram', facebook: 'Facebook', tiktok: 'TikTok', whatsapp: 'WhatsApp' };
+
+export default {
+    name: 'AdminAgents',
+    components: { Check, Copy, Download, ImagePlus, PenLine, Play, RefreshCw, Send, X },
+    data() {
+        return {
+            state: null, form: null, saving: false, saved: false, error: '',
+            tab: 'review', items: [], counts: {}, pagination: null, page: 1, loading: true,
+            checking: false,
+            working: '',                 // what the page is busy doing, in words
+            note: '',
+            view: {},                    // per item: { platform, compare, rejecting, reason, dirty, busy, copied }
+            PLATFORM_NAMES,
+        };
+    },
+    computed: {
+        capDollars: {
+            get() { return this.form ? this.form.monthly_cap / 100 : 0; },
+            set(v) { this.form.monthly_cap = Math.max(0, Math.round((Number(v) || 0) * 100)); },
+        },
+        spentPercent() {
+            const cap = (this.state?.settings.monthly_cap || 0) / 100;
+            return cap > 0 ? Math.min(100, Math.round((this.state.spent / cap) * 100)) : 100;
+        },
+        tabs() {
+            return [['review', 'To review'], ['approved', 'Ready to post'], ['posted', 'Posted'], ['rejected', 'Turned down']];
+        },
+    },
+    async mounted() {
+        await this.loadState();
+        await this.loadItems();
+    },
+    methods: {
+        // The form is only refilled when asked: a run finishing must not wipe half-typed settings.
+        adopt(r, refill = false) {
+            if (!r?.settings) return;
+            this.state = r;
+            if (!this.form || refill) this.form = { ...r.settings, platforms: [...r.settings.platforms], auto_post: [...(r.settings.auto_post || [])] };
+            else this.form.enabled = r.settings.enabled;
+        },
+        async loadState() { try { this.adopt(await api.get('/api/admin/agents')); } catch { this.error = 'Could not load the agents.'; } },
+        async loadItems() {
+            this.loading = true;
+            try {
+                const r = await api.get(`/api/admin/agents/items?status=${this.tab}&page=${this.page}`);
+                this.items = r.items; this.counts = r.counts; this.pagination = r.pagination;
+                for (const i of this.items) this.ensureView(i);
+            } finally { this.loading = false; }
+        },
+        ensureView(i) {
+            if (!this.view[i.id]) this.view[i.id] = { platform: Object.keys(i.variants || {})[0] || '', compare: false, rejecting: false, reason: '', dirty: false, busy: '', copied: '' };
+            else if (!i.variants?.[this.view[i.id].platform]) this.view[i.id].platform = Object.keys(i.variants || {})[0] || '';
+        },
+        replace(item) {
+            const at = this.items.findIndex((x) => x.id === item.id);
+            if (at >= 0) this.items.splice(at, 1, item); else this.items.unshift(item);
+            this.ensureView(item);
+        },
+        fail(e, fallback) { this.error = e.payload?.error || Object.values(e.payload?.errors || {})[0]?.[0] || fallback; },
+
+        // ─── The switch and the settings ────────────────────────
+        async save(patch = null) {
+            this.saving = true; this.error = ''; this.saved = false;
+            try {
+                const r = await api.put('/api/admin/agents', patch || this.form);
+                this.adopt(r, !patch);
+                this.saved = !patch; setTimeout(() => { this.saved = false; }, 2500);
+            } catch (e) { this.fail(e, 'Could not save.'); } finally { this.saving = false; }
+        },
+        toggle() { this.save({ enabled: !this.state.settings.enabled }); },
+        toggleAutoPost(p) {
+            const on = this.form.auto_post.includes(p);
+            this.form.auto_post = on ? this.form.auto_post.filter((x) => x !== p) : [...this.form.auto_post, p];
+            this.save({ auto_post: this.form.auto_post });
+        },
+        async recheck() {
+            this.checking = true;
+            try { this.state.connections = (await api.get('/api/admin/agents/connections?fresh=1')).connections; } catch { /* keep */ } finally { this.checking = false; }
+        },
+        /** Put an approved draft on Facebook or Instagram now. */
+        async publish(item, platform) {
+            this.error = ''; this.view[item.id].busy = `Posting to ${PLATFORM_NAMES[platform]}…`;
+            try {
+                const r = await api.post(`/api/admin/agents/items/${item.id}/publish`, { platform });
+                if (r.item.status !== item.status && this.tab !== 'posted') { this.note = `${item.title} is now on ${PLATFORM_NAMES[platform]}.`; this.loadItems(); }
+                else this.replace(r.item);
+            } catch (e) {
+                if (e.payload?.item) this.replace(e.payload.item);
+                this.error = e.payload?.result?.error || 'It could not be posted.';
+            } finally { if (this.view[item.id]) this.view[item.id].busy = ''; }
+        },
+        togglePlatform(p) {
+            const has = this.form.platforms.includes(p);
+            if (has && this.form.platforms.length === 1) return;
+            this.form.platforms = has ? this.form.platforms.filter((x) => x !== p) : [...this.form.platforms, p];
+        },
+
+        // ─── The day's work ─────────────────────────────────────
+        async runNow() {
+            this.error = ''; this.note = ''; this.working = 'The Director is choosing today\'s posts…';
+            try {
+                const r = await api.post('/api/admin/agents/run');
+                this.adopt(r); this.note = r.note || '';
+                this.tab = 'review'; this.page = 1;
+                for (const i of r.items) this.replace(i);
+                let n = 0;
+                for (const i of r.items) {
+                    this.working = `Making draft ${++n} of ${r.items.length}: ${i.title} (words, picture, checks — about half a minute)…`;
+                    await this.make(i, true);
+                }
+                if (!r.items.length && !this.note) this.note = 'Nothing was planned.';
+            } catch (e) { this.fail(e, 'The run could not start.'); } finally { this.working = ''; this.loadItems(); }
+        },
+        async make(item, quiet = false) {
+            this.ensureView(item); this.view[item.id].busy = 'Making…';
+            try {
+                const r = await api.post(`/api/admin/agents/items/${item.id}/produce`);
+                this.adopt(r); this.replace(r.item);
+            } catch (e) { if (!quiet) this.fail(e, 'Could not make that draft.'); } finally { this.view[item.id].busy = ''; }
+        },
+        async redo(item, what) {
+            this.error = ''; this.view[item.id].busy = what === 'picture' ? 'Making a new picture…' : 'Rewriting…';
+            try {
+                const r = await api.post(`/api/admin/agents/items/${item.id}/redo`, { what });
+                this.adopt(r); this.replace(r.item); this.view[item.id].dirty = false;
+            } catch (e) { this.fail(e, 'That didn\'t work.'); } finally { this.view[item.id].busy = ''; }
+        },
+        async saveEdits(item) {
+            this.view[item.id].busy = 'Saving…';
+            try {
+                const r = await api.put(`/api/admin/agents/items/${item.id}`, { variants: item.variants });
+                this.replace(r.item); this.view[item.id].dirty = false;
+            } catch (e) { this.fail(e, 'Could not save your changes.'); } finally { this.view[item.id].busy = ''; }
+        },
+        async decide(item, decision) {
+            const v = this.view[item.id];
+            if (v.dirty) await this.saveEdits(item);
+            v.busy = '…'; this.error = '';
+            try {
+                const done = await api.post(`/api/admin/agents/items/${item.id}/decide`, { decision, reason: v.reason });
+                // "Post when I approve": say where it went, and what a platform refused.
+                const went = Object.entries(done.posted || {});
+                const ok = went.filter(([, r]) => r.status === 'posted').map(([p]) => PLATFORM_NAMES[p]);
+                const bad = went.filter(([, r]) => r.status === 'failed');
+                if (ok.length) this.note = `${item.title} is now on ${ok.join(' and ')}.`;
+                if (bad.length) this.error = bad.map(([p, r]) => `${PLATFORM_NAMES[p]}: ${r.error}`).join(' · ') + ' — it is under "Ready to post" to try again.';
+                this.items = this.items.filter((x) => x.id !== item.id);
+                v.rejecting = false; v.reason = '';
+                const r = await api.get(`/api/admin/agents/items?status=${this.tab}&page=${this.page}`);
+                this.counts = r.counts; this.pagination = r.pagination;
+                if (!this.items.length) { this.items = r.items; for (const i of this.items) this.ensureView(i); }
+            } catch (e) { this.fail(e, 'Could not do that.'); } finally { v.busy = ''; }
+        },
+
+        async copy(item, what) {
+            const text = what === 'link' ? item.link : item.variants[this.view[item.id].platform];
+            try { await navigator.clipboard.writeText(text); } catch { return; }
+            this.view[item.id].copied = what; setTimeout(() => { this.view[item.id].copied = ''; }, 1800);
+        },
+        money(n) { return `$${Number(n || 0).toFixed(2)}`; },
+        when(iso) { return iso ? new Date(iso).toLocaleString([], { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : ''; },
+        statusLabel(s) { return { planned: 'Planned', review: 'Ready for you', flagged: 'Check this', approved: 'Ready to post', posted: 'Posted', rejected: 'Turned down', failed: 'Could not be made' }[s] || s; },
+        statusClass(s) {
+            return { review: 'bg-emerald-100 text-emerald-700', flagged: 'bg-amber-100 text-amber-800', approved: 'bg-blue-100 text-blue-700', failed: 'bg-red-100 text-red-700' }[s] || 'bg-zinc-100 text-zinc-600';
+        },
+    },
+};
+</script>
+
+<template>
+    <div>
+        <header class="mb-5">
+            <h1 class="text-3xl font-serif">Marketing agents</h1>
+            <p class="text-sm text-zinc-500 mt-1 max-w-3xl">A team that drafts the shop's social posts each morning: a Director picks what's worth posting about, a Writer and a Studio make it, and a Guard checks it against the shop's own prices and stock. They never post — every draft waits here for you.</p>
+        </header>
+
+        <p v-if="error" class="bg-red-50 border border-red-200 text-red-800 text-sm px-4 py-3 mb-4 flex justify-between gap-3">{{ error }} <button aria-label="Dismiss" @click="error = ''"><X class="w-4 h-4" /></button></p>
+
+        <!-- ═════ The switch, the money, the settings ═════ -->
+        <section v-if="state && form" class="bg-white border border-zinc-200 p-4 sm:p-5 mb-6 space-y-5">
+            <div class="flex flex-wrap items-center justify-between gap-4">
+                <div class="flex items-center gap-3">
+                    <button role="switch" :aria-checked="state.settings.enabled" :disabled="saving"
+                        :class="['relative w-14 h-8 rounded-full transition-colors shrink-0', state.settings.enabled ? 'bg-emerald-600' : 'bg-zinc-300']" @click="toggle">
+                        <span :class="['absolute top-1 left-1 w-6 h-6 rounded-full bg-white transition-transform', state.settings.enabled ? 'translate-x-6' : '']"></span>
+                    </button>
+                    <div>
+                        <p class="font-medium">{{ state.settings.enabled ? 'The agents are working' : 'The agents are switched off' }}</p>
+                        <p class="text-xs text-zinc-500">{{ state.settings.enabled ? 'Switch off to stop everything at once — no run, no spending.' : 'Nothing runs and nothing is spent while this is off.' }}</p>
+                    </div>
+                </div>
+                <button class="bg-gold text-white px-4 py-2.5 text-sm flex items-center gap-2 disabled:opacity-40" :disabled="!state.settings.enabled || !!working || !state.ai_ready" @click="runNow">
+                    <Play class="w-4 h-4" /> Make today's drafts now
+                </button>
+            </div>
+
+            <p v-if="!state.ai_ready" class="text-sm bg-amber-50 border border-amber-200 text-amber-900 px-3 py-2">The Google AI key is not set on this server, so the agents can't work.</p>
+            <p v-if="working" class="text-sm bg-zinc-50 border border-zinc-200 px-3 py-2 flex items-center gap-2"><RefreshCw class="w-4 h-4 animate-spin shrink-0" /> {{ working }} Keep this page open.</p>
+            <p v-if="note" class="text-sm bg-zinc-50 border border-zinc-200 px-3 py-2">{{ note }}</p>
+
+            <div class="grid grid-cols-1 lg:grid-cols-3 gap-y-5 gap-x-0 lg:gap-x-8">
+                <div>
+                    <p class="text-[10px] tracking-widest uppercase text-zinc-500 mb-1.5">Spent this month</p>
+                    <p class="text-2xl font-serif">{{ money(state.spent) }} <span class="text-sm text-zinc-500 font-sans">of {{ money(state.settings.monthly_cap / 100) }}</span></p>
+                    <div class="h-2 bg-zinc-100 mt-2"><div :class="['h-2', spentPercent >= 90 ? 'bg-red-500' : 'bg-gold']" :style="{ width: spentPercent + '%' }"></div></div>
+                    <p class="text-xs text-zinc-500 mt-2">{{ state.drafts_this_month }} draft{{ state.drafts_this_month === 1 ? '' : 's' }} made this month. A draft with an AI picture costs about 8–10 cents. At the cap the agents stop until next month.</p>
+                </div>
+                <div class="lg:col-span-2 space-y-3">
+                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                        <label class="text-xs text-zinc-600">Most to spend in a month ($)
+                            <input v-model.number="capDollars" type="number" min="0" :max="state.limits.monthly_cap[1] / 100" step="1" class="mt-1 w-full border border-zinc-300 px-3 py-2 text-sm" />
+                        </label>
+                        <label class="text-xs text-zinc-600">Posts to draft each day
+                            <input v-model.number="form.posts_per_day" type="number" :min="state.limits.posts_per_day[0]" :max="state.limits.posts_per_day[1]" class="mt-1 w-full border border-zinc-300 px-3 py-2 text-sm" />
+                        </label>
+                        <label class="text-xs text-zinc-600">Pictures
+                            <select v-model="form.pictures" class="mt-1 w-full border border-zinc-300 px-3 py-2 text-sm bg-white">
+                                <option :value="true">AI picture of someone wearing it</option>
+                                <option :value="false">The product's own photo (free)</option>
+                            </select>
+                        </label>
+                    </div>
+                    <div>
+                        <p class="text-xs text-zinc-600 mb-1">Write each post for</p>
+                        <div class="flex flex-wrap gap-2">
+                            <button v-for="p in state.all_platforms" :key="p" :class="['px-3 py-1.5 text-sm border', form.platforms.includes(p) ? 'bg-black text-white border-black' : 'border-zinc-300 hover:bg-zinc-50']" @click="togglePlatform(p)">{{ PLATFORM_NAMES[p] }}</button>
+                        </div>
+                    </div>
+                    <label class="block text-xs text-zinc-600">How the brand speaks — your notes to the team (optional)
+                        <textarea v-model="form.voice" rows="2" maxlength="600" class="mt-1 w-full border border-zinc-300 px-3 py-2 text-sm" placeholder="e.g. Never shout. Speak to working women in Harare and Bulawayo. Mention church and weddings when it fits."></textarea>
+                    </label>
+                    <div>
+                        <p class="text-xs text-zinc-600 mb-1.5">Posting — an approved draft can go straight to</p>
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                            <div v-for="p in ['facebook', 'instagram']" :key="p" class="border border-zinc-200 px-3 py-2 text-sm">
+                                <p class="font-medium flex items-center gap-2">
+                                    <span :class="['w-2 h-2 rounded-full shrink-0', state.connections[p].connected ? 'bg-emerald-500' : 'bg-zinc-300']"></span>
+                                    {{ PLATFORM_NAMES[p] }}<span v-if="state.connections[p].connected" class="font-normal text-zinc-500 truncate">· {{ state.connections[p].name }}</span>
+                                </p>
+                                <label v-if="state.connections[p].connected" class="flex items-center gap-2 mt-1.5 text-xs text-zinc-700 cursor-pointer min-h-8">
+                                    <input type="checkbox" :checked="form.auto_post.includes(p)" class="w-4 h-4" @change="toggleAutoPost(p)" /> Post there the moment I approve
+                                </label>
+                                <p v-else class="text-xs text-zinc-500 mt-1">{{ state.connections[p].error }}</p>
+                            </div>
+                        </div>
+                        <button class="text-xs text-zinc-600 underline mt-1.5" :disabled="checking" @click="recheck">{{ checking ? 'Asking Meta…' : 'Check the connection again' }}</button>
+                    </div>
+                    <div class="flex items-center gap-3">
+                        <button class="border border-zinc-300 px-4 py-2 text-sm hover:bg-zinc-50 disabled:opacity-40" :disabled="saving" @click="save()">{{ saving ? 'Saving…' : 'Save settings' }}</button>
+                        <span v-if="saved" class="text-xs text-emerald-700">Saved.</span>
+                    </div>
+                </div>
+            </div>
+
+            <p v-if="state.daily_overdue" class="text-xs bg-amber-50 border border-amber-200 text-amber-900 px-3 py-2">
+                The 6 a.m. daily run {{ state.last_daily ? `last happened ${when(state.last_daily)}` : 'has never happened' }}. It needs the Scheduler switched on for this environment in Laravel Cloud. Until then, use "Make today's drafts now".
+            </p>
+            <p v-else-if="state.last_daily" class="text-xs text-zinc-500">The daily run last checked in {{ when(state.last_daily) }}.</p>
+        </section>
+
+        <!-- ═════ The drafts ═════ -->
+        <div class="flex text-sm scroll-strip gap-1 mb-4">
+            <button v-for="t in tabs" :key="t[0]" :class="['px-3 py-2 border whitespace-nowrap', tab === t[0] ? 'bg-black text-white border-black' : 'bg-white border-zinc-300 hover:bg-zinc-50']"
+                @click="tab = t[0]; page = 1; loadItems()">{{ t[1] }}<span v-if="counts[t[0]]" class="ml-1.5 opacity-70">{{ counts[t[0]] }}</span></button>
+        </div>
+
+        <p v-if="loading && !items.length" class="text-sm text-zinc-500">Loading…</p>
+        <p v-else-if="!items.length" class="text-sm text-zinc-500 bg-white border border-zinc-200 p-6">
+            {{ tab === 'review' ? 'No drafts are waiting. They arrive each morning once the agents are on, or press "Make today\'s drafts now".' : 'Nothing here yet.' }}
+        </p>
+
+        <div class="space-y-5">
+            <article v-for="i in items" :key="i.id" class="bg-white border border-zinc-200 lg:grid lg:grid-cols-[300px_minmax(0,1fr)]">
+                <!-- Picture -->
+                <div class="p-4 border-b lg:border-b-0 lg:border-r border-zinc-200">
+                    <div v-if="i.image_url" class="relative">
+                        <img :src="view[i.id]?.compare && i.source_image_url ? i.source_image_url : i.image_url" alt="" class="w-full aspect-[4/5] object-contain bg-zinc-100" loading="lazy" />
+                        <span v-if="i.image_ai" class="absolute top-2 left-2 bg-black/75 text-white text-[10px] tracking-wide uppercase px-2 py-1">{{ view[i.id]?.compare ? 'The product photo' : 'AI picture' }}</span>
+                    </div>
+                    <div v-else class="w-full aspect-[4/5] bg-zinc-100 flex items-center justify-center text-xs text-zinc-500 text-center px-4">{{ i.status === 'planned' ? 'Not made yet' : 'No picture' }}</div>
+                    <div v-if="i.image_url" class="flex flex-wrap gap-2 mt-2 text-xs">
+                        <button v-if="i.image_ai && i.source_image_url" class="border border-zinc-300 px-2.5 py-1.5 hover:bg-zinc-50" @click="view[i.id].compare = !view[i.id].compare">{{ view[i.id]?.compare ? 'Show the AI picture' : 'Compare with the product photo' }}</button>
+                        <a :href="i.image_url" :download="`blessluxe-${i.id}.jpg`" target="_blank" rel="noopener" class="border border-zinc-300 px-2.5 py-1.5 hover:bg-zinc-50 flex items-center gap-1"><Download class="w-3.5 h-3.5" /> Download</a>
+                    </div>
+                    <p v-if="i.image_ai && ['approved', 'review', 'flagged'].includes(i.status)" class="text-[11px] text-zinc-500 mt-2">When you post this, switch on the platform's own "AI-generated" label as well.</p>
+                </div>
+
+                <!-- Words -->
+                <div class="p-4 min-w-0 space-y-3">
+                    <div class="flex flex-wrap items-start justify-between gap-2">
+                        <div class="min-w-0">
+                            <p class="font-medium">{{ i.title }} <span v-if="i.price" class="text-zinc-500 font-normal">· {{ i.price }}</span></p>
+                            <p class="text-xs text-zinc-500">{{ i.subject_type === 'series' ? 'Series' : 'Piece' }} · drafted {{ when(i.created_at) }}<span v-if="i.cost"> · cost {{ money(i.cost) }}</span></p>
+                        </div>
+                        <span :class="['text-[10px] tracking-widest uppercase px-2 py-1 shrink-0', statusClass(i.status)]">{{ statusLabel(i.status) }}</span>
+                    </div>
+
+                    <p v-if="i.why || i.angle" class="text-xs text-zinc-600 bg-zinc-50 border border-zinc-200 px-3 py-2">
+                        <span v-if="i.why"><b class="font-medium">Why today:</b> {{ i.why }}</span>
+                        <span v-if="i.angle" class="block mt-1"><b class="font-medium">The idea:</b> {{ i.angle }}</span>
+                    </p>
+
+                    <ul v-if="i.issues.length" class="text-sm bg-amber-50 border border-amber-200 text-amber-900 px-3 py-2 space-y-1">
+                        <li v-for="issue in i.issues" :key="issue">• {{ issue }}</li>
+                    </ul>
+                    <p v-if="i.error" class="text-sm bg-red-50 border border-red-200 text-red-800 px-3 py-2">{{ i.error }}</p>
+                    <p v-if="i.reject_reason" class="text-sm text-zinc-600">Turned down because: {{ i.reject_reason }}</p>
+
+                    <template v-if="Object.keys(i.variants).length">
+                        <div class="flex text-xs gap-1 scroll-strip">
+                            <button v-for="(text, p) in i.variants" :key="p" :class="['px-2.5 py-1.5 border whitespace-nowrap', view[i.id]?.platform === p ? 'bg-black text-white border-black' : 'border-zinc-300 hover:bg-zinc-50']" @click="view[i.id].platform = p">{{ PLATFORM_NAMES[p] || p }}</button>
+                        </div>
+                        <textarea v-if="view[i.id]?.platform" v-model="i.variants[view[i.id].platform]" rows="8" :readonly="!['review', 'flagged', 'approved'].includes(i.status)"
+                            class="w-full border border-zinc-300 px-3 py-2 text-sm leading-relaxed" @input="view[i.id].dirty = true"></textarea>
+                        <div class="flex flex-wrap items-center gap-2 text-xs">
+                            <button class="border border-zinc-300 px-2.5 py-1.5 hover:bg-zinc-50 flex items-center gap-1" @click="copy(i, 'text')"><Copy class="w-3.5 h-3.5" /> {{ view[i.id]?.copied === 'text' ? 'Copied' : `Copy the ${PLATFORM_NAMES[view[i.id]?.platform] || ''} text` }}</button>
+                            <button v-if="i.link" class="border border-zinc-300 px-2.5 py-1.5 hover:bg-zinc-50 flex items-center gap-1" @click="copy(i, 'link')"><Copy class="w-3.5 h-3.5" /> {{ view[i.id]?.copied === 'link' ? 'Copied' : 'Copy the link' }}</button>
+                            <button v-if="view[i.id]?.dirty" class="bg-black text-white px-2.5 py-1.5" @click="saveEdits(i)">Save my changes</button>
+                        </div>
+                    </template>
+
+                    <!-- Where it has been posted from here -->
+                    <ul v-if="Object.keys(i.posts || {}).length" class="text-sm space-y-1">
+                        <li v-for="(post, p) in i.posts" :key="p" :class="post.status === 'failed' ? 'text-red-700' : 'text-zinc-700'">
+                            <template v-if="post.status === 'posted'">✓ On {{ PLATFORM_NAMES[p] }} · <a :href="post.permalink" target="_blank" rel="noopener" class="underline">see the post</a></template>
+                            <template v-else-if="post.status === 'failed'">{{ PLATFORM_NAMES[p] }} did not take it: {{ post.error }}</template>
+                            <template v-else>Posting to {{ PLATFORM_NAMES[p] }}…</template>
+                        </li>
+                    </ul>
+
+                    <!-- Actions -->
+                    <p v-if="view[i.id]?.busy" class="text-sm text-zinc-600 flex items-center gap-2"><RefreshCw class="w-4 h-4 animate-spin" /> {{ view[i.id].busy }}</p>
+                    <div v-else class="flex flex-wrap items-center gap-2 pt-1 border-t border-zinc-100">
+                        <template v-if="['planned', 'failed'].includes(i.status)">
+                            <button class="bg-gold text-white px-4 py-2 text-sm flex items-center gap-1.5 disabled:opacity-40" :disabled="!state?.settings.enabled" @click="make(i)"><Play class="w-4 h-4" /> {{ i.status === 'failed' ? 'Try again' : 'Make this draft' }}</button>
+                        </template>
+                        <template v-if="['review', 'flagged'].includes(i.status)">
+                            <button class="bg-gold text-white px-4 py-2 text-sm flex items-center gap-1.5" @click="decide(i, 'approve')"><Check class="w-4 h-4" /> Approve</button>
+                            <button class="border border-zinc-300 px-3 py-2 text-sm hover:bg-zinc-50 flex items-center gap-1.5 disabled:opacity-40" :disabled="!state?.settings.enabled" @click="redo(i, 'picture')"><ImagePlus class="w-4 h-4" /> New picture</button>
+                            <button class="border border-zinc-300 px-3 py-2 text-sm hover:bg-zinc-50 flex items-center gap-1.5 disabled:opacity-40" :disabled="!state?.settings.enabled" @click="redo(i, 'words')"><PenLine class="w-4 h-4" /> Rewrite</button>
+                        </template>
+                        <template v-if="i.status === 'approved'">
+                            <template v-for="p in ['facebook', 'instagram']" :key="p">
+                                <button v-if="i.variants[p] && i.posts[p]?.status !== 'posted'" class="bg-gold text-white px-3 py-2 text-sm flex items-center gap-1.5 disabled:opacity-40"
+                                    :disabled="!state?.connections[p].connected" :title="state?.connections[p].connected ? '' : state?.connections[p].error" @click="publish(i, p)">
+                                    <Send class="w-4 h-4" /> {{ i.posts[p]?.status === 'failed' ? `Try ${PLATFORM_NAMES[p]} again` : `Post to ${PLATFORM_NAMES[p]}` }}
+                                </button>
+                            </template>
+                            <button class="border border-zinc-300 px-3 py-2 text-sm hover:bg-zinc-50 flex items-center gap-1.5" @click="decide(i, 'posted')"><Check class="w-4 h-4" /> I've posted it myself</button>
+                            <button class="border border-zinc-300 px-3 py-2 text-sm hover:bg-zinc-50" @click="decide(i, 'reopen')">Back to review</button>
+                        </template>
+                        <button v-if="i.status === 'rejected'" class="border border-zinc-300 px-3 py-2 text-sm hover:bg-zinc-50" @click="decide(i, 'reopen')">Bring it back</button>
+                        <button v-if="['planned', 'review', 'flagged', 'failed', 'approved'].includes(i.status) && !view[i.id]?.rejecting" class="text-sm text-zinc-600 hover:text-red-700 px-2 py-2 ml-auto" @click="view[i.id].rejecting = true">Turn down</button>
+                    </div>
+                    <div v-if="view[i.id]?.rejecting" class="flex flex-wrap items-center gap-2">
+                        <input v-model="view[i.id].reason" type="text" maxlength="300" placeholder="Why? The Director reads this before choosing again (optional)" class="flex-1 min-w-[200px] border border-zinc-300 px-3 py-2 text-sm" @keydown.enter="decide(i, 'reject')" />
+                        <button class="bg-black text-white px-3 py-2 text-sm" @click="decide(i, 'reject')">Turn down</button>
+                        <button class="text-sm text-zinc-600 px-2 py-2" @click="view[i.id].rejecting = false">Cancel</button>
+                    </div>
+                </div>
+            </article>
+        </div>
+
+        <div v-if="pagination && pagination.last_page > 1" class="flex items-center justify-between mt-4 text-sm">
+            <p class="text-zinc-500">Page {{ pagination.page }} of {{ pagination.last_page }}</p>
+            <div class="flex gap-2">
+                <button :disabled="page <= 1" class="border border-zinc-300 bg-white px-3 py-1 disabled:opacity-40" @click="page--; loadItems()">Newer</button>
+                <button :disabled="page >= pagination.last_page" class="border border-zinc-300 bg-white px-3 py-1 disabled:opacity-40" @click="page++; loadItems()">Older</button>
+            </div>
+        </div>
+    </div>
+</template>

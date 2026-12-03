@@ -36,6 +36,7 @@ const routes = [
     { path: '/admin/returns',    name: 'admin-returns',   component: () => import('./pages/Returns.vue') },
     { path: '/admin/hive/challenges', name: 'admin-hive-challenges', component: () => import('./pages/HiveChallenges.vue') },
     { path: '/admin/hive',       name: 'admin-hive',      component: () => import('./pages/HiveReports.vue') },
+    { path: '/admin/agents',     name: 'admin-agents',    component: () => import('./pages/Agents.vue') },
     { path: '/admin/ai',         name: 'admin-ai-studio', component: () => import('./pages/AiStudio.vue') },
     { path: '/admin/ai-usage',   name: 'admin-ai-usage',  component: () => import('./pages/AiUsage.vue') },
     { path: '/admin/:pathMatch(.*)*', name: 'admin-404', component: () => import('./pages/NotFound.vue') },

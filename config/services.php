@@ -82,6 +82,19 @@ return [
     ],
 
     /*
+    | Posting to the shop's Facebook Page and Instagram (App\Services\Agents\Publisher).
+    | The token is a Meta system user's, with the Page assigned and the posting
+    | permissions; it may be the same one WhatsApp uses if that one was given them,
+    | which is why it falls back to WHATSAPP_TOKEN. The Instagram account is found
+    | from the Page.
+    */
+    'meta_social' => [
+        'token'         => env('META_SOCIAL_TOKEN') ?: env('WHATSAPP_TOKEN'),   // an empty line in .env still falls back
+        'page_id'       => env('FACEBOOK_PAGE_ID'),
+        'graph_version' => env('WHATSAPP_GRAPH_VERSION', 'v25.0'),
+    ],
+
+    /*
     | WhatsApp Business Platform (Meta's Cloud API). See App\Services\WhatsApp.
     | All four come from the Meta developer app: the token (a system user's
     | permanent one in production), the phone number ID and the app secret
