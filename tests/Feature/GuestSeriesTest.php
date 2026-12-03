@@ -117,4 +117,16 @@ class GuestSeriesTest extends TestCase
         $this->assertSame('R', PackController::initialsOf('Rudo'));
         $this->assertNull(PackController::initialsOf('  '));
     }
+
+    #[Test]
+    public function every_series_in_the_listing_says_what_a_size_costs(): void
+    {
+        $this->series();
+
+        $card = collect($this->getJson('/api/store/series')->assertOk()->json('packs'))->firstWhere('public_code', 'GOWN1');
+
+        // The card showed "4 left" where the price belongs for as long as this was missing.
+        $this->assertSame('$90.00', $card['reputation']['price_label']);
+        $this->assertSame(9000, $card['reputation']['price']);
+    }
 }

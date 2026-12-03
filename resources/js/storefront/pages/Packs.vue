@@ -471,7 +471,7 @@ export default {
                         <div class="p-3">
                             <p class="font-display text-sm leading-tight line-clamp-1 group-hover:text-gold transition-colors">{{ p.title }}</p>
                             <div class="flex items-baseline justify-between gap-2 mt-0.5">
-                                <p class="text-xs text-black truncate">{{ p.reputation?.price_label || `${p.needs} left` }}</p>
+                                <p class="text-xs text-black truncate"><template v-if="p.reputation?.price_label"><span class="text-sm font-semibold">{{ p.reputation.price_label }}</span> <span class="text-black/55">a piece</span></template><template v-else>{{ p.needs }} left</template></p>
                                 <p class="flex items-center gap-2 text-[11px] text-black/55 flex-shrink-0">
                                     <span v-if="p.reputation?.rating" class="inline-flex items-center gap-1" :title="`Rated ${p.reputation.rating.average_label} out of 5`"><Star class="w-3 h-3 text-gold fill-gold" /><span class="font-medium text-black/75">{{ p.reputation.rating.average_label }}</span></span>
                                     <span v-if="p.reputation?.likes" class="inline-flex items-center gap-1" :title="`Loved by ${p.reputation.likes}`"><Heart class="w-3 h-3 text-gold fill-gold" /> {{ p.reputation.likes }}</span>

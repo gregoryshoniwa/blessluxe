@@ -197,7 +197,7 @@ class PackController extends Controller
         // The piece behind each card, and who is already in — one query each
         // for the whole page, never one per card.
         $heroes = PackSlot::whereIn('pack_campaign_id', $ids)->whereNull('deleted_at')
-            ->with(['variant.product:id,thumbnail,sourcing,rating_count,rating_sum,likes_count,purchases_count', 'variant.product.media'])
+            ->with(['variant.product:id,thumbnail,sourcing,rating_count,rating_sum,likes_count,purchases_count', 'variant.product.media', 'variant.prices' => fn ($q) => $q->where('currency_code', 'usd')])
             ->orderBy('size_label')->get()->groupBy('pack_campaign_id');
         $people = PackSlot::whereIn('pack_campaign_id', $ids)->where('status', 'paid')
             ->with('customer:id,first_name,last_name')->get()->groupBy('pack_campaign_id')
@@ -221,10 +221,13 @@ class PackController extends Controller
                 $hero = $slots->firstWhere('status', 'available') ?? $slots->first();
                 $product = $hero?->variant?->product;
                 $placed = $placedAll[$c->id] ?? [];
+                // What one size costs: the card, the featured tile and the WhatsApp
+                // share text all read it from here. The lowest, if sizes ever differ.
+                $price = $slots->map(fn ($s) => optional($s->variant?->prices->first())->amount)->filter()->min();
 
                 return [
                     'public_code'    => $c->public_code,
-                    'reputation'     => self::reputation($product),
+                    'reputation'     => ($rep = self::reputation($product)) ? $rep + ['price' => $price ? (int) $price : null, 'price_label' => $price ? '$' . number_format($price / 100, 2) : null] : null,
                     'video'          => $product ? \App\Http\Controllers\Api\ProductController::videoShape($product) : null,
                     'people'         => $people->get($c->id, []),
                     'title'          => $c->title ?? $c->definition?->title,
