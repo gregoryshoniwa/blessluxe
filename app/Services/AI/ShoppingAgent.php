@@ -49,7 +49,12 @@ class ShoppingAgent
         $this->memory->addMessage($conversation->id, 'user', $userText);
 
         $systemPrompt = $this->contextBuilder->build($context, $userText);
-        $history = $this->messagesFromHistory($clientHistory, $conversation->id);
+        // A channel that keeps its own transcript (WhatsApp) hands it over whole —
+        // even when it's empty, which must NOT fall back to this conversation's
+        // stored turns: they'd include the message being answered.
+        $history = is_array($context->extra['history'] ?? null)
+            ? $context->extra['history']
+            : $this->messagesFromHistory($clientHistory, $conversation->id);
 
         $messages = [
             ['role' => 'system', 'content' => $systemPrompt],
@@ -57,7 +62,12 @@ class ShoppingAgent
             ['role' => 'user', 'content' => $userText],
         ];
 
+        // A channel may offer fewer tools (WhatsApp has no bag to manage).
+        $allowed = $context->extra['tools'] ?? null;
         $toolDefs = $this->tools->definitions();
+        if (is_array($allowed)) {
+            $toolDefs = array_values(array_filter($toolDefs, fn ($d) => in_array($d['name'], $allowed, true)));
+        }
         $accumulatedToolCalls = [];
         $accumulatedToolResults = [];
         $productCards = [];
@@ -73,7 +83,9 @@ class ShoppingAgent
 
                 $toolResults = [];
                 foreach ($resp['tool_calls'] as $tc) {
-                    $result = $this->tools->execute($tc['name'], $tc['arguments'] ?? [], $context);
+                    $result = (is_array($allowed) && ! in_array($tc['name'], $allowed, true))
+                        ? ['success' => false, 'error' => 'That isn\'t available in this chat.']
+                        : $this->tools->execute($tc['name'], $tc['arguments'] ?? [], $context);
                     $accumulatedToolCalls[] = $tc;
                     $accumulatedToolResults[] = ['name' => $tc['name'], 'result' => $result];
                     $toolResults[] = ['id' => $tc['id'] ?? null, 'name' => $tc['name'], 'result' => $result];

@@ -15,6 +15,7 @@ const empty = () => ({
     first_name: '',
     last_name: '',
     phone: '',
+    whatsapp_updates: false,     // their say-so to message that number about the order
     shipping_address: {
         address1: '',
         address2: '',

@@ -65,6 +65,12 @@ use Illuminate\Support\Facades\Route;
 Route::prefix('store')->group(function () {
     Route::get('/health', fn () => ['ok' => true, 'backend' => 'laravel']);
 
+    // WhatsApp (Meta's Cloud API). No session and no CSRF: Meta calls these, and
+    // the POST is trusted only by its signature. Not throttled — Meta redelivers.
+    Route::get ('/whatsapp',         [\App\Http\Controllers\Api\WhatsAppController::class, 'info']);
+    Route::get ('/whatsapp/webhook', [\App\Http\Controllers\Api\WhatsAppController::class, 'verify']);
+    Route::post('/whatsapp/webhook', [\App\Http\Controllers\Api\WhatsAppController::class, 'receive']);
+
     // Session-backed for the same reason as /products below: the menu and the
     // category tiles are narrowed to an affiliate's own line when browsing a
     // curated shop, and that is keyed off the session.

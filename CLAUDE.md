@@ -115,6 +115,17 @@ public/
 - Admin: LUXE advisor on `/admin/reports`, "✨ LUXE write" description button on ProductEditor, full `/admin/ai` studio (prompt suggest → Nano Banana render).
 - Env: `GOOGLE_AI_API_KEY`, `GEMINI_MODEL`, `GEMINI_LIVE_MODEL`.
 
+### WhatsApp — [WhatsApp](app/Services/WhatsApp.php)
+
+Meta's Cloud API, wired in one service. With no `WHATSAPP_TOKEN` the whole thing is a no-op (and the checkout hides its tick box). `php artisan whatsapp:check [number]` proves the credentials and can send Meta's `hello_world`.
+
+- **A reply is free, a first word is not.** For 24h after someone writes to the number we may answer in plain text at no charge (`windowOpen`); outside it a message must be an approved TEMPLATE, is billed per delivery, and needs their say-so (`whatsapp_contacts.opted_in_at` — the checkout tick box, unticked by default, or sending START). `WhatsApp::tell()` makes that choice; callers never do. **STOP beats everything**, including an open window.
+- **A contact is a phone number, not a customer** (guests give one at checkout; strangers message first). `WhatsApp::phone()` reads numbers as people type them (`077…` → `26377…`).
+- **Webhook**: `GET|POST /api/store/whatsapp/webhook` — outside the `web` group, trusted only by `X-Hub-Signature-256` (HMAC of the raw body with `WHATSAPP_APP_SECRET`); the GET is Meta's one-time handshake against `WHATSAPP_VERIFY_TOKEN`. Meta redelivers, so the unique `wa_message_id` is what makes LUXE answer once. No queue in production: messages are stored, the 200 goes back, and the answer is worked out in `defer()`.
+- **LUXE answers there** with the same prompt plus `WhatsApp::luxeNote()` and only `WhatsApp::LUXE_TOOLS` — no bag, wishlist or discount, because there is no browser session; she sends full links and the shopper finishes on the site. A channel passes `extra.tools` / `extra.history` / `extra.note` on `AgentContext`; `ShoppingAgent` and `ContextBuilder` honour them. `WhatsApp::reply()` turns her markdown into WhatsApp text and relative paths into full links. Capped at `LUXE_REPLIES_PER_HOUR` per number (each reply is a paid model call). Nobody is "signed in" on WhatsApp: `check_order_status` opens an order only when the sender's number is the one given at checkout.
+- **What the shop says first**: order paid (`PaymentOutcomes` → `orderPaid`) and series full (`tellEveryoneItFilled` → `seriesFilled`), each once by `idem_key`. Templates are named in `config/services.php` (`order_confirmed`, `series_filled`; parameters in the order the code sends them) and must be approved in WhatsApp Manager before they deliver. Every message in or out is a row in `whatsapp_messages` with Meta's ticks and, on failure, Meta's reason.
+- Not built yet: a staff inbox for these chats (a person who asks for a human is sent to `/contact`), marketing sends, catalogue sync.
+
 ### Realtime (Reverb), messaging + calling
 
 - **Laravel Reverb** websocket server. Locally: `php artisan reverb:start`. It is a *separate process* — if it isn't running, everything still works, it just falls back to polling.

@@ -35,6 +35,9 @@ class ContextBuilder
             if ($memories) $chunks[] = $memories;
         }
 
+        // Where she is speaking, when it isn't the website (see WhatsApp::luxeNote).
+        if (! empty($context->extra['note'])) $chunks[] = (string) $context->extra['note'];
+
         return implode("\n\n", $chunks);
     }
 

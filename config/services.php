@@ -80,4 +80,28 @@ return [
         'signing_secret' => env('BLESSEDPAY_SIGNING_SECRET'),   // checks that a callback really came from BlessedPay
         'timeout'        => (int) env('BLESSEDPAY_TIMEOUT', 20),
     ],
+
+    /*
+    | WhatsApp Business Platform (Meta's Cloud API). See App\Services\WhatsApp.
+    | All four come from the Meta developer app: the token (a system user's
+    | permanent one in production), the phone number ID and the app secret
+    | (App settings → Basic — it signs every webhook). The verify token is any
+    | long random string of OURS, typed once into Meta's webhook form.
+    */
+    'whatsapp' => [
+        'token'           => env('WHATSAPP_TOKEN'),
+        'phone_number_id' => env('WHATSAPP_PHONE_NUMBER_ID'),
+        'account_id'      => env('WHATSAPP_BUSINESS_ACCOUNT_ID'),
+        'app_secret'      => env('WHATSAPP_APP_SECRET'),
+        'verify_token'    => env('WHATSAPP_VERIFY_TOKEN'),
+        'graph_version'   => env('WHATSAPP_GRAPH_VERSION', 'v25.0'),
+        // LUXE answers people who message the number. Off = messages are only logged.
+        'luxe'            => (bool) env('WHATSAPP_LUXE', true),
+        // Approved template names (WhatsApp Manager → Message templates) and their language.
+        'template_lang'   => env('WHATSAPP_TEMPLATE_LANG', 'en'),
+        'templates'       => [
+            'order_paid'    => env('WHATSAPP_TEMPLATE_ORDER_PAID', 'order_confirmed'),
+            'series_filled' => env('WHATSAPP_TEMPLATE_SERIES_FILLED', 'series_filled'),
+        ],
+    ],
 ];

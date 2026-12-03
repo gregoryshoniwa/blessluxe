@@ -66,6 +66,7 @@ class PaymentController extends Controller
             'auth_name'         => ['nullable', 'string'],
             'bees_to_use'       => ['nullable', 'integer', 'min:0'],
             'credit_to_use'     => ['nullable', 'integer', 'min:0'],          // cents of store credit
+            'whatsapp_updates'  => ['nullable', 'boolean'],                   // the checkout's tick box: "send my updates on WhatsApp"
             self::LEGACY_POINTS_FIELD => ['nullable', 'integer', 'min:0'],
         ]);
         $email = strtolower(trim((string) ($data['email'] ?? $customer?->email ?? '')));
@@ -129,7 +130,8 @@ class PaymentController extends Controller
             'shipping_address' => $data['shipping_address'] ?? null, 'billing_address' => $data['billing_address'] ?? null, 'region_id' => $data['region_id'] ?? null,
             // Who to ring about this order. For a guest it is all we know of them,
             // and a series bought with contact details only has no address to read.
-            'contact' => array_filter(['name' => trim((string) ($data['auth_name'] ?? '')), 'phone' => trim((string) ($data['auth_phone'] ?? $data['phone'] ?? ''))]),
+            // `whatsapp` is their permission to message that number about this order.
+            'contact' => array_filter(['name' => trim((string) ($data['auth_name'] ?? '')), 'phone' => trim((string) ($data['auth_phone'] ?? $data['phone'] ?? '')), 'whatsapp' => (bool) ($data['whatsapp_updates'] ?? false)]),
         ];
 
         // ─── Credit covered all of it: no gateway, the order exists now ───

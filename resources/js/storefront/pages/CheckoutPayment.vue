@@ -221,6 +221,7 @@ export default {
                     email: this.draft.email,
                     auth_name: [this.draft.first_name, this.draft.last_name].filter(Boolean).join(' '),
                     auth_phone: this.draft.phone,
+                    whatsapp_updates: !!this.draft.whatsapp_updates,
                     shipping_address: this.draft.contact_only ? null : this.draft.shipping_address,
                     bees_to_use: this.canUseBees ? this.beesToUse : 0,
                     credit_to_use: this.creditCents,

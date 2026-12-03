@@ -681,6 +681,15 @@ class PackController extends Controller
             }
         }
 
+        // And on WhatsApp, account or not, for every buyer who asked for updates
+        // there — it is where a group buy is already being talked about.
+        $paidOrders = DB::table('pack_slots as ps')->join('orders as o', 'o.id', '=', 'ps.order_id')
+            ->where('ps.pack_campaign_id', $campaignId)->where('ps.status', 'paid')->whereNull('ps.deleted_at')
+            ->distinct()->get(['o.id', 'o.order_number', 'o.metadata']);
+        foreach ($paidOrders as $o) {
+            \App\Services\WhatsApp::seriesFilled($title, (string) $campaign->public_code, $o);
+        }
+
         // Buyers without an account have no bell to ring — they get the same
         // news by email, at the address their receipt went to. One per order.
         $guestOrders = DB::table('pack_slots as ps')->join('orders as o', 'o.id', '=', 'ps.order_id')

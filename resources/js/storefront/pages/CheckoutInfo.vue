@@ -24,6 +24,8 @@ export default {
             first_name: draft.first_name,
             last_name: draft.last_name,
             phone: draft.phone,
+            whatsappUpdates: !!draft.whatsapp_updates,
+            whatsappOffered: false,     // only when the shop's WhatsApp number is connected
             // The typed address. A saved address is never edited in place —
             // picking one just points `selectedAddressId` at it.
             addr: {
@@ -127,6 +129,8 @@ export default {
                 if (pick) this.useAddress(pick);
             } catch { /* no address book */ }
         }
+        // Offered only once the shop's WhatsApp number is connected; never blocks checkout.
+        api.get('/api/store/whatsapp').then((r) => { this.whatsappOffered = !!r.updates; }).catch(() => {});
         this.cart = cartRes.cart;
         if (!this.cart?.items?.length) {
             this.$router.replace('/cart');
@@ -178,6 +182,7 @@ export default {
                 first_name: this.first_name.trim(),
                 last_name: this.last_name.trim(),
                 phone: this.phone.trim(),
+                whatsapp_updates: this.whatsappOffered && this.whatsappUpdates && !!this.phone.trim(),
                 contact_only: this.contactOnly,
                 // A contact-only order still keeps whatever address was typed
                 // before (for the next ordinary order); payment just doesn't send it.
@@ -252,6 +257,10 @@ export default {
                                     class="border border-black/15 px-4 py-3 focus:outline-none focus:border-gold" />
                                 <input v-model="phone" type="tel" :placeholder="contactOnly ? 'Phone or WhatsApp number' : 'Phone (delivery updates)'" :required="contactOnly" autocomplete="tel"
                                     class="sm:col-span-2 border border-black/15 px-4 py-3 focus:outline-none focus:border-gold" />
+                                <label v-if="whatsappOffered" class="sm:col-span-2 flex items-start gap-3 min-h-11 py-1 text-sm text-black/75 cursor-pointer">
+                                    <input v-model="whatsappUpdates" type="checkbox" class="mt-1 w-4 h-4 accent-[var(--color-gold)] shrink-0" />
+                                    <span>Send my order updates on WhatsApp to this number<span class="block text-xs text-black/50">Payment received{{ contactOnly ? ', and the moment the series is full' : '' }}. Reply STOP there at any time.</span></span>
+                                </label>
                             </div>
                             <p v-if="contactOnly" class="text-xs text-black/50">That's all we need. Your size is imported with the rest of the series — we'll message you on this number when it lands.</p>
                             <p v-else class="text-xs text-black/50">Sending this to someone else? Put the person receiving it here — we'll use their name and number for the delivery.</p>

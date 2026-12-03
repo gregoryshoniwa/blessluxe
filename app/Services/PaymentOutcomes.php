@@ -391,6 +391,8 @@ class PaymentOutcomes
         // ─── Customer + admin notifications for the order itself ──────
         $orderForNotify = Order::find($session->fresh()->order_id);
         if ($orderForNotify) {
+            // On WhatsApp too, for anyone who ticked the box at checkout. Never throws.
+            \App\Services\WhatsApp::orderPaid($orderForNotify);
             if ($orderForNotify->customer_id) {
                 Notifications::forCustomer(
                     $orderForNotify->customer_id,
