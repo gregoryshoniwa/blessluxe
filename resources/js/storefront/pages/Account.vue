@@ -650,7 +650,7 @@ export default {
                             <TrendingUp class="w-9 h-9 mx-auto text-gold/50 mb-4" />
                             <h3 class="font-display text-lg tracking-wide mb-2">Earn on every order you send our way</h3>
                             <p class="text-sm text-black/60 mb-5 max-w-sm mx-auto">
-                                Pick your own share code, send it to your people, and take 10% of every order placed
+                                Pick your own share code, send it to your people, and earn commission on every order placed
                                 through it. We review applications within a couple of business days.
                             </p>
                             <router-link to="/affiliate/apply" class="inline-block bg-gold text-white px-8 py-3 text-[10px] font-semibold tracking-[0.3em] uppercase hover:bg-gold-dark transition-colors">

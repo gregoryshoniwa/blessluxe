@@ -13,7 +13,7 @@ export default {
         <section class="relative bg-gradient-to-br from-cream via-blush to-cream-dark py-20 px-[5%] text-center">
             <p class="font-script text-3xl text-gold mb-3">Become an affiliate</p>
             <h1 class="font-display text-4xl md:text-6xl tracking-tight max-w-3xl mx-auto mb-6">
-                Earn 10% on every BlessLuxe sale you bring in.
+                Earn on every BlessLuxe sale you bring in.
             </h1>
             <p class="text-base md:text-lg text-black/70 max-w-2xl mx-auto mb-10">
                 Share what you love with your community. Every order that comes through your link puts pending commission on your dashboard the moment it's paid.
@@ -41,7 +41,7 @@ export default {
                     </div>
                     <h2 class="font-display text-lg tracking-widest uppercase mb-2">Earn</h2>
                     <p class="text-sm text-black/65 leading-relaxed">
-                        Every order tagged to your link earns you 10% commission. See the running balance live in your dashboard.
+                        Every order tagged to your link earns you commission, at the rate agreed with you when you're approved. See the running balance live in your dashboard.
                     </p>
                 </div>
                 <div>

@@ -191,7 +191,7 @@ export default {
         <form v-else @submit.prevent="submit" class="bg-white border border-gold/15 p-8 space-y-4">
             <p class="text-xs text-black/65 mb-4">
                 We review every application by hand — usually within 1–2 business days.
-                Once approved, you'll get a dashboard, a shareable link, and 10% on every sale.
+                Once approved, you'll get a dashboard, a shareable link, and commission on every sale — your rate is confirmed when you're approved.
             </p>
 
             <!-- We already know who they are; show it rather than ask again. -->

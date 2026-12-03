@@ -53,16 +53,16 @@ class HeadingController extends Controller
 
         // ── A department's picture ─────────────────────────────────────────
         // A department staff gave no picture would be a blank tile on the home
-        // page, so it wears its newest published piece's photo instead (a piece
-        // sold only as a series counts: it is still what the department looks
-        // like). One small query per department WITHOUT a picture, never per piece.
-        $cover = fn ($h) => \Illuminate\Support\Facades\DB::table('products as p')
-            ->join('product_catalogue_map as m', 'm.product_id', '=', 'p.id')
-            ->join('catalogues as c', 'c.id', '=', 'm.catalogue_id')
-            ->where('c.heading_id', $h->id)->where('p.status', 'published')
-            ->whereNotNull('p.thumbnail')->where('p.thumbnail', '!=', '')
-            ->when($curated !== null, fn ($q) => $q->whereIn('p.id', $curated))
-            ->orderByDesc('p.created_at')->orderByDesc('p.id')->value('p.thumbnail');
+        // page, so it wears its newest piece's photo instead — but only a piece
+        // that can be bought THERE (published, sold singly: the same rule as the
+        // counts above). A department whose pieces all live on /shop/series stays
+        // plain: a picture would promise a page that turns out to be empty.
+        // One small query per department WITHOUT a picture, never per piece.
+        $cover = fn ($h) => \App\Models\Product::query()->soldSingly()->where('status', 'published')
+            ->whereNotNull('thumbnail')->where('thumbnail', '!=', '')
+            ->whereHas('catalogues', fn ($c) => $c->where('heading_id', $h->id))
+            ->when($curated !== null, fn ($q) => $q->whereIn('products.id', $curated))
+            ->orderByDesc('created_at')->orderByDesc('id')->value('thumbnail');
 
         return [
             'headings' => $headings->map(fn ($h) => [

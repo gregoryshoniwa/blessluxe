@@ -65,11 +65,13 @@ class ShopMenuTest extends TestCase
         $this->piece('new-suit', ['c_suits'], ['thumbnail' => '/storage/products/new.jpg']);
         $this->piece('draft-suit', ['c_suits'], ['thumbnail' => '/storage/products/draft.jpg', 'status' => 'draft', 'created_at' => now()->addDay()]);
         $this->piece('dress', ['c_dresses'], ['thumbnail' => '/storage/products/dress.jpg']);
+        DB::table('catalogues')->insert(['id' => 'c_girls', 'heading_id' => 'h_kids', 'name' => 'Girls', 'handle' => 'girls', 'rank' => 1, 'created_at' => now(), 'updated_at' => now()]);
+        $this->piece('series-frock', ['c_girls'], ['thumbnail' => '/storage/products/frock.jpg', 'metadata' => json_encode(['created_by' => 'quick_series'])]);
 
         $menu = collect($this->getJson('/api/store/headings')->assertOk()->json('headings'))->keyBy('handle');
 
         $this->assertSame('/storage/products/new.jpg', $menu['men']['image_url']);        // newest published piece, never a draft
         $this->assertSame('/storage/headings/women.jpg', $menu['women']['image_url']);    // staff's own picture wins
-        $this->assertNull($menu['children']['image_url']);                                // nothing in it: nothing to show
+        $this->assertNull($menu['children']['image_url']);                                // only a series piece, which isn't bought here: stays plain
     }
 }
