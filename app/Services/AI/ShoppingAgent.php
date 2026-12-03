@@ -63,11 +63,8 @@ class ShoppingAgent
         ];
 
         // A channel may offer fewer tools (WhatsApp has no bag to manage).
-        $allowed = $context->extra['tools'] ?? null;
-        $toolDefs = $this->tools->definitions();
-        if (is_array($allowed)) {
-            $toolDefs = array_values(array_filter($toolDefs, fn ($d) => in_array($d['name'], $allowed, true)));
-        }
+        $allowed = is_array($context->extra['tools'] ?? null) ? $context->extra['tools'] : null;
+        $toolDefs = $this->tools->definitions($allowed);
         $accumulatedToolCalls = [];
         $accumulatedToolResults = [];
         $productCards = [];
@@ -83,7 +80,7 @@ class ShoppingAgent
 
                 $toolResults = [];
                 foreach ($resp['tool_calls'] as $tc) {
-                    $result = (is_array($allowed) && ! in_array($tc['name'], $allowed, true))
+                    $result = (($allowed !== null && ! in_array($tc['name'], $allowed, true)) || ($allowed === null && in_array($tc['name'], \App\Services\AI\Tools\ToolRegistry::CHANNEL_ONLY, true)))
                         ? ['success' => false, 'error' => 'That isn\'t available in this chat.']
                         : $this->tools->execute($tc['name'], $tc['arguments'] ?? [], $context);
                     $accumulatedToolCalls[] = $tc;

@@ -504,6 +504,15 @@ Route::middleware('web')->prefix('admin')->group(function () {
         Route::get   ('/hive/challenges/{id}/entries', [AdminHiveController::class, 'entries']);
         Route::post  ('/hive/challenges/{id}/award',   [AdminHiveController::class, 'award']);
         Route::get   ('/affiliate-inbox/unread',     [AdminAffiliateController::class, 'inboxUnread']);
+
+        // WhatsApp: the staff inbox and the templates a chat may be opened with.
+        Route::get   ('/whatsapp/chats',                  [\App\Http\Controllers\Api\Admin\AdminWhatsAppController::class, 'chats']);
+        Route::get   ('/whatsapp/chats/{phone}',          [\App\Http\Controllers\Api\Admin\AdminWhatsAppController::class, 'thread'])->where('phone', '[0-9]+');
+        Route::put   ('/whatsapp/chats/{phone}',          [\App\Http\Controllers\Api\Admin\AdminWhatsAppController::class, 'update'])->where('phone', '[0-9]+');
+        Route::post  ('/whatsapp/chats/{phone}/messages', [\App\Http\Controllers\Api\Admin\AdminWhatsAppController::class, 'send'])->middleware('throttle:60,1');
+        Route::get   ('/whatsapp/templates',              [\App\Http\Controllers\Api\Admin\AdminWhatsAppController::class, 'templates']);
+        Route::post  ('/whatsapp/templates',              [\App\Http\Controllers\Api\Admin\AdminWhatsAppController::class, 'createTemplate'])->middleware('throttle:20,1');
+        Route::delete('/whatsapp/templates/{name}',       [\App\Http\Controllers\Api\Admin\AdminWhatsAppController::class, 'deleteTemplate']);
         Route::get   ('/affiliate-inbox/mentions',   [AdminAffiliateController::class, 'mentions']);
         Route::get   ('/affiliates/{id}/messages',   [AdminAffiliateController::class, 'messages']);
         Route::post  ('/affiliates/{id}/messages',   [AdminAffiliateController::class, 'reply'])->middleware('throttle:120,1');

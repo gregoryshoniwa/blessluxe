@@ -17,7 +17,7 @@ export default {
     data() {
         return {
             // Live counts for items that carry a `badge` key.
-            badges: { inbox: 0, hive: 0 },
+            badges: { inbox: 0, hive: 0, whatsapp: 0 },
             badgeTimer: null,
             sections: [
                 {
@@ -50,6 +50,7 @@ export default {
                     title: 'Customers',
                     items: [
                         { to: '/admin/customers', label: 'Customers' },
+                        { to: '/admin/whatsapp',  label: 'WhatsApp', badge: 'whatsapp' },
                         { to: '/admin/reviews',   label: 'Reviews' },
                         { to: '/admin/hive',      label: 'Hive reports', badge: 'hive' },
                         { to: '/admin/hive/challenges', label: 'Hive challenges' },
@@ -97,8 +98,10 @@ export default {
         // The inbox page knows the number first-hand and more often; while it
         // is open it tells us, so the sidebar and the page can never disagree.
         window.addEventListener('blessluxe:inbox-unread', this.onInboxUnread);
+        window.addEventListener('blessluxe:whatsapp-unread', this.onWhatsAppUnread);
     },
     beforeUnmount() {
+        window.removeEventListener('blessluxe:whatsapp-unread', this.onWhatsAppUnread);
         clearTimeout(this.badgeTimer);
         document.removeEventListener('visibilitychange', this.onAttention);
         window.removeEventListener('focus', this.onAttention);
@@ -117,11 +120,13 @@ export default {
                 const d = await api.get('/api/admin/affiliate-inbox/unread');
                 this.badges.inbox = d.unread_total || 0;
                 this.badges.hive = d.hive_reports_open || 0;
+                this.badges.whatsapp = d.whatsapp_unread || 0;
             } catch { /* signed out or offline — keep the last number */ }
             this.badgeTimer = setTimeout(this.refreshBadges, document.hidden ? 60000 : 30000);
         },
         onAttention() { if (!document.hidden) this.refreshBadges(); },
         onInboxUnread(e) { this.badges.inbox = e.detail ?? 0; },
+        onWhatsAppUnread(e) { this.badges.whatsapp = e.detail ?? 0; },
 
         async signOut() {
             try {

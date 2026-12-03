@@ -303,6 +303,7 @@ class AdminAffiliateController extends Controller
             'unread_total' => \App\Services\Messages::adminUnreadTotal(),
             // Rides the same poll so the sidebar needs no second request.
             'hive_reports_open' => \Illuminate\Support\Facades\DB::table('hive_reports')->where('status', 'open')->count(),
+            'whatsapp_unread' => AdminWhatsAppController::unreadTotal(),
         ];
     }
 

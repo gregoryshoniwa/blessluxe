@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\Order;
 use App\Services\AI\AgentContext;
 use App\Services\AI\ShoppingAgent;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
@@ -50,7 +51,14 @@ class WhatsApp
      * anything that needs a bag, a wishlist or a signed-in account is left out —
      * she sends the link and the shopper finishes on the site.
      */
-    public const LUXE_TOOLS = ['search_products', 'view_product', 'check_inventory', 'get_recommendations', 'browse_website', 'check_order_status'];
+    public const LUXE_TOOLS = ['search_products', 'view_product', 'check_inventory', 'get_recommendations', 'browse_website', 'check_order_status', 'ask_for_person'];
+
+    /** After a person replies from the inbox LUXE stays out of that chat this long (or until handed back). */
+    public const LUXE_PAUSE_HOURS = 12;
+
+    /** What WhatsApp accepts as a picture, and how big. */
+    public const IMAGE_MIMES = ['image/jpeg' => 'jpg', 'image/png' => 'png'];
+    public const IMAGE_MAX_KB = 5120;
 
     public static function configured(): bool
     {
@@ -129,25 +137,68 @@ class WhatsApp
     }
 
     /** Free-form text. Meta only delivers it inside the 24-hour window. */
-    public static function text(string $phone, string $body, ?string $idem = null): bool
+    public static function text(string $phone, string $body, ?string $idem = null, ?string $adminId = null): bool
     {
         $body = Str::limit(trim($body), 4000, '…');
         if ($body === '') return false;
 
-        return self::send($phone, ['type' => 'text', 'text' => ['body' => $body, 'preview_url' => true]], ['kind' => 'text', 'body' => $body], $idem);
+        return self::send($phone, ['type' => 'text', 'text' => ['body' => $body, 'preview_url' => true]], ['kind' => 'text', 'body' => $body, 'admin_id' => $adminId], $idem);
     }
 
     /** An approved template, by its key in config('services.whatsapp.templates'). */
     public static function template(string $phone, string $key, array $params, ?string $idem = null, ?string $logBody = null): bool
     {
-        $name = config("services.whatsapp.templates.$key") ?: $key;
+        return self::templateNamed($phone, config("services.whatsapp.templates.$key") ?: $key, (string) config('services.whatsapp.template_lang', 'en'), $params, $idem, $logBody);
+    }
+
+    /** Any approved template, by the name and language Meta knows it by. */
+    public static function templateNamed(string $phone, string $name, string $lang, array $params, ?string $idem = null, ?string $logBody = null, ?string $adminId = null): bool
+    {
         // Meta refuses a parameter with a line break, a tab or a run of spaces.
         $clean = fn ($v) => Str::limit(trim(preg_replace('/\s+/', ' ', (string) $v)) ?: '-', 500, '…');
         $components = $params ? [['type' => 'body', 'parameters' => array_map(fn ($v) => ['type' => 'text', 'text' => $clean($v)], array_values($params))]] : [];
 
         return self::send($phone, ['type' => 'template', 'template' => [
-            'name' => $name, 'language' => ['code' => config('services.whatsapp.template_lang', 'en')], 'components' => $components,
-        ]], ['kind' => 'template', 'template' => $name, 'body' => $logBody], $idem);
+            'name' => $name, 'language' => ['code' => $lang], 'components' => $components,
+        ]], ['kind' => 'template', 'template' => $name, 'body' => $logBody, 'admin_id' => $adminId], $idem);
+    }
+
+    /** A picture with an optional caption. The file goes to Meta, and a copy to our own storage for the inbox. */
+    public static function image(string $phone, \Illuminate\Http\UploadedFile $file, string $caption = '', ?string $adminId = null): bool
+    {
+        if (! self::configured()) return false;
+        $mime = (new \finfo(FILEINFO_MIME_TYPE))->file($file->getRealPath()) ?: '';
+        if (! isset(self::IMAGE_MIMES[$mime])) return false;
+        try {
+            $r = self::api()->timeout(30)->attach('file', file_get_contents($file->getRealPath()), 'photo.' . self::IMAGE_MIMES[$mime], ['Content-Type' => $mime])
+                ->post(self::url('media'), ['messaging_product' => 'whatsapp', 'type' => $mime]);
+            $mediaId = $r->json('id');
+        } catch (\Throwable $e) {
+            Log::warning('[whatsapp] could not upload a picture', ['error' => self::scrub($e->getMessage())]);
+            return false;
+        }
+        if (! $mediaId) {
+            Log::warning('[whatsapp] Meta refused a picture', ['error' => self::scrub((string) $r->json('error.message'))]);
+            return false;
+        }
+        $caption = Str::limit(trim($caption), 1000, '…');
+
+        return self::send($phone, ['type' => 'image', 'image' => array_filter(['id' => $mediaId, 'caption' => $caption])], [
+            'kind' => 'image', 'body' => $caption !== '' ? $caption : null, 'media_url' => Media::upload($file, 'whatsapp/out'), 'media_mime' => $mime, 'admin_id' => $adminId,
+        ], null);
+    }
+
+    /** A question with up to three answers to tap. Their tap comes back as an ordinary message. */
+    public static function buttons(string $phone, string $body, array $titles, ?string $adminId = null): bool
+    {
+        $titles = array_slice(array_values(array_filter(array_map(fn ($t) => Str::limit(trim((string) $t), 20, ''), $titles))), 0, 3);
+        $body = Str::limit(trim($body), 1000, '…');
+        if ($body === '' || ! $titles) return false;
+
+        return self::send($phone, ['type' => 'interactive', 'interactive' => [
+            'type' => 'button', 'body' => ['text' => $body],
+            'action' => ['buttons' => array_map(fn ($t, $i) => ['type' => 'reply', 'reply' => ['id' => 'b' . $i, 'title' => $t]], $titles, array_keys($titles))],
+        ]], ['kind' => 'buttons', 'body' => $body, 'meta' => json_encode(['buttons' => $titles]), 'admin_id' => $adminId], null);
     }
 
     /** The one call to Meta. The row is written FIRST so an idem key is claimed before any money moves. */
@@ -167,6 +218,7 @@ class WhatsApp
             $r = self::api()->post(self::url('messages'), ['messaging_product' => 'whatsapp', 'recipient_type' => 'individual', 'to' => $phone] + $message);
             if ($r->successful() && ($waId = $r->json('messages.0.id'))) {
                 DB::table('whatsapp_messages')->where('id', $id)->update(['wa_message_id' => $waId, 'status' => 'sent', 'updated_at' => now()]);
+                self::touch($phone, self::preview($log), false);
                 return true;
             }
             $error = $r->json('error.message') ?: ('HTTP ' . $r->status());
@@ -177,6 +229,40 @@ class WhatsApp
         Log::warning('[whatsapp] send failed', ['kind' => $log['kind'], 'template' => $log['template'] ?? null, 'error' => self::scrub($error)]);
 
         return false;
+    }
+
+    /** The inbox list is drawn from the contact row: keep its last line and unread count true. */
+    private static function touch(string $phone, string $preview, bool $inbound, ?string $name = null): void
+    {
+        $existing = self::contact($phone);
+        DB::table('whatsapp_contacts')->updateOrInsert(['phone' => $phone], array_filter([
+            'name'            => $name ?: null,
+            'created_at'      => $existing ? null : now(),
+            'last_inbound_at' => $inbound ? now() : null,
+        ]) + [
+            'last_message_at' => now(), 'last_message' => Str::limit(($inbound ? '' : 'You: ') . $preview, 190, '…'),
+            'unread' => $inbound ? ((int) ($existing->unread ?? 0)) + 1 : (int) ($existing->unread ?? 0), 'updated_at' => now(),
+        ]);
+    }
+
+    private static function preview(array $log): string
+    {
+        return match ($log['kind'] ?? 'text') {
+            'image'    => '📷 ' . ($log['body'] ?? 'Photo'),
+            'template' => (string) ($log['body'] ?? ('Template: ' . ($log['template'] ?? ''))),
+            default    => (string) ($log['body'] ?? ''),
+        };
+    }
+
+    /** A person answered from the inbox: LUXE steps back, and the "needs a person" flag is settled. */
+    public static function staffReplied(string $phone): void
+    {
+        DB::table('whatsapp_contacts')->where('phone', $phone)->update(['luxe_paused_until' => now()->addHours(self::LUXE_PAUSE_HOURS), 'needs_human_at' => null, 'updated_at' => now()]);
+    }
+
+    public static function luxePaused(?object $contact): bool
+    {
+        return $contact && ($contact->needs_human_at || ($contact->luxe_paused_until && now()->lt($contact->luxe_paused_until)));
     }
 
     // ─── What the shop says ────────────────────────────────────────
@@ -250,22 +336,23 @@ class WhatsApp
                         'text'        => $m['text']['body'] ?? '',
                         'button'      => $m['button']['text'] ?? '',
                         'interactive' => $m['interactive']['button_reply']['title'] ?? ($m['interactive']['list_reply']['title'] ?? ''),
+                        'image', 'video', 'document' => $m[$type]['caption'] ?? '',
                         default       => '',
                     });
+                    // A file they sent: Meta gives a handle, the bytes are fetched afterwards (see handle()).
+                    $mediaId = in_array($type, ['image', 'video', 'document', 'audio', 'sticker'], true) ? (string) ($m[$type]['id'] ?? '') : '';
+                    $kind = $type === 'image' ? 'image' : ($text !== '' ? 'text' : 'other');
                     $inserted = DB::table('whatsapp_messages')->insertOrIgnore([
                         'id' => (string) Str::ulid(), 'phone' => $phone, 'direction' => 'in', 'wa_message_id' => $waId,
-                        'kind' => $text !== '' ? 'text' : 'other', 'body' => $text !== '' ? Str::limit($text, 4000, '') : "[$type]",
+                        'kind' => $kind, 'body' => $text !== '' ? Str::limit($text, 4000, '') : ($kind === 'image' ? null : "[$type]"),
+                        'media_id' => $mediaId ?: null, 'media_mime' => $mediaId ? Str::limit((string) ($m[$type]['mime_type'] ?? ''), 80, '') : null,
                         'status' => 'received', 'created_at' => now(), 'updated_at' => now(),
                     ]);
                     if (! $inserted) continue;   // Meta sent it again
 
-                    $existing = self::contact($phone);
-                    DB::table('whatsapp_contacts')->updateOrInsert(['phone' => $phone], array_filter([
-                        'name'       => Str::limit($names[$m['from']] ?? '', 120, '') ?: null,
-                        'created_at' => $existing ? null : now(),
-                    ]) + ['last_inbound_at' => now(), 'updated_at' => now()]);
+                    self::touch($phone, $kind === 'image' ? '📷 ' . ($text ?: 'Photo') : ($text ?: "[$type]"), true, Str::limit($names[$m['from']] ?? '', 120, ''));
 
-                    $fresh[] = ['id' => $waId, 'phone' => $phone, 'type' => $type, 'text' => $text];
+                    $fresh[] = ['id' => $waId, 'phone' => $phone, 'type' => $type, 'text' => $text, 'media_id' => $kind === 'image' ? $mediaId : ''];
                 }
 
                 // sent → delivered → read, never backwards; "failed" carries Meta's reason.
@@ -290,6 +377,7 @@ class WhatsApp
     public static function handle(array $m): void
     {
         $phone = $m['phone'];
+        if (! empty($m['media_id'])) self::keepPicture($m['id'], $m['media_id']);
         $word = Str::lower(trim($m['text'], " \t\n\r.!"));
 
         if (in_array($word, self::STOP_WORDS, true)) {
@@ -303,8 +391,11 @@ class WhatsApp
             return;
         }
         if (! config('services.whatsapp.luxe')) return;
+        // A person has this chat (they replied from the inbox, or were asked for).
+        if (self::luxePaused(self::contact($phone))) return;
 
         if ($m['text'] === '') {
+            if (! empty($m['media_id'])) return;   // a photo on its own is for the team to look at, not for LUXE to refuse
             self::text($phone, 'I can only read text here for now — tell me what you\'re looking for and I\'ll find it. You can also browse at ' . self::link('/shop'));
             return;
         }
@@ -338,7 +429,7 @@ class WhatsApp
             . "- You cannot see or change a bag, a wishlist or a discount from here, and nobody is signed in. To buy, give the link and they finish on the site.\n"
             . "- Always write links in full: a piece is {$base}/shop/{handle}, a series is {$base}/shop/series/{code}, all series are at {$base}/shop/series.\n"
             . "- For an order, ask for the order number. It can only be looked up from the WhatsApp number that was given at checkout; anyone can follow a parcel at {$base}/track.\n"
-            . "- If they want a person, give them {$base}/contact.\n"
+            . "- If they ask for a person, are upset, or have a payment, refund or delivery problem you cannot settle, call ask_for_person and tell them the team will reply in this chat.\n"
             . '- They can send STOP to end updates from us; you don\'t need to mention it unless asked.';
     }
 
@@ -383,6 +474,111 @@ class WhatsApp
         }
     }
 
+    /**
+     * Copy a picture they sent into our own storage (Meta's link lasts minutes
+     * and needs the token). Pictures only, size-capped, re-typed from the bytes.
+     */
+    private static function keepPicture(string $waMessageId, string $mediaId): void
+    {
+        try {
+            $info = self::api()->get('https://graph.facebook.com/' . config('services.whatsapp.graph_version', 'v25.0') . '/' . $mediaId)->json();
+            if (empty($info['url']) || ((int) ($info['file_size'] ?? 0)) > self::IMAGE_MAX_KB * 1024) return;
+            $bytes = self::api()->timeout(20)->get($info['url'])->body();
+            $mime = (new \finfo(FILEINFO_MIME_TYPE))->buffer($bytes) ?: '';
+            $ext = self::IMAGE_MIMES[$mime] ?? ($mime === 'image/webp' ? 'webp' : null);
+            if (! $ext || strlen($bytes) > self::IMAGE_MAX_KB * 1024) return;
+            DB::table('whatsapp_messages')->where('wa_message_id', $waMessageId)->update(['media_url' => Media::put('whatsapp/in', $ext, $bytes), 'media_mime' => $mime, 'updated_at' => now()]);
+        } catch (\Throwable $e) {
+            Log::warning('[whatsapp] could not keep a picture', ['error' => self::scrub($e->getMessage())]);
+        }
+    }
+
+    // ─── Templates (WhatsApp Manager, from our own admin) ──────────
+
+    /** @return array{ok: bool, templates?: list<array>, error?: string} Every template on the account, with Meta's verdict. */
+    public static function templates(bool $fresh = false): array
+    {
+        $account = (string) config('services.whatsapp.account_id');
+        if (! self::configured() || $account === '') return ['ok' => false, 'error' => 'WHATSAPP_BUSINESS_ACCOUNT_ID is not set, so templates cannot be listed.'];
+        if ($fresh) Cache::forget('whatsapp.templates');
+
+        return Cache::remember('whatsapp.templates', 60, function () use ($account) {
+            try {
+                $r = self::api()->get(self::graph($account, 'message_templates'), ['fields' => 'name,language,status,category,components,rejected_reason', 'limit' => 200]);
+            } catch (\Throwable $e) {
+                return ['ok' => false, 'error' => self::scrub($e->getMessage())];
+            }
+            if (! $r->successful()) return ['ok' => false, 'error' => self::scrub((string) ($r->json('error.message') ?: 'HTTP ' . $r->status()))];
+
+            return ['ok' => true, 'templates' => array_map(function ($t) {
+                $part = fn (string $type) => collect($t['components'] ?? [])->first(fn ($c) => strtoupper((string) ($c['type'] ?? '')) === $type);
+                $body = (string) ($part('BODY')['text'] ?? '');
+                $header = $part('HEADER');
+                $buttons = (array) ($part('BUTTONS')['buttons'] ?? []);
+                preg_match_all('/\{\{(\d+)\}\}/', $body, $vars);
+                // Sendable from here when only the BODY needs filling in.
+                $needsMore = collect($t['components'] ?? [])->contains(fn ($c) => ! in_array(strtoupper((string) ($c['type'] ?? '')), ['HEADER', 'BODY', 'FOOTER', 'BUTTONS'], true))
+                    || ($header && (strtoupper((string) ($header['format'] ?? 'TEXT')) !== 'TEXT' || str_contains((string) ($header['text'] ?? ''), '{{')))
+                    || collect($buttons)->contains(fn ($b) => str_contains((string) ($b['url'] ?? ''), '{{') || in_array(strtoupper((string) ($b['type'] ?? '')), ['COPY_CODE', 'OTP', 'FLOW', 'CATALOG', 'MPM'], true));
+
+                return [
+                    'name' => (string) $t['name'], 'language' => (string) ($t['language'] ?? 'en'), 'status' => strtoupper((string) ($t['status'] ?? '')),
+                    'category' => strtoupper((string) ($t['category'] ?? '')), 'body' => $body, 'header' => (string) ($header['text'] ?? ''),
+                    'footer' => (string) ($part('FOOTER')['text'] ?? ''), 'buttons' => array_values(array_map(fn ($b) => (string) ($b['text'] ?? ''), $buttons)),
+                    'variables' => $vars[1] ? max(array_map('intval', $vars[1])) : 0,
+                    'sendable' => strtoupper((string) ($t['status'] ?? '')) === 'APPROVED' && ! $needsMore,
+                    'rejected_reason' => (string) ($t['rejected_reason'] ?? ''),
+                ];
+            }, (array) $r->json('data'))];
+        });
+    }
+
+    /**
+     * Submit a new template for Meta's review. Text only: a body with {{1}}, {{2}}…
+     * (each needs an example — Meta rejects a template without them), an optional footer.
+     *
+     * @param list<string> $examples one per variable, in order
+     */
+    public static function createTemplate(string $name, string $category, string $language, string $body, string $footer = '', array $examples = []): array
+    {
+        $account = (string) config('services.whatsapp.account_id');
+        if (! self::configured() || $account === '') return ['ok' => false, 'error' => 'WHATSAPP_BUSINESS_ACCOUNT_ID is not set.'];
+        $bodyPart = ['type' => 'BODY', 'text' => $body];
+        if ($examples) $bodyPart['example'] = ['body_text' => [array_values($examples)]];
+        $components = [$bodyPart];
+        if (trim($footer) !== '') $components[] = ['type' => 'FOOTER', 'text' => trim($footer)];
+        try {
+            $r = self::api()->timeout(20)->post(self::graph($account, 'message_templates'), ['name' => $name, 'category' => $category, 'language' => $language, 'components' => $components]);
+        } catch (\Throwable $e) {
+            return ['ok' => false, 'error' => self::scrub($e->getMessage())];
+        }
+        Cache::forget('whatsapp.templates');
+
+        return $r->successful()
+            ? ['ok' => true, 'status' => strtoupper((string) ($r->json('status') ?: 'PENDING'))]
+            : ['ok' => false, 'error' => self::scrub((string) ($r->json('error.error_user_msg') ?: $r->json('error.message') ?: 'HTTP ' . $r->status()))];
+    }
+
+    public static function deleteTemplate(string $name): array
+    {
+        $account = (string) config('services.whatsapp.account_id');
+        if (! self::configured() || $account === '') return ['ok' => false, 'error' => 'WHATSAPP_BUSINESS_ACCOUNT_ID is not set.'];
+        try {
+            $r = self::api()->delete(self::graph($account, 'message_templates'), ['name' => $name]);
+        } catch (\Throwable $e) {
+            return ['ok' => false, 'error' => self::scrub($e->getMessage())];
+        }
+        Cache::forget('whatsapp.templates');
+
+        return $r->successful() ? ['ok' => true] : ['ok' => false, 'error' => self::scrub((string) ($r->json('error.message') ?: 'HTTP ' . $r->status()))];
+    }
+
+    /** A template's body with its {{n}} filled in — what the inbox shows was said. */
+    public static function fill(string $body, array $params): string
+    {
+        return preg_replace_callback('/\{\{(\d+)\}\}/', fn ($m) => (string) ($params[((int) $m[1]) - 1] ?? $m[0]), $body);
+    }
+
     /** Proves the credentials: asks Meta about our own number. */
     public static function check(): array
     {
@@ -403,7 +599,12 @@ class WhatsApp
 
     private static function url(string $path): string
     {
-        return rtrim('https://graph.facebook.com/' . config('services.whatsapp.graph_version', 'v25.0') . '/' . config('services.whatsapp.phone_number_id') . '/' . $path, '/');
+        return self::graph((string) config('services.whatsapp.phone_number_id'), $path);
+    }
+
+    private static function graph(string $id, string $path): string
+    {
+        return rtrim('https://graph.facebook.com/' . config('services.whatsapp.graph_version', 'v25.0') . '/' . $id . '/' . $path, '/');
     }
 
     public static function link(string $path): string

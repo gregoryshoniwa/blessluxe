@@ -238,6 +238,178 @@ class WhatsAppTest extends TestCase
         $this->assertSame('Re-engagement message', DB::table('whatsapp_messages')->where('id', $out->id)->value('error'));
     }
 
+    // ─── The staff inbox ───────────────────────────────────────────
+
+    private function staff(): static
+    {
+        return $this->actingAs(\App\Models\User::factory()->create(), 'web');
+    }
+
+    #[Test]
+    public function the_inbox_lists_chats_with_their_last_line_and_unread_count_and_opening_one_reads_it(): void
+    {
+        $this->fakeBoth('Hello from LUXE');
+        $this->deliver($this->inbound('do you have dresses?'))->assertOk();
+        DB::table('whatsapp_contacts')->update(['luxe_paused_until' => now()->addHour()]);      // a person has it: LUXE is quiet
+        $this->deliver($this->inbound('hello? anyone', 'wamid.in.2'))->assertOk();
+
+        $this->getJson('/api/admin/whatsapp/chats')->assertStatus(401);
+
+        $list = $this->staff()->getJson('/api/admin/whatsapp/chats')->assertOk()->json();
+        $this->assertCount(1, $list['chats']);
+        $this->assertSame('Rudo', $list['chats'][0]['name']);
+        $this->assertSame('hello? anyone', $list['chats'][0]['last_message']);
+        $this->assertSame(2, $list['chats'][0]['unread']);
+        $this->assertTrue($list['chats'][0]['window_open']);
+        $this->assertFalse($list['chats'][0]['luxe']);
+        $this->assertSame(1, $list['unread_total']);
+        $this->assertSame(1, $this->getJson('/api/admin/affiliate-inbox/unread')->json('whatsapp_unread'));
+
+        // LUXE answered the first and stayed out of the second.
+        $thread = $this->getJson('/api/admin/whatsapp/chats/263771234567')->assertOk()->json();
+        $this->assertSame(['them', 'shop', 'them'], array_column($thread['messages'], 'by'));
+        $this->assertSame(0, $thread['contact']['unread']);
+        $this->assertSame(0, $this->getJson('/api/admin/whatsapp/chats?filter=unread')->json('pagination.total'));
+
+        // The poll only brings what is new.
+        $lastId = end($thread['messages'])['id'];
+        $this->assertSame([], $this->getJson("/api/admin/whatsapp/chats/263771234567?after=$lastId")->json('messages'));
+    }
+
+    #[Test]
+    public function a_staff_reply_goes_as_text_inside_the_window_and_luxe_steps_back(): void
+    {
+        $this->fakeBoth();
+        $this->deliver($this->inbound('hi'))->assertOk();
+
+        $r = $this->staff()->postJson('/api/admin/whatsapp/chats/263771234567/messages', ['type' => 'text', 'body' => 'Hello Rudo, Tari here.'])->assertOk()->json();
+        $this->assertSame('staff', $r['message']['by']);
+        $this->assertFalse($r['contact']['luxe']);
+        $this->assertSame('Hello Rudo, Tari here.', collect($this->sent())->last()['text']['body']);
+        $this->assertSame('You: Hello Rudo, Tari here.', DB::table('whatsapp_contacts')->value('last_message'));
+
+        // The shopper writes again: a person has the chat, so LUXE says nothing.
+        $before = count($this->sent());
+        $this->deliver($this->inbound('thanks', 'wamid.in.3'))->assertOk();
+        $this->assertCount($before, $this->sent());
+
+        // Handed back, she answers again.
+        $this->putJson('/api/admin/whatsapp/chats/263771234567', ['luxe' => true])->assertOk()->assertJsonPath('contact.luxe', true);
+        $this->deliver($this->inbound('and shoes?', 'wamid.in.4'))->assertOk();
+        $this->assertCount($before + 1, $this->sent());
+
+        // Buttons: at most three, each a tap that comes back as a message.
+        $this->postJson('/api/admin/whatsapp/chats/263771234567/messages', ['type' => 'buttons', 'body' => 'Which size?', 'buttons' => ['Small', 'Medium']])->assertOk();
+        $last = collect($this->sent())->last();
+        $this->assertSame('interactive', $last['type']);
+        $this->assertSame(['Small', 'Medium'], array_column(array_column($last['interactive']['action']['buttons'], 'reply'), 'title'));
+    }
+
+    #[Test]
+    public function outside_the_window_only_an_approved_template_goes_and_never_after_stop(): void
+    {
+        config(['services.whatsapp.account_id' => '222']);
+        Http::fake([
+            'graph.facebook.com/*/222/message_templates*' => Http::response(['data' => [
+                ['name' => 'back_in_stock', 'language' => 'en', 'status' => 'APPROVED', 'category' => 'MARKETING', 'components' => [['type' => 'BODY', 'text' => 'Hi {{1}}, {{2}} is back.']]],
+                ['name' => 'waiting', 'language' => 'en', 'status' => 'PENDING', 'category' => 'UTILITY', 'components' => [['type' => 'BODY', 'text' => 'Hello']]],
+                ['name' => 'with_picture', 'language' => 'en', 'status' => 'APPROVED', 'category' => 'MARKETING', 'components' => [['type' => 'HEADER', 'format' => 'IMAGE'], ['type' => 'BODY', 'text' => 'Look']]],
+            ]]),
+            'graph.facebook.com/*' => fn () => Http::response(['messages' => [['id' => 'wamid.out.' . uniqid()]]]),
+        ]);
+        $this->staff();
+
+        $list = $this->getJson('/api/admin/whatsapp/templates')->assertOk()->json('templates');
+        $this->assertSame([true, false, false], array_column($list, 'sendable'));
+        $this->assertSame(2, $list[0]['variables']);
+
+        // A number we have never spoken to: text is refused, and says why.
+        $this->postJson('/api/admin/whatsapp/chats/0771234567/messages', ['type' => 'text', 'body' => 'hi'])->assertStatus(422)->assertJsonPath('needs', 'template');
+        $this->postJson('/api/admin/whatsapp/chats/0771234567/messages', ['type' => 'template', 'template' => 'waiting', 'language' => 'en'])->assertStatus(422);
+        $this->postJson('/api/admin/whatsapp/chats/0771234567/messages', ['type' => 'template', 'template' => 'back_in_stock', 'language' => 'en', 'params' => ['Rudo']])->assertStatus(422);   // a blank left empty
+        $this->assertSame([], $this->sent());
+
+        $r = $this->postJson('/api/admin/whatsapp/chats/0771234567/messages', ['type' => 'template', 'template' => 'back_in_stock', 'language' => 'en', 'params' => ['Rudo', 'the Silk Gown']])->assertOk()->json();
+        $this->assertSame('Hi Rudo, the Silk Gown is back.', $r['message']['body']);          // the inbox shows what was actually said
+        $sent = $this->sent();
+        $this->assertSame('263771234567', $sent[0]['to']);
+        $this->assertSame(['Rudo', 'the Silk Gown'], array_column($sent[0]['template']['components'][0]['parameters'], 'text'));
+
+        WhatsApp::optOut('263771234567');
+        $this->postJson('/api/admin/whatsapp/chats/263771234567/messages', ['type' => 'template', 'template' => 'back_in_stock', 'language' => 'en', 'params' => ['Rudo', 'x']])->assertStatus(422);
+        $this->assertCount(1, $this->sent());
+    }
+
+    #[Test]
+    public function a_new_template_is_checked_before_it_is_sent_to_meta_for_review(): void
+    {
+        config(['services.whatsapp.account_id' => '222']);
+        Http::fake(['graph.facebook.com/*' => Http::response(['id' => '9', 'status' => 'PENDING'])]);
+        $this->staff();
+        $ok = ['name' => 'back_in_stock', 'category' => 'MARKETING', 'language' => 'en', 'body' => 'Hi {{1}}, {{2}} is back.', 'examples' => ['Rudo', 'the Silk Gown']];
+
+        $this->postJson('/api/admin/whatsapp/templates', ['name' => 'Back In Stock'] + $ok)->assertStatus(422);                       // Meta's naming rule
+        $this->postJson('/api/admin/whatsapp/templates', ['body' => 'Hi {{1}}, {{3}} is back.'] + $ok)->assertStatus(422);              // a gap in the blanks
+        $this->postJson('/api/admin/whatsapp/templates', ['examples' => ['Rudo']] + $ok)->assertStatus(422);                           // an example missing
+        Http::assertNothingSent();
+
+        $this->postJson('/api/admin/whatsapp/templates', $ok)->assertOk()->assertJson(['status' => 'PENDING']);
+        $posted = collect(Http::recorded())->first()[0];
+        $this->assertStringContainsString('/222/message_templates', $posted->url());
+        $this->assertSame([['Rudo', 'the Silk Gown']], $posted->data()['components'][0]['example']['body_text']);
+
+        // The two the shop sends itself are not deleted from a button.
+        $this->deleteJson('/api/admin/whatsapp/templates/order_confirmed')->assertStatus(422);
+    }
+
+    #[Test]
+    public function asking_luxe_for_a_person_flags_the_chat_rings_the_bell_once_and_quiets_her(): void
+    {
+        $this->fakeBoth();
+        \App\Models\User::factory()->create();
+        $this->deliver($this->inbound('hi'))->assertOk();
+        $tool = new \App\Services\AI\Tools\AskForPersonTool();
+        $ctx = new \App\Services\AI\AgentContext('wa_263771234567', extra: ['whatsapp_phone' => '263771234567']);
+
+        $this->assertTrue($tool->execute(['reason' => 'Paid twice'], $ctx)['success']);
+        $tool->execute(['reason' => 'Paid twice'], $ctx);
+        $this->assertSame(1, DB::table('notifications')->where('kind', 'whatsapp_human')->count());
+        $this->assertNotNull(DB::table('whatsapp_contacts')->value('needs_human_at'));
+
+        $before = count($this->sent());
+        $this->deliver($this->inbound('hello??', 'wamid.in.9'))->assertOk();
+        $this->assertCount($before, $this->sent());
+
+        // And it is never offered to the website's LUXE or the voice session.
+        $names = array_column((new \App\Services\AI\Tools\ToolRegistry())->definitions(), 'name');
+        $this->assertNotContains('ask_for_person', $names);
+        $this->assertCount(12, $names);
+    }
+
+    #[Test]
+    public function a_photo_they_send_is_copied_into_our_storage_and_shown_in_the_thread(): void
+    {
+        \Illuminate\Support\Facades\Storage::fake('public');
+        config(['media.disk' => null]);
+        $png = base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==');
+        Http::fake([
+            'lookaside.test/*' => Http::response($png, 200, ['Content-Type' => 'image/png']),
+            'graph.facebook.com/*/MEDIA1' => Http::response(['url' => 'https://lookaside.test/file', 'mime_type' => 'image/png', 'file_size' => strlen($png)]),
+            'graph.facebook.com/*' => fn () => Http::response(['messages' => [['id' => 'wamid.out.' . uniqid()]]]),
+        ]);
+        $payload = $this->inbound('x');
+        $payload['entry'][0]['changes'][0]['value']['messages'][0] = ['from' => '263771234567', 'id' => 'wamid.in.pic', 'type' => 'image', 'image' => ['id' => 'MEDIA1', 'mime_type' => 'image/png']];
+
+        $this->deliver($payload)->assertOk();
+
+        $row = DB::table('whatsapp_messages')->where('wa_message_id', 'wamid.in.pic')->first();
+        $this->assertSame('image', $row->kind);
+        $this->assertNotEmpty($row->media_url);
+        $this->assertTrue(\App\Services\Media::exists($row->media_url));
+        $this->assertSame([], $this->sent());                                    // a photo alone is for the team, not for LUXE to refuse
+        $this->assertSame('📷 Photo', DB::table('whatsapp_contacts')->value('last_message'));
+    }
+
     #[Test]
     public function with_no_credentials_whatsapp_is_simply_off(): void
     {

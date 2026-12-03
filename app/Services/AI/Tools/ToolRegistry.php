@@ -23,7 +23,14 @@ class ToolRegistry
         $this->register(new CreateOrderTool());
         $this->register(new SendEmailTool());
         $this->register(new SetReminderTool());
+        $this->register(new AskForPersonTool());
     }
+
+    /**
+     * Tools that exist for one channel and are never offered to the website
+     * widget or the voice session: they appear only when a channel names them.
+     */
+    public const CHANNEL_ONLY = ['ask_for_person'];
 
     public function register(AiTool $tool): void
     {
@@ -36,9 +43,13 @@ class ToolRegistry
     }
 
     /** @return list<array> Tool definitions for Gemini's functionDeclarations. */
-    public function definitions(): array
+    public function definitions(?array $only = null): array
     {
-        return array_values(array_map(fn (AiTool $t) => $t->definition(), $this->tools));
+        $tools = array_filter($this->tools, fn (AiTool $t, string $name) => $only === null
+            ? ! in_array($name, self::CHANNEL_ONLY, true)
+            : in_array($name, $only, true), ARRAY_FILTER_USE_BOTH);
+
+        return array_values(array_map(fn (AiTool $t) => $t->definition(), $tools));
     }
 
     public function execute(string $name, array $params, AgentContext $context): array
