@@ -60,6 +60,7 @@ export default {
                 href: h.is_sale ? '/shop?sale=true' : `/shop?heading=${h.handle}`,
                 submenu: (h.catalogues || []).map((c) => ({
                     label: c.name,
+                    count: c.count || 0,
                     href: `/shop?catalogue=${c.handle}`,
                 })),
             }));
@@ -232,9 +233,10 @@ export default {
                                     v-for="sub in link.submenu"
                                     :key="sub.href"
                                     :to="sub.href"
-                                    class="block px-5 py-2 text-sm text-black/80 hover:text-gold hover:bg-cream-dark transition-colors"
+                                    class="flex items-baseline justify-between gap-6 px-5 py-2 text-sm text-black/80 hover:text-gold hover:bg-cream-dark transition-colors"
                                 >
-                                    {{ sub.label }}
+                                    <span>{{ sub.label }}</span>
+                                    <span v-if="sub.count" class="text-xs text-black/40 tabular-nums">{{ sub.count }}</span>
                                 </router-link>
                             </div>
                         </div>

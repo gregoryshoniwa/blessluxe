@@ -22,7 +22,9 @@ class Writer
     public static function write(ContentItem $item): float
     {
         $facts = collect($item->facts)->except(['photo', 'price_cents'])->all();
-        [$a, $cost] = Agents::ask(self::system(), "THE ANGLE (from the director): {$item->angle}\n\nTHE FACTS (the only things you may state):\n" . json_encode($facts, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+        $persona = Personas::of($item);
+        $as = $persona ? "\n\nWHO IS SHOWING IT: {$persona->name}, BLESSLUXE's AI stylist, is pictured wearing it. You may mention her by first name, once, as the one styling it (\"{$persona->name} wears it with…\"). She is an AI model: never write as if she bought it, owns it, reviewed it or felt the fabric, and never write in her voice as \"I\". You have NOT seen the picture: do not say what she is holding, doing, standing on or wearing with it." . ($persona->voice ? " Her style: {$persona->voice}" : '') : '';
+        [$a, $cost] = Agents::ask(self::system(), "THE ANGLE (from the director): {$item->angle}{$as}\n\nTHE FACTS (the only things you may state):\n" . json_encode($facts, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
 
         $caption = self::clean($a['caption'] ?? '', 1200);
         if ($caption === '') throw new \RuntimeException('The writer returned nothing.');
@@ -45,7 +47,9 @@ class Writer
     {
         $raw = (array) (($item->variants ?? [])['_raw'] ?? []);
         $tags = implode(' ', (array) $item->hashtags);
-        $ai = $item->image_ai ? "\n\n" . self::AI_LINE : '';
+        // A stylist's picture names her and says what she is; any other AI picture says it is one.
+        $persona = $item->image_ai ? Personas::of($item) : null;
+        $ai = $item->image_ai ? "\n\n" . ($persona ? Personas::line($persona) : self::AI_LINE) : '';
         $link = fn (string $where) => $item->link . '?utm_source=' . $where . '&utm_medium=agents&utm_campaign=' . $item->id;
         $bare = preg_replace('~^https?://~', '', (string) $item->link);
 

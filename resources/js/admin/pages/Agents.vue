@@ -1,6 +1,6 @@
 <script>
 import { api } from '../../lib/api.js';
-import { Check, Copy, Download, ImagePlus, PenLine, Play, RefreshCw, Send, X } from 'lucide-vue-next';
+import { Check, Clapperboard, Copy, Download, ImagePlus, PenLine, Play, RefreshCw, Send, UserPlus, X } from 'lucide-vue-next';
 
 /**
  * The marketing agents' office: the switch and the budget at the top, then the
@@ -16,12 +16,16 @@ const PLATFORM_NAMES = { instagram: 'Instagram', facebook: 'Facebook', tiktok: '
 
 export default {
     name: 'AdminAgents',
-    components: { Check, Copy, Download, ImagePlus, PenLine, Play, RefreshCw, Send, X },
+    components: { Check, Clapperboard, Copy, Download, ImagePlus, PenLine, Play, RefreshCw, Send, UserPlus, X },
     data() {
         return {
             state: null, form: null, saving: false, saved: false, error: '',
             tab: 'review', items: [], counts: {}, pagination: null, page: 1, loading: true,
             checking: false,
+            // The shop's AI stylists
+            personaForm: { open: false, name: '', gender: 'woman', look: '', voice: '', busy: false, error: '' },
+            personaBusy: {},             // id => what is being done to her
+            reelTimers: {},              // item id => the poll that is asking after its reel
             working: '',                 // what the page is busy doing, in words
             note: '',
             view: {},                    // per item: { platform, compare, rejecting, reason, dirty, busy, copied }
@@ -45,6 +49,7 @@ export default {
         await this.loadState();
         await this.loadItems();
     },
+    beforeUnmount() { Object.values(this.reelTimers).forEach(clearTimeout); },
     methods: {
         // The form is only refilled when asked: a run finishing must not wipe half-typed settings.
         adopt(r, refill = false) {
@@ -62,8 +67,61 @@ export default {
                 for (const i of this.items) this.ensureView(i);
             } finally { this.loading = false; }
         },
+        // ─── Reels ──────────────────────────────────────────────
+        /** Start a reel from a draft's picture (paid), then ask after it until it is there. */
+        async makeReel(item) {
+            this.error = '';
+            try {
+                const r = await api.post(`/api/admin/agents/items/${item.id}/reel`);
+                this.adopt(r); this.replace(r.item); this.watchReel(r.item);
+            } catch (e) { this.fail(e, 'The reel could not be started.'); }
+        },
+        watchReel(item) {
+            if (item.video_status !== 'making' || this.reelTimers[item.id]) return;
+            const ask = async () => {
+                delete this.reelTimers[item.id];
+                if (!document.hidden) {
+                    try {
+                        const r = await api.get(`/api/admin/agents/items/${item.id}/reel`);
+                        if (r.settings) this.adopt(r);
+                        if (this.items.some((x) => x.id === item.id)) this.replace(r.item);
+                        if (r.item.video_status !== 'making') { if (r.item.video_status === 'ready') this.view[item.id].showReel = true; return; }
+                    } catch { /* ask again */ }
+                }
+                this.reelTimers[item.id] = setTimeout(ask, 8000);
+            };
+            this.reelTimers[item.id] = setTimeout(ask, 8000);
+        },
+        async removeReel(item) {
+            const r = await api.del(`/api/admin/agents/items/${item.id}/reel`);
+            this.replace(r.item); this.view[item.id].showReel = false;
+        },
+
+        // ─── Stylists ───────────────────────────────────────────
+        async addPersona() {
+            const f = this.personaForm; f.busy = true; f.error = '';
+            try {
+                const r = await api.post('/api/admin/agents/personas', { name: f.name.trim(), gender: f.gender, look: f.look.trim(), voice: f.voice.trim() });
+                this.adopt(r);
+                this.personaForm = { open: false, name: '', gender: 'woman', look: '', voice: '', busy: false, error: '' };
+                this.personaDo(r.persona, 'portrait');
+            } catch (e) { f.error = e.payload?.error || Object.values(e.payload?.errors || {})[0]?.[0] || 'Could not add them.'; } finally { f.busy = false; }
+        },
+        /** portrait (paid, one picture) · approve · retire */
+        async personaDo(p, what) {
+            this.error = '';
+            this.personaBusy[p.id] = { portrait: 'Making a portrait…', approve: 'Saving…', retire: 'Retiring…' }[what];
+            try {
+                const r = what === 'retire'
+                    ? await api.put(`/api/admin/agents/personas/${p.id}`, { status: 'retired' })
+                    : await api.post(`/api/admin/agents/personas/${p.id}/${what}`);
+                this.adopt(r);
+            } catch (e) { this.fail(e, 'That didn\'t work.'); } finally { delete this.personaBusy[p.id]; }
+        },
+
         ensureView(i) {
-            if (!this.view[i.id]) this.view[i.id] = { platform: Object.keys(i.variants || {})[0] || '', compare: false, rejecting: false, reason: '', dirty: false, busy: '', copied: '' };
+            this.watchReel(i);
+            if (!this.view[i.id]) this.view[i.id] = { platform: Object.keys(i.variants || {})[0] || '', compare: false, rejecting: false, reason: '', dirty: false, busy: '', copied: '', showReel: i.video_status === 'ready' };
             else if (!i.variants?.[this.view[i.id].platform]) this.view[i.id].platform = Object.keys(i.variants || {})[0] || '';
         },
         replace(item) {
@@ -99,6 +157,7 @@ export default {
                 const r = await api.post(`/api/admin/agents/items/${item.id}/publish`, { platform });
                 if (r.item.status !== item.status && this.tab !== 'posted') { this.note = `${item.title} is now on ${PLATFORM_NAMES[platform]}.`; this.loadItems(); }
                 else this.replace(r.item);
+                if (r.result?.status === 'posting') this.note = r.result.error;
             } catch (e) {
                 if (e.payload?.item) this.replace(e.payload.item);
                 this.error = e.payload?.result?.error || 'It could not be posted.';
@@ -235,6 +294,12 @@ export default {
                             </select>
                         </label>
                     </div>
+                    <label class="flex items-start gap-2 text-xs text-zinc-700 cursor-pointer">
+                        <input v-model="form.reels" type="checkbox" class="mt-0.5 w-4 h-4" />
+                        <span>Make a reel for every morning's drafts too
+                            <span class="block text-zinc-500">A reel is a {{ form.reel_seconds }}-second video made from the draft's picture, about {{ money(state.reel_estimate) }} each. Left off, you make one with a button on the drafts you like.</span>
+                        </span>
+                    </label>
                     <div>
                         <p class="text-xs text-zinc-600 mb-1">Write each post for</p>
                         <div class="flex flex-wrap gap-2">
@@ -273,6 +338,58 @@ export default {
             <p v-else-if="state.last_daily" class="text-xs text-zinc-500">The daily run last checked in {{ when(state.last_daily) }}.</p>
         </section>
 
+        <!-- ═════ The shop's AI stylists ═════ -->
+        <section v-if="state" class="bg-white border border-zinc-200 p-4 sm:p-5 mb-6">
+            <div class="flex flex-wrap items-start justify-between gap-3 mb-3">
+                <div>
+                    <h2 class="font-medium">Stylists</h2>
+                    <p class="text-xs text-zinc-500 max-w-2xl">An invented person whose face appears in the pictures, so shoppers recognise who is showing the piece. Every post she is in says she is the shop's AI stylist. With none, each picture has a different model.</p>
+                </div>
+                <button v-if="state.personas.length < state.max_personas && !personaForm.open" class="border border-zinc-300 px-3 py-2 text-sm flex items-center gap-1.5 hover:bg-zinc-50" @click="personaForm.open = true"><UserPlus class="w-4 h-4" /> Add a stylist</button>
+            </div>
+
+            <div class="flex flex-wrap gap-4">
+                <div v-for="p in state.personas" :key="p.id" class="w-40">
+                    <div class="relative">
+                        <img v-if="p.preview_url || p.portrait_url" :src="p.preview_url || p.portrait_url" alt="" class="w-40 aspect-[4/5] object-cover object-top bg-zinc-100" />
+                        <div v-else class="w-40 aspect-[4/5] bg-zinc-100 flex items-center justify-center text-xs text-zinc-500 text-center px-3">No portrait yet</div>
+                        <span v-if="p.preview_url" class="absolute top-2 left-2 bg-amber-500 text-white text-[10px] tracking-wide uppercase px-2 py-1">{{ p.portrait_url ? 'New look to approve' : 'Approve her?' }}</span>
+                        <span v-else-if="p.status === 'active'" class="absolute top-2 left-2 bg-emerald-600 text-white text-[10px] tracking-wide uppercase px-2 py-1">Working</span>
+                    </div>
+                    <p class="text-sm font-medium mt-1.5">{{ p.name }} <span class="text-xs font-normal text-zinc-500">· models {{ p.gender === 'man' ? "men's" : "women's" }} pieces</span></p>
+                    <p v-if="personaBusy[p.id]" class="text-xs text-zinc-600 flex items-center gap-1.5 mt-1"><RefreshCw class="w-3.5 h-3.5 animate-spin" /> {{ personaBusy[p.id] }}</p>
+                    <div v-else class="flex flex-wrap gap-x-3 gap-y-1 mt-1 text-xs">
+                        <button v-if="p.preview_url" class="text-emerald-700 font-medium underline" @click="personaDo(p, 'approve')">Yes, that's {{ p.gender === 'man' ? 'him' : 'her' }}</button>
+                        <button class="text-zinc-600 underline disabled:opacity-40" :disabled="!state.settings.enabled" :title="state.settings.enabled ? 'One picture, about 9 cents' : 'Switch the agents on first'" @click="personaDo(p, 'portrait')">{{ p.preview_url || p.portrait_url ? 'Try another look' : 'Make a portrait' }}</button>
+                        <button class="text-zinc-500 underline hover:text-red-700" @click="personaDo(p, 'retire')">Retire</button>
+                    </div>
+                </div>
+                <p v-if="!state.personas.length && !personaForm.open" class="text-sm text-zinc-500">No stylists yet.</p>
+            </div>
+
+            <form v-if="personaForm.open" class="mt-4 pt-4 border-t border-zinc-100 grid grid-cols-1 sm:grid-cols-2 gap-3 max-w-3xl" @submit.prevent="addPersona">
+                <label class="text-xs text-zinc-600">First name
+                    <input v-model="personaForm.name" type="text" maxlength="40" required placeholder="Tari" class="mt-1 w-full border border-zinc-300 px-3 py-2 text-sm" />
+                </label>
+                <label class="text-xs text-zinc-600">Models
+                    <select v-model="personaForm.gender" class="mt-1 w-full border border-zinc-300 px-3 py-2 text-sm bg-white"><option value="woman">Women's pieces</option><option value="man">Men's pieces</option></select>
+                </label>
+                <label class="text-xs text-zinc-600 sm:col-span-2">How they look — an invented person, never someone real
+                    <textarea v-model="personaForm.look" rows="2" maxlength="600" required class="mt-1 w-full border border-zinc-300 px-3 py-2 text-sm" placeholder="A Zimbabwean woman of about thirty with deep brown skin, natural shoulder-length hair, a medium build and a warm smile."></textarea>
+                </label>
+                <label class="text-xs text-zinc-600 sm:col-span-2">How posts about them should sound (optional)
+                    <input v-model="personaForm.voice" type="text" maxlength="300" placeholder="Warm and practical; talks about where she would wear it." class="mt-1 w-full border border-zinc-300 px-3 py-2 text-sm" />
+                </label>
+                <p v-if="personaForm.error" class="text-xs text-red-700 sm:col-span-2">{{ personaForm.error }}</p>
+                <p class="text-xs text-zinc-500 sm:col-span-2">Adding makes a first portrait (about 9 cents). Nothing uses them until you approve the face.</p>
+                <div class="flex gap-2 sm:col-span-2">
+                    <button type="submit" class="bg-gold text-white px-4 py-2 text-sm disabled:opacity-40" :disabled="personaForm.busy || !state.settings.enabled">{{ personaForm.busy ? 'Adding…' : 'Add and make a portrait' }}</button>
+                    <button type="button" class="border border-zinc-300 px-4 py-2 text-sm" @click="personaForm.open = false">Cancel</button>
+                    <span v-if="!state.settings.enabled" class="text-xs text-amber-800 self-center">Switch the agents on first.</span>
+                </div>
+            </form>
+        </section>
+
         <!-- ═════ The drafts ═════ -->
         <div class="flex text-sm scroll-strip gap-1 mb-4">
             <button v-for="t in tabs" :key="t[0]" :class="['px-3 py-2 border whitespace-nowrap', tab === t[0] ? 'bg-black text-white border-black' : 'bg-white border-zinc-300 hover:bg-zinc-50']"
@@ -288,7 +405,8 @@ export default {
             <article v-for="i in items" :key="i.id" class="bg-white border border-zinc-200 lg:grid lg:grid-cols-[300px_minmax(0,1fr)]">
                 <!-- Picture -->
                 <div class="p-4 border-b lg:border-b-0 lg:border-r border-zinc-200">
-                    <div v-if="i.image_url" class="relative">
+                    <video v-if="i.video_status === 'ready' && view[i.id]?.showReel" :src="i.video_url" :poster="i.image_url" controls playsinline preload="metadata" class="w-full aspect-[9/16] bg-black"></video>
+                    <div v-else-if="i.image_url" class="relative">
                         <img :src="view[i.id]?.compare && i.source_image_url ? i.source_image_url : i.image_url" alt="" class="w-full aspect-[4/5] object-contain bg-zinc-100" loading="lazy" />
                         <span v-if="i.image_ai" class="absolute top-2 left-2 bg-black/75 text-white text-[10px] tracking-wide uppercase px-2 py-1">{{ view[i.id]?.compare ? 'The product photo' : 'AI picture' }}</span>
                     </div>
@@ -296,6 +414,22 @@ export default {
                     <div v-if="i.image_url" class="flex flex-wrap gap-2 mt-2 text-xs">
                         <button v-if="i.image_ai && i.source_image_url" class="border border-zinc-300 px-2.5 py-1.5 hover:bg-zinc-50" @click="view[i.id].compare = !view[i.id].compare">{{ view[i.id]?.compare ? 'Show the AI picture' : 'Compare with the product photo' }}</button>
                         <a :href="i.image_url" :download="`blessluxe-${i.id}.jpg`" target="_blank" rel="noopener" class="border border-zinc-300 px-2.5 py-1.5 hover:bg-zinc-50 flex items-center gap-1"><Download class="w-3.5 h-3.5" /> Download</a>
+                    </div>
+                    <!-- The reel: made on request, about a minute, shown here beside its picture. -->
+                    <div v-if="['review', 'flagged', 'approved'].includes(i.status) && i.image_url" class="mt-2 text-xs">
+                        <p v-if="i.video_status === 'making'" class="flex items-center gap-1.5 text-zinc-700"><RefreshCw class="w-3.5 h-3.5 animate-spin" /> Making the reel — about a minute. You can carry on.</p>
+                        <div v-else-if="i.video_status === 'ready'" class="flex flex-wrap gap-2">
+                            <button class="border border-zinc-300 px-2.5 py-1.5 hover:bg-zinc-50" @click="view[i.id].showReel = !view[i.id].showReel">{{ view[i.id]?.showReel ? 'Show the picture' : 'Show the reel' }}</button>
+                            <a :href="i.video_url" :download="`blessluxe-${i.id}.mp4`" target="_blank" rel="noopener" class="border border-zinc-300 px-2.5 py-1.5 hover:bg-zinc-50 flex items-center gap-1"><Download class="w-3.5 h-3.5" /> Reel</a>
+                            <button class="text-zinc-500 underline hover:text-red-700" @click="removeReel(i)">Remove the reel</button>
+                        </div>
+                        <template v-else>
+                            <p v-if="i.video_status === 'failed'" class="text-red-700 mb-1">{{ i.video_error || 'The reel could not be made.' }}</p>
+                            <button class="border border-zinc-300 px-2.5 py-1.5 hover:bg-zinc-50 flex items-center gap-1.5 disabled:opacity-40" :disabled="!state?.settings.enabled" @click="makeReel(i)">
+                                <Clapperboard class="w-3.5 h-3.5" /> {{ i.video_status === 'failed' ? 'Try the reel again' : 'Make a reel' }} · about {{ money(state?.reel_estimate) }}
+                            </button>
+                        </template>
+                        <p v-if="i.video_status === 'ready'" class="text-[11px] text-zinc-500 mt-1.5">Watch it through before approving: nothing checks a video for you. With a reel, "Post" sends the reel, not the picture.</p>
                     </div>
                     <p v-if="i.image_ai && ['approved', 'review', 'flagged'].includes(i.status)" class="text-[11px] text-zinc-500 mt-2">When you post this, switch on the platform's own "AI-generated" label as well.</p>
                 </div>
@@ -305,7 +439,7 @@ export default {
                     <div class="flex flex-wrap items-start justify-between gap-2">
                         <div class="min-w-0">
                             <p class="font-medium">{{ i.title }} <span v-if="i.price" class="text-zinc-500 font-normal">· {{ i.price }}</span></p>
-                            <p class="text-xs text-zinc-500">{{ i.subject_type === 'series' ? 'Series' : 'Piece' }} · drafted {{ when(i.created_at) }}<span v-if="i.cost"> · cost {{ money(i.cost) }}</span></p>
+                            <p class="text-xs text-zinc-500">{{ i.subject_type === 'series' ? 'Series' : 'Piece' }} · drafted {{ when(i.created_at) }}<span v-if="i.persona"> · modelled by {{ i.persona }}</span><span v-if="i.cost"> · cost {{ money(i.cost) }}</span></p>
                         </div>
                         <span :class="['text-[10px] tracking-widest uppercase px-2 py-1 shrink-0', statusClass(i.status)]">{{ statusLabel(i.status) }}</span>
                     </div>
@@ -358,7 +492,7 @@ export default {
                             <template v-for="p in ['facebook', 'instagram']" :key="p">
                                 <button v-if="i.variants[p] && i.posts[p]?.status !== 'posted'" class="bg-gold text-white px-3 py-2 text-sm flex items-center gap-1.5 disabled:opacity-40"
                                     :disabled="!state?.connections[p].connected" :title="state?.connections[p].connected ? '' : state?.connections[p].error" @click="publish(i, p)">
-                                    <Send class="w-4 h-4" /> {{ i.posts[p]?.status === 'failed' ? `Try ${PLATFORM_NAMES[p]} again` : `Post to ${PLATFORM_NAMES[p]}` }}
+                                    <Send class="w-4 h-4" /> {{ i.posts[p]?.status === 'failed' ? `Try ${PLATFORM_NAMES[p]} again` : i.posts[p]?.status === 'posting' ? `Finish posting to ${PLATFORM_NAMES[p]}` : `Post ${i.video_status === 'ready' ? 'the reel ' : ''}to ${PLATFORM_NAMES[p]}` }}
                                 </button>
                             </template>
                             <button class="border border-zinc-300 px-3 py-2 text-sm hover:bg-zinc-50 flex items-center gap-1.5" @click="decide(i, 'posted')"><Check class="w-4 h-4" /> I've posted it myself</button>

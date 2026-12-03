@@ -37,6 +37,20 @@ class HeadingController extends Controller
             ->orderBy('rank')
             ->get(['id', 'name', 'handle', 'rank', 'is_sale', 'image_url']);
 
+        // ── Only what leads somewhere ──────────────────────────────────────
+        // A sub-category with nothing on sale in it is a menu entry that opens an
+        // empty page ("Men › Shirts" while every piece is a suit). Like the Series
+        // filters, the menu is built from what is really there: published pieces
+        // sold singly (a series-only piece lives on /shop/series, not here), and
+        // only this shop's own line inside a curated one. Two grouped queries for
+        // the whole menu, never one per entry.
+        $sellable = \App\Models\Product::query()->soldSingly()->where('status', 'published')
+            ->when($curated !== null, fn ($q) => $q->whereIn('products.id', $curated))->select('products.id');
+        $perCatalogue = \Illuminate\Support\Facades\DB::table('product_catalogue_map as m')->whereIn('m.product_id', $sellable)
+            ->groupBy('m.catalogue_id')->selectRaw('m.catalogue_id, count(*) as n')->pluck('n', 'catalogue_id');
+        $perHeading = \Illuminate\Support\Facades\DB::table('product_catalogue_map as m')->join('catalogues as c', 'c.id', '=', 'm.catalogue_id')
+            ->whereIn('m.product_id', $sellable)->groupBy('c.heading_id')->selectRaw('c.heading_id, count(distinct m.product_id) as n')->pluck('n', 'heading_id');
+
         return [
             'headings' => $headings->map(fn ($h) => [
                 'id'      => $h->id,
@@ -45,12 +59,16 @@ class HeadingController extends Controller
                 'rank'    => $h->rank,
                 'is_sale' => (bool) $h->is_sale,
                 'image_url' => $h->image_url,
-                'catalogues' => $h->catalogues->map(fn ($c) => [
+                // Pieces on sale under this department. The department itself always stays
+                // in the menu — it is the shop's own structure — but says when it is empty.
+                'count'   => (int) ($perHeading[$h->id] ?? 0),
+                'catalogues' => $h->catalogues->filter(fn ($c) => ($perCatalogue[$c->id] ?? 0) > 0)->map(fn ($c) => [
                     'id'     => $c->id,
                     'name'   => $c->name,
                     'handle' => $c->handle,
                     'rank'   => $c->rank,
-                ]),
+                    'count'  => (int) $perCatalogue[$c->id],
+                ])->values(),
             ]),
         ];
     }

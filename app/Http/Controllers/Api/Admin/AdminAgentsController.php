@@ -7,7 +7,10 @@ use App\Models\ContentItem;
 use App\Services\AI\GeminiService;
 use App\Services\Agents\Agents;
 use App\Services\Agents\Guard;
+use App\Models\Persona;
 use App\Services\Agents\OutOfBudget;
+use App\Services\Agents\Personas;
+use App\Services\Agents\Video;
 use App\Services\Agents\Publisher;
 use App\Services\Agents\Studio;
 use App\Services\Agents\Writer;
@@ -42,6 +45,8 @@ class AdminAgentsController extends Controller
             'platforms'     => ['sometimes', 'array', 'min:1'],
             'platforms.*'   => [Rule::in(Agents::PLATFORMS)],
             'voice'         => ['sometimes', 'nullable', 'string', 'max:600'],
+            'reels'         => ['sometimes', 'boolean'],
+            'reel_seconds'  => ['sometimes', 'integer', 'min:' . Agents::LIMITS['reel_seconds'][0], 'max:' . Agents::LIMITS['reel_seconds'][1]],
             'auto_post'     => ['sometimes', 'array'],
             'auto_post.*'   => [Rule::in(Publisher::PLATFORMS)],
         ]);
@@ -142,6 +147,8 @@ class AdminAgentsController extends Controller
         try {
             if ($what === 'picture') {
                 Studio::discard($item);
+                // A reel made from the old picture no longer matches the post.
+                if ($item->video_url || $item->video_status) Video::discard($item);
                 $item->cost += Studio::picture($item);
             } else {
                 $item->cost += Writer::write($item);
@@ -173,7 +180,7 @@ class AdminAgentsController extends Controller
         match ($data['decision']) {
             'approve' => $item->fill(['status' => 'approved', 'reviewed_by' => $who, 'reviewed_at' => now()]),
             // The reason is the Director's lesson for next time — see Director::brief().
-            'reject'  => $item->fill(['status' => 'rejected', 'reject_reason' => trim((string) ($data['reason'] ?? '')) ?: null, 'reviewed_by' => $who, 'reviewed_at' => now()]),
+            'reject'  => tap($item, fn ($i) => Video::discard($i))->fill(['status' => 'rejected', 'reject_reason' => trim((string) ($data['reason'] ?? '')) ?: null, 'reviewed_by' => $who, 'reviewed_at' => now()]),
             'posted'  => $item->fill(['status' => 'posted', 'posted_at' => now()]),
             'reopen'  => $item->fill(['status' => $item->caption ? ($item->issues ? 'flagged' : 'review') : 'planned', 'reject_reason' => null]),
         };
@@ -195,6 +202,108 @@ class AdminAgentsController extends Controller
         return response()->json(['result' => $r, 'item' => self::shape($item->fresh())], $r['status'] === 'failed' ? 422 : 200);
     }
 
+    // ─── Reels ─────────────────────────────────────────────────────
+
+    /** POST /api/admin/agents/items/{id}/reel — start a reel from this draft's picture. Paid; the page then asks after it. */
+    public function startReel(string $id)
+    {
+        $item = ContentItem::findOrFail($id);
+        try {
+            Video::start($item);
+        } catch (OutOfBudget $e) {
+            return response()->json(['error' => $e->getMessage() . ' Raise the cap or wait for next month.'], 422);
+        } catch (\Throwable $e) {
+            return response()->json(['error' => $e->getMessage()], 422);
+        }
+
+        return ['item' => self::shape($item->fresh())] + self::state();
+    }
+
+    /** GET /api/admin/agents/items/{id}/reel — is it ready yet? Collects and stores it the moment it is. */
+    public function reel(string $id)
+    {
+        $item = Video::collect(ContentItem::findOrFail($id));
+
+        return ['item' => self::shape($item)] + ($item->video_status === 'making' ? [] : self::state());
+    }
+
+    /** DELETE /api/admin/agents/items/{id}/reel — post the picture after all. */
+    public function removeReel(string $id)
+    {
+        $item = ContentItem::findOrFail($id);
+        Video::discard($item);
+
+        return ['item' => self::shape($item->fresh())];
+    }
+
+    // ─── Personas: the shop's AI stylists ──────────────────────────
+
+    /** POST /api/admin/agents/personas { name, gender, look, voice? } */
+    public function storePersona(Request $request)
+    {
+        if (Persona::where('status', '!=', 'retired')->count() >= Personas::MAX) return response()->json(['error' => 'That is the most stylists the shop can have. Retire one first.'], 422);
+        $p = Persona::create($this->personaFields($request, true) + ['status' => 'draft']);
+
+        return ['persona' => self::personaShape($p)] + self::state();
+    }
+
+    /** PUT /api/admin/agents/personas/{id} { name?, gender?, look?, voice?, status?: active|retired } */
+    public function updatePersona(Request $request, string $id)
+    {
+        $p = Persona::findOrFail($id);
+        $data = $this->personaFields($request, false);
+        $status = $request->validate(['status' => ['sometimes', Rule::in(['active', 'retired'])]])['status'] ?? null;
+        if ($status === 'active' && ! $p->portrait_url) return response()->json(['error' => 'Approve a portrait first — she needs a face before she can work.'], 422);
+        $p->update($data + ($status ? ['status' => $status] : []));
+
+        return ['persona' => self::personaShape($p)] + self::state();
+    }
+
+    /** POST /api/admin/agents/personas/{id}/portrait — make a portrait to look at. Paid, one picture. */
+    public function portrait(string $id)
+    {
+        $p = Persona::findOrFail($id);
+        if (! Agents::settings()['enabled']) return response()->json(['error' => 'Switch the agents on first.'], 422);
+        try {
+            Personas::portrait($p);
+        } catch (\Throwable $e) {
+            return response()->json(['error' => $e instanceof OutOfBudget ? $e->getMessage() : 'The portrait couldn\'t be made: ' . $e->getMessage()], 422);
+        }
+
+        return ['persona' => self::personaShape($p->fresh())] + self::state();
+    }
+
+    /** POST /api/admin/agents/personas/{id}/approve — "yes, that is her". */
+    public function approvePortrait(string $id)
+    {
+        $p = Persona::findOrFail($id);
+        try {
+            Personas::approve($p);
+        } catch (\Throwable $e) {
+            return response()->json(['error' => $e->getMessage()], 422);
+        }
+
+        return ['persona' => self::personaShape($p->fresh())] + self::state();
+    }
+
+    private function personaFields(Request $request, bool $creating): array
+    {
+        $need = $creating ? 'required' : 'sometimes';
+
+        return $request->validate([
+            'name'   => [$need, 'string', 'min:2', 'max:40'],
+            'gender' => [$need, Rule::in(['woman', 'man'])],
+            'look'   => [$need, 'string', 'min:20', 'max:600'],
+            'voice'  => ['sometimes', 'nullable', 'string', 'max:300'],
+        ], ['look.min' => 'Describe how they look in a sentence or two — age, hair, build, style.']);
+    }
+
+    private static function personaShape(Persona $p): array
+    {
+        return ['id' => (string) $p->id, 'name' => $p->name, 'gender' => $p->gender, 'look' => $p->look, 'voice' => $p->voice,
+            'portrait_url' => $p->portrait_url, 'preview_url' => $p->preview_url, 'status' => $p->status];
+    }
+
     /** GET /api/admin/agents/connections?fresh=1 — ask Meta again what the token can reach. */
     public function connections(Request $request)
     {
@@ -211,6 +320,9 @@ class AdminAgentsController extends Controller
             'limits' => Agents::LIMITS,
             'all_platforms' => Agents::PLATFORMS,
             'connections' => Publisher::connections(),
+            'personas' => Persona::where('status', '!=', 'retired')->orderBy('created_at')->get()->map(fn ($p) => self::personaShape($p))->all(),
+            'max_personas' => Personas::MAX,
+            'reel_estimate' => Video::estimate(),
             'ai_ready' => (new GeminiService())->isConfigured(),
             'spent' => round(Agents::spent(), 4),
             'left' => round(Agents::left(), 4),
@@ -230,6 +342,8 @@ class AdminAgentsController extends Controller
             'image_url' => $i->image_url, 'image_ai' => (bool) $i->image_ai, 'source_image_url' => $i->source_image_url,
             'price' => $i->facts['price'] ?? null,
             'posts' => Publisher::posts((string) $i->id),
+            'persona' => $i->persona_id ? Persona::where('id', $i->persona_id)->value('name') : null,
+            'video_url' => $i->video_url, 'video_status' => $i->video_status, 'video_error' => $i->video_error,
             'issues' => (array) $i->issues, 'cost' => round((float) $i->cost, 4), 'error' => $i->error, 'reject_reason' => $i->reject_reason,
             'created_at' => $i->created_at?->toIso8601String(), 'reviewed_at' => $i->reviewed_at?->toIso8601String(), 'posted_at' => $i->posted_at?->toIso8601String(),
         ];

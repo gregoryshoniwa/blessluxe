@@ -40,12 +40,17 @@ class Studio
 
         $ref = Media::asReference($photo);
         if (! $ref) return 0.0;
+        // One of the shop's stylists, when there is one for this department: her approved
+        // portrait is a second reference, which is what keeps her the same woman every time.
+        $persona = Personas::of($item);
+        $face = $persona ? Media::asReference($persona->portrait_url) : null;
+        $man = Str::contains($department, 'men') && ! Str::contains($department, 'women');
 
         Agents::requireBudget(Agents::RESERVE_IMAGE);
         GeminiService::$usageContext = ['surface' => Agents::SURFACE];
         GeminiService::$lastUsage = null;
         try {
-            $out = (new GeminiService())->generateImage(self::prompt($item, Str::contains($department, 'men') && ! Str::contains($department, 'women')), [$ref], self::SHAPE);
+            $out = (new GeminiService())->generateImage(self::prompt($item, $man, (bool) $face), $face ? [$ref, $face] : [$ref], self::SHAPE);
         } catch (\Throwable $e) {
             // The post still has a picture — the shop's own. A failed render is not a failed post.
             Log::warning('[agents] the Studio could not render', ['item' => $item->id, 'error' => $e->getMessage()]);
@@ -68,15 +73,17 @@ class Studio
         if ($item->image_ai && Media::isUnder($item->image_url, self::FOLDER)) Media::delete($item->image_url);
     }
 
-    private static function prompt(ContentItem $item, bool $man): string
+    private static function prompt(ContentItem $item, bool $man, bool $withFace = false): string
     {
-        $who = $man ? 'a Zimbabwean man in his late twenties or thirties' : 'a Zimbabwean woman in her late twenties or thirties';
+        $who = $withFace
+            ? 'The person in the SECOND reference photo — the same face, hair, skin tone and build, recognisably the same person —'
+            : ($man ? 'a Zimbabwean man in his late twenties or thirties' : 'a Zimbabwean woman in her late twenties or thirties');
         $scene = $item->image_brief ?: 'A calm, elegant setting in soft natural light.';
 
         return <<<TXT
 Create one editorial fashion photograph for a luxury boutique's social media.
 
-{$who} is wearing the EXACT garment shown in the reference photo. This is a real product that customers will order, so it must be reproduced faithfully: the same cut and length, the same colour, the same fabric and pattern, every button, seam, pocket, collar, sleeve and trim. Do not redesign it, restyle it, recolour it, shorten it, lengthen it or add anything to it. If the reference shows a set (for example a top and trousers), show the whole set.
+{$who} is wearing the EXACT garment shown in the FIRST reference photo. This is a real product that customers will order, so it must be reproduced faithfully: the same cut and length, the same colour, the same fabric and pattern, every button, seam, pocket, collar, sleeve and trim. Do not redesign it, restyle it, recolour it, shorten it, lengthen it or add anything to it. If the reference shows a set (for example a top and trousers), show the whole set.
 
 Setting and mood: {$scene}
 

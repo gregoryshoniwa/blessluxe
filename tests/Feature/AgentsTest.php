@@ -29,6 +29,10 @@ class AgentsTest extends TestCase
     /** The text model's answers, in the order they'll be asked for. */
     private array $answers = [];
 
+    /** Google's video service: what it was asked, and how many times it says "not yet". */
+    private array $videoCalls = [];
+    private int $videoWaits = 0;
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -44,6 +48,16 @@ class AgentsTest extends TestCase
         // One callback on purpose: Laravel calls EVERY stub for each request, so a
         // second stateful stub would hand a text answer to the image call.
         Http::fake(function (Sent $request) {
+            // The video service: a job id at once, "in progress" for as many asks as a test wants, then the clip.
+            if (str_contains($request->url(), '/interactions')) {
+                $this->videoCalls[] = $request->method();
+                if ($request->method() === 'POST') return Http::response(['id' => 'job_1', 'status' => 'in_progress']);
+                if ($this->videoWaits-- > 0) return Http::response(['id' => 'job_1', 'status' => 'in_progress']);
+
+                return Http::response(['id' => 'job_1', 'status' => 'completed', 'model' => 'gemini-omni-1.2-flash',
+                    'usage' => ['total_input_tokens' => 1000, 'total_thought_tokens' => 0, 'output_tokens_by_modality' => [['modality' => 'video', 'tokens' => 46336]]],
+                    'steps' => [['type' => 'model_output', 'content' => [['type' => 'video', 'mime_type' => 'video/mp4', 'data' => base64_encode('MP4-BYTES')]]]]]);
+            }
             if (str_contains($request->url(), 'flash-image')) {
                 return Http::response(['candidates' => [['content' => ['parts' => [['inlineData' => ['mimeType' => 'image/png', 'data' => self::PNG]]]]]], 'usageMetadata' => ['promptTokenCount' => 1000, 'candidatesTokenCount' => 1290]]);
             }
@@ -256,6 +270,9 @@ class AgentsTest extends TestCase
     /** Which platforms refuse. A property, not a second fake: stubs stack, and the first one registered answers. */
     private array $refuse = [];
 
+    /** How many times Instagram says a reel is still being prepared. */
+    private int $igPreparing = 0;
+
     private function fakeMeta(array $refuse = []): void
     {
         config(['services.meta_social.token' => 'sys-token', 'services.meta_social.page_id' => 'PAGE']);
@@ -271,8 +288,10 @@ class AgentsTest extends TestCase
                 $r->method() === 'GET' && str_ends_with($path, '/PAGE') => Http::response(['name' => 'BLESSLUXE', 'access_token' => 'page-token', 'instagram_business_account' => ['id' => 'IG1', 'username' => 'blessluxe']]),
                 str_ends_with($path, '/PAGE/photos') => in_array('facebook', $refuse, true) ? $no('Page is restricted') : Http::response(['id' => 'PH1', 'post_id' => 'PAGE_77']),
                 str_ends_with($path, '/PAGE_77') => Http::response(['permalink_url' => 'https://facebook.test/p/77']),
+                str_ends_with($path, '/PAGE/videos') => Http::response(['id' => 'VID5']),
+                str_ends_with($path, '/VID5') => Http::response(['permalink_url' => '/BLESSLUXE/videos/5/']),
                 str_ends_with($path, '/IG1/media') => in_array('instagram', $refuse, true) ? $no('Bad image') : Http::response(['id' => 'CONT1']),
-                str_ends_with($path, '/CONT1') => Http::response(['status_code' => 'FINISHED']),
+                str_ends_with($path, '/CONT1') => Http::response(['status_code' => $this->igPreparing-- > 0 ? 'IN_PROGRESS' : 'FINISHED']),
                 str_ends_with($path, '/IG1/media_publish') => Http::response(['id' => 'MEDIA9']),
                 str_ends_with($path, '/MEDIA9') => Http::response(['permalink' => 'https://instagram.test/p/9']),
                 default => Http::response([], 404),
@@ -385,6 +404,189 @@ class AgentsTest extends TestCase
         $r = $this->staff()->postJson("/api/admin/agents/items/{$item->id}/publish", ['platform' => 'instagram'])->assertStatus(422)->json('result');
         $this->assertStringContainsString('public site', $r['error']);
         $this->assertNotContains('POST /v25.0/IG1/media', $this->meta);
+    }
+
+    // ─── Stylists ──────────────────────────────────────────────────
+
+    private function stylist(string $name = 'Tari', string $gender = 'woman'): \App\Models\Persona
+    {
+        return \App\Models\Persona::create(['name' => $name, 'gender' => $gender, 'look' => 'A woman of about thirty with a warm smile.', 'status' => 'active',
+            'portrait_url' => Media::put('agents/personas', 'png', base64_decode(self::PNG))]);
+    }
+
+    #[Test]
+    public function a_stylist_is_only_used_once_a_person_has_approved_her_face(): void
+    {
+        Agents::setConfig(['enabled' => true]);
+        $this->fakeAi([]);
+        $this->staff();
+
+        $this->postJson('/api/admin/agents/personas', ['name' => 'Tari', 'gender' => 'woman', 'look' => 'short'])->assertStatus(422);
+        $p = $this->postJson('/api/admin/agents/personas', ['name' => 'Tari', 'gender' => 'woman', 'look' => 'A Zimbabwean woman of about thirty, natural hair, warm smile.', 'voice' => 'Warm.'])->assertOk()->json('persona');
+        $this->assertSame(['draft', null, null], [$p['status'], $p['portrait_url'], $p['preview_url']]);
+        $this->assertNull(\App\Services\Agents\Personas::pickFor('Women'));                       // no face, no work
+        $this->putJson("/api/admin/agents/personas/{$p['id']}", ['status' => 'active'])->assertStatus(422);
+
+        // A portrait is a preview until someone says yes; a second try replaces the first.
+        $one = $this->postJson("/api/admin/agents/personas/{$p['id']}/portrait")->assertOk()->json('persona.preview_url');
+        $two = $this->postJson("/api/admin/agents/personas/{$p['id']}/portrait")->assertOk()->json('persona.preview_url');
+        $this->assertNotSame($one, $two);
+        $this->assertFalse(Media::exists($one));
+        $this->assertNull(\App\Services\Agents\Personas::pickFor('Women'));
+        $ok = $this->postJson("/api/admin/agents/personas/{$p['id']}/approve")->assertOk()->json('persona');
+        $this->assertSame(['active', $two, null], [$ok['status'], $ok['portrait_url'], $ok['preview_url']]);
+        $this->assertSame(2, DB::table('ai_usage_logs')->where('surface', 'agents')->where('kind', 'image')->count());
+
+        // She models women's pieces only — never men's, never children's — and they take turns.
+        $this->assertSame('Tari', \App\Services\Agents\Personas::pickFor('Women')?->name);
+        $this->assertNull(\App\Services\Agents\Personas::pickFor('Men'));
+        $this->assertNull(\App\Services\Agents\Personas::pickFor('Children'));
+        $this->stylist('Rumbi');
+        // (a draft takes half a minute to make, so turns are always seconds apart)
+        $turn = function () { $this->travel(30)->seconds(); return \App\Services\Agents\Personas::pickFor('Women')->name; };
+        $this->assertSame(['Rumbi', 'Tari', 'Rumbi'], [$turn(), $turn(), $turn()]);
+
+        // The shop can't collect an unlimited cast, and a retired one stops working.
+        $this->stylist('Three'); $this->stylist('Four');
+        $this->postJson('/api/admin/agents/personas', ['name' => 'Five', 'gender' => 'woman', 'look' => 'A woman of about forty with grey hair.'])->assertStatus(422);
+        $this->putJson("/api/admin/agents/personas/{$p['id']}", ['status' => 'retired'])->assertOk();
+        $this->assertNotContains('Tari', array_column($this->getJson('/api/admin/agents')->json('personas'), 'name'));
+    }
+
+    #[Test]
+    public function a_draft_with_a_stylist_shows_her_face_and_says_she_is_ai(): void
+    {
+        $this->piece('1');
+        $this->stylist();
+        Agents::setConfig(['enabled' => true]);
+        $this->fakeAi([['posts' => [['ref' => 'p1']]], $this->words(), ['unsupported' => [], 'same_garment' => true]]);
+
+        $item = Agents::produce(Agents::plan('manual', null, 1)['items'][0]);
+
+        $this->assertNotNull($item->persona_id);
+        // The Studio was given the piece AND her portrait; the Writer was told who is showing it.
+        $render = collect(Http::recorded())->map(fn ($p) => $p[0])->first(fn (Sent $r) => str_contains($r->url(), 'flash-image'));
+        $this->assertCount(2, array_filter($render->data()['contents'][0]['parts'], fn ($part) => isset($part['inlineData'])));
+        $this->assertStringContainsString('SECOND reference photo', json_encode($render->data()));
+        $this->assertStringContainsString("Tari, BLESSLUXE's AI stylist", json_encode($this->textCalls()[1]->data()));
+        // Every platform's text names her as what she is — put there by code, not left to the model.
+        $line = \App\Services\Agents\Personas::line(\App\Models\Persona::first());
+        $this->assertStringContainsString("Tari is BLESSLUXE's AI stylist", $line);
+        foreach (['instagram', 'facebook', 'tiktok'] as $where) $this->assertStringContainsString($line, $item->variants[$where]);
+        $this->assertSame('Tari', $this->staff()->getJson('/api/admin/agents/items')->json('items.0.persona'));
+    }
+
+    // ─── Reels ─────────────────────────────────────────────────────
+
+    #[Test]
+    public function a_reel_is_made_in_the_background_from_a_drafts_picture_and_paid_for_once(): void
+    {
+        $this->fakeAi([]);
+        Agents::setConfig(['enabled' => true]);
+        $item = $this->approved('1', 'review');
+        $this->staff();
+        $this->assertGreaterThan(0.4, $this->getJson('/api/admin/agents')->json('reel_estimate'));
+
+        // Started: handed back at once, nothing paid yet.
+        $this->videoWaits = 1;
+        $r = $this->postJson("/api/admin/agents/items/{$item->id}/reel")->assertOk()->json('item');
+        $this->assertSame(['making', null], [$r['video_status'], $r['video_url']]);
+        $this->postJson("/api/admin/agents/items/{$item->id}/reel")->assertOk();                    // pressed twice: still one clip
+        $this->assertSame(['POST'], $this->videoCalls);
+        $this->assertSame(0, DB::table('ai_usage_logs')->where('kind', 'video')->count());
+        // While it is being made the draft can't be posted as its picture by mistake.
+        $item->update(['status' => 'approved']);
+        $this->fakeMetaConfigOnly();
+        $this->postJson("/api/admin/agents/items/{$item->id}/publish", ['platform' => 'facebook'])->assertStatus(422)->assertJsonPath('result.error', 'Its reel is still being made. Wait for it, or remove the reel to post the picture.');
+
+        // Asked after: not yet, then there — stored in our own storage and priced from Google's token count.
+        $this->assertSame('making', $this->getJson("/api/admin/agents/items/{$item->id}/reel")->json('item.video_status'));
+        $done = $this->getJson("/api/admin/agents/items/{$item->id}/reel")->assertOk()->json('item');
+        $this->assertSame('ready', $done['video_status']);
+        $this->assertTrue(Media::isUnder($done['video_url'], 'agents/reels'));
+        $this->assertSame('MP4-BYTES', Media::get($done['video_url']));
+        $cost = 46336 / 1e6 * \App\Services\AI\GeminiService::VIDEO_OUT_PER_M + 1000 / 1e6 * \App\Services\AI\GeminiService::OMNI_IN_PER_M;
+        $this->assertEqualsWithDelta($cost, $done['cost'], 0.0001);
+        // Asked again once it is ready: nothing more is fetched or charged.
+        $calls = count($this->videoCalls);
+        $this->getJson("/api/admin/agents/items/{$item->id}/reel")->assertOk();
+        $this->assertCount($calls, $this->videoCalls);
+        $this->assertSame(1, DB::table('ai_usage_logs')->where('surface', 'agents')->where('kind', 'video')->count());
+
+        // Removed, the file goes too; turned down, likewise.
+        $this->deleteJson("/api/admin/agents/items/{$item->id}/reel")->assertOk()->assertJsonPath('item.video_status', null);
+        $this->assertFalse(Media::exists($done['video_url']));
+    }
+
+    /** Meta's settings without replacing the model fake (stubs stack; the first registered answers). */
+    private function fakeMetaConfigOnly(): void
+    {
+        config(['services.meta_social.token' => null, 'services.meta_social.page_id' => null]);
+    }
+
+    #[Test]
+    public function reels_are_never_made_for_children_past_the_cap_or_while_switched_off(): void
+    {
+        $this->fakeAi([]);
+        $this->staff();
+        $kid = $this->approved('kid', 'review');
+        $kid->update(['facts' => ['department' => 'Children'] + $kid->facts]);
+        $item = $this->approved('2', 'review');
+
+        $this->postJson("/api/admin/agents/items/{$item->id}/reel")->assertStatus(422);              // the agents are off
+        Agents::setConfig(['enabled' => true, 'monthly_cap' => 30]);                              // 30 cents: less than a reel
+        $this->postJson("/api/admin/agents/items/{$item->id}/reel")->assertStatus(422);
+        Agents::setConfig(['monthly_cap' => 3000]);
+        $this->postJson("/api/admin/agents/items/{$kid->id}/reel")->assertStatus(422)->assertJsonFragment(['error' => 'Reels aren\'t made for children\'s pieces.']);
+        $this->assertSame([], $this->videoCalls);
+    }
+
+    #[Test]
+    public function a_draft_with_a_reel_is_posted_as_the_reel_and_instagram_is_waited_for_not_repeated(): void
+    {
+        $this->fakeMeta();
+        $item = $this->approved();
+        $item->update(['video_url' => Media::put('agents/reels', 'mp4', 'MP4-BYTES'), 'video_status' => 'ready']);
+        $this->staff();
+
+        // Facebook: the clip itself goes to its video host, with the caption as the description.
+        $fb = $this->postJson("/api/admin/agents/items/{$item->id}/publish", ['platform' => 'facebook'])->assertOk()->json('result');
+        $this->assertSame('https://www.facebook.com/BLESSLUXE/videos/5/', $fb['permalink']);
+        $upload = collect(Http::recorded())->map(fn ($p) => $p[0])->first(fn (Sent $r) => str_ends_with(parse_url($r->url(), PHP_URL_PATH), '/PAGE/videos'));
+        $this->assertStringStartsWith('https://graph-video.facebook.com/', $upload->url());
+        $this->assertNotContains('POST /v25.0/PAGE/photos', $this->meta);
+
+        // Instagram is still preparing it: not a failure, and the container is remembered.
+        $this->igPreparing = 99;
+        $ig = $this->postJson("/api/admin/agents/items/{$item->id}/publish", ['platform' => 'instagram'])->assertOk()->json();
+        $this->assertSame('posting', $ig['result']['status']);
+        $this->assertSame(['posting', 'CONT1'], [DB::table('content_posts')->where('platform', 'instagram')->value('status'), DB::table('content_posts')->where('platform', 'instagram')->value('external_id')]);
+        $container = collect(Http::recorded())->map(fn ($p) => $p[0])->first(fn (Sent $r) => str_ends_with(parse_url($r->url(), PHP_URL_PATH), '/IG1/media'));
+        $this->assertSame('REELS', $container->data()['media_type']);
+        $this->assertMatchesRegularExpression('~^https://shop\.test/storage/agents/reels/.+\.mp4$~', $container->data()['video_url']);
+
+        // Pressed again when it is ready: published from the SAME container, not uploaded twice.
+        $this->igPreparing = 0;
+        $this->postJson("/api/admin/agents/items/{$item->id}/publish", ['platform' => 'instagram'])->assertOk()->assertJsonPath('result.permalink', 'https://instagram.test/p/9')->assertJsonPath('item.status', 'posted');
+        $this->assertSame(1, count(array_filter($this->meta, fn ($c) => $c === 'POST /v25.0/IG1/media')));
+    }
+
+    #[Test]
+    public function the_daily_run_makes_reels_only_when_the_owner_asked_for_them(): void
+    {
+        $this->piece('1');
+        $this->piece('2');
+        Agents::setConfig(['enabled' => true, 'pictures' => false, 'posts_per_day' => 1]);
+        $this->fakeAi([['posts' => [['ref' => 'p1']]], $this->words(), ['unsupported' => []], ['posts' => [['ref' => 'p1']]], $this->words(), ['unsupported' => []]]);
+
+        $this->assertArrayNotHasKey('reels', Agents::daily());
+        $this->assertSame([], $this->videoCalls);
+
+        $this->travelTo(now()->addDay());
+        Agents::setConfig(['reels' => true]);
+        $this->videoWaits = 2;
+        $this->assertSame(1, Agents::daily()['reels']);
+        $this->assertSame('ready', ContentItem::orderByDesc('id')->first()->video_status);
     }
 
     #[Test]

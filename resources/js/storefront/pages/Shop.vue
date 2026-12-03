@@ -310,11 +310,11 @@ export default {
         <nav v-if="activeHeading?.catalogues?.length && !curated" class="scroll-strip flex gap-2 pt-5 scroll-px-0" :aria-label="`${activeHeading.name} by category`">
             <button @click="setQuery({ catalogue: '', heading: activeHeading.is_sale ? '' : activeHeading.handle, sale: activeHeading.is_sale ? 'true' : '' })" :aria-pressed="!catalogue"
                 :class="['flex-shrink-0 min-h-11 px-4 border text-xs transition-all press', !catalogue ? 'border-gold bg-gold text-white' : 'border-black/15 bg-white text-black/70 hover:border-gold hover:text-gold']">
-                All {{ activeHeading.name }}
+                All {{ activeHeading.name }}<span v-if="activeHeading.count" :class="['ml-1.5', !catalogue ? 'text-white/75' : 'text-black/40']">{{ activeHeading.count }}</span>
             </button>
             <button v-for="c in activeHeading.catalogues" :key="c.handle" @click="goCatalogue(c)" :aria-pressed="catalogue === c.handle"
                 :class="['flex-shrink-0 min-h-11 px-4 border text-xs transition-all press', catalogue === c.handle ? 'border-gold bg-gold text-white' : 'border-black/15 bg-white text-black/70 hover:border-gold hover:text-gold']">
-                {{ c.name }}
+                {{ c.name }}<span v-if="c.count" :class="['ml-1.5', catalogue === c.handle ? 'text-white/75' : 'text-black/40']">{{ c.count }}</span>
             </button>
         </nav>
 

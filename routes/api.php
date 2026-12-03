@@ -521,6 +521,15 @@ Route::middleware('web')->prefix('admin')->group(function () {
         Route::post('/agents/items/{id}/decide',   [\App\Http\Controllers\Api\Admin\AdminAgentsController::class, 'decide']);
         Route::post('/agents/items/{id}/publish',  [\App\Http\Controllers\Api\Admin\AdminAgentsController::class, 'publish'])->middleware('throttle:20,1');
         Route::get ('/agents/connections',         [\App\Http\Controllers\Api\Admin\AdminAgentsController::class, 'connections']);
+        // Reels: started here, then asked after until ready (a clip takes about a minute).
+        Route::post  ('/agents/items/{id}/reel',   [\App\Http\Controllers\Api\Admin\AdminAgentsController::class, 'startReel'])->middleware('throttle:10,1');
+        Route::get   ('/agents/items/{id}/reel',   [\App\Http\Controllers\Api\Admin\AdminAgentsController::class, 'reel']);
+        Route::delete('/agents/items/{id}/reel',   [\App\Http\Controllers\Api\Admin\AdminAgentsController::class, 'removeReel']);
+        // The shop's AI stylists.
+        Route::post('/agents/personas',                [\App\Http\Controllers\Api\Admin\AdminAgentsController::class, 'storePersona']);
+        Route::put ('/agents/personas/{id}',           [\App\Http\Controllers\Api\Admin\AdminAgentsController::class, 'updatePersona']);
+        Route::post('/agents/personas/{id}/portrait',  [\App\Http\Controllers\Api\Admin\AdminAgentsController::class, 'portrait'])->middleware('throttle:10,1');
+        Route::post('/agents/personas/{id}/approve',   [\App\Http\Controllers\Api\Admin\AdminAgentsController::class, 'approvePortrait']);
 
         // WhatsApp: the staff inbox and the templates a chat may be opened with.
         Route::get   ('/whatsapp/chats',                  [\App\Http\Controllers\Api\Admin\AdminWhatsAppController::class, 'chats']);

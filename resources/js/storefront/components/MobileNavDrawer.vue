@@ -103,7 +103,7 @@ export default {
                                     @click="close"
                                     class="block pl-10 pr-5 py-2.5 text-sm text-black/70 hover:text-gold transition-colors"
                                 >
-                                    {{ sub.label }}
+                                    {{ sub.label }}<span v-if="sub.count" class="ml-2 text-xs text-black/40 tabular-nums">{{ sub.count }}</span>
                                 </router-link>
                             </div>
                         </div>

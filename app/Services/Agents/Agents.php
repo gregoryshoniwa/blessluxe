@@ -48,10 +48,12 @@ class Agents
         'platforms'     => self::PLATFORMS,
         'voice'         => '',       // the owner's own notes on how the brand speaks
         'auto_post'     => [],       // platforms posted to the moment a person approves (see Publisher)
+        'reels'         => false,    // make a reel for every DAILY draft too (each is about 7 cents a second)
+        'reel_seconds'  => 8,
     ];
 
     /** What staff can type. A cap of 0 is a legitimate "spend nothing". */
-    public const LIMITS = ['monthly_cap' => [0, 200000], 'posts_per_day' => [1, 6]];
+    public const LIMITS = ['monthly_cap' => [0, 200000], 'posts_per_day' => [1, 6], 'reel_seconds' => [4, 12]];
 
     /** Held back before a call so the cap is never overshot by the call that crosses it. */
     public const RESERVE_TEXT = 0.01;
@@ -71,6 +73,7 @@ class Agents
         foreach (self::LIMITS as $k => [$lo, $hi]) $s[$k] = max($lo, min($hi, (int) $s[$k]));
         $s['enabled'] = (bool) $s['enabled'];
         $s['pictures'] = (bool) $s['pictures'];
+        $s['reels'] = (bool) $s['reels'];
         $s['platforms'] = array_values(array_intersect(self::PLATFORMS, (array) $s['platforms'])) ?: self::PLATFORMS;
         $s['voice'] = Str::limit(trim(strip_tags((string) $s['voice'])), 600, '');
         $s['auto_post'] = array_values(array_intersect(Publisher::PLATFORMS, (array) $s['auto_post']));
@@ -179,6 +182,8 @@ class Agents
             if (! $facts) throw new \RuntimeException('It is no longer on sale.');
             $item->facts = $facts;
             $item->link = $facts['link'];
+            // Whose face this is, if the shop has stylists: they take turns.
+            $item->persona_id ??= Personas::pickFor($facts['department'] ?? null)?->id;
 
             $item->cost += Writer::write($item);
             $item->cost += Studio::picture($item);
@@ -213,11 +218,32 @@ class Agents
             return ['ran' => false, 'reason' => $e->getMessage()];
         }
         $made = 0;
+        $drafts = [];
         foreach ($plan['items'] as $item) {
-            if (in_array(self::produce($item)->status, ['review', 'flagged'], true)) $made++;
+            $item = self::produce($item);
+            if (in_array($item->status, ['review', 'flagged'], true)) { $made++; $drafts[] = $item; }
         }
 
-        return ['ran' => true, 'planned' => count($plan['items']), 'made' => $made];
+        // A reel for each, when the owner asked for that. A command can wait where a
+        // web request can't: they are started together and collected as they finish.
+        $reels = 0;
+        if (self::settings()['reels']) {
+            $making = [];
+            foreach ($drafts as $item) {
+                try { Video::start($item); $making[] = $item; } catch (\Throwable $e) { Log::info('[agents] no reel for a draft', ['item' => $item->id, 'why' => $e->getMessage()]); }
+            }
+            for ($i = 0; $i < 45 && $making; $i++) {
+                if (! app()->runningUnitTests()) sleep(8);
+                $making = array_values(array_filter($making, function ($item) use (&$reels) {
+                    $item = Video::collect($item);
+                    if ($item->video_status === 'ready') $reels++;
+
+                    return $item->video_status === 'making';
+                }));
+            }
+        }
+
+        return ['ran' => true, 'planned' => count($plan['items']), 'made' => $made] + ($reels ? ['reels' => $reels] : []);
     }
 
     /** When the scheduler last called in — null means it never has (it isn't switched on). */

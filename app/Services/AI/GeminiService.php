@@ -61,6 +61,16 @@ class GeminiService
         $this->apiKey = $this->apiKey ?: AiConfig::apiKey();
     }
 
+    /**
+     * Every call to Google goes through here. The key travels in a HEADER, never
+     * in the address: a URL ends up in exception messages and log lines (a
+     * dropped connection once printed the whole key), a header does not.
+     */
+    private function http(int $timeout): \Illuminate\Http\Client\PendingRequest
+    {
+        return Http::withHeaders(['x-goog-api-key' => (string) $this->apiKey])->timeout($timeout);
+    }
+
     public function isConfigured(): bool
     {
         return ! empty($this->apiKey);
@@ -78,8 +88,8 @@ class GeminiService
         $payload = $this->buildPayload($messages, $functionDeclarations);
 
         $model = AiConfig::model();
-        $res = Http::timeout(45)->post(
-            self::API_BASE . "/models/{$model}:generateContent?key={$this->apiKey}",
+        $res = $this->http(45)->post(
+            self::API_BASE . "/models/{$model}:generateContent",
             $payload,
         );
         if (! $res->ok()) {
@@ -150,8 +160,8 @@ class GeminiService
         if (! empty($opts['json_mode'])) {
             $payload['generationConfig']['responseMimeType'] = 'application/json';
         }
-        $res = Http::timeout(empty($opts['images']) ? 45 : 90)->post(
-            self::API_BASE . "/models/{$model}:generateContent?key={$this->apiKey}",
+        $res = $this->http(empty($opts['images']) ? 45 : 90)->post(
+            self::API_BASE . "/models/{$model}:generateContent",
             $payload,
         );
         if (! $res->ok()) {
@@ -206,8 +216,8 @@ class GeminiService
         if ($aspectRatio) {
             $payload['generationConfig']['imageConfig'] = ['aspectRatio' => $aspectRatio];
         }
-        $res = Http::timeout(120)->post(
-            self::API_BASE . "/models/{$model}:generateContent?key={$this->apiKey}",
+        $res = $this->http(120)->post(
+            self::API_BASE . "/models/{$model}:generateContent",
             $payload,
         );
         if (! $res->ok()) {
@@ -263,7 +273,7 @@ class GeminiService
             'response_format'   => ['type' => 'video', 'aspect_ratio' => $aspectRatio, 'delivery' => 'uri'],
             'generation_config' => ['video_config' => ['task' => 'image_to_video']],
         ];
-        $res = Http::timeout(300)->post(self::API_BASE . "/interactions?key={$this->apiKey}", $payload);
+        $res = $this->http(300)->post(self::API_BASE . '/interactions', $payload);
         if (! $res->ok()) {
             Log::warning('[gemini omni start] '.$res->status().' '.Str::limit($res->body(), 500));
             throw new RuntimeException('Gemini Omni API error: '.$res->status());
@@ -278,7 +288,7 @@ class GeminiService
     public function getInteraction(string $id): array
     {
         $this->requireKey();
-        $res = Http::timeout(30)->get(self::API_BASE . "/interactions/{$id}", ['key' => $this->apiKey]);
+        $res = $this->http(30)->get(self::API_BASE . "/interactions/{$id}");
         if (! $res->ok()) {
             Log::warning('[gemini omni poll] '.$res->status().' '.Str::limit($res->body(), 500));
             throw new RuntimeException('Gemini Omni poll error: '.$res->status());
@@ -316,13 +326,101 @@ class GeminiService
     {
         $this->requireKey();
         set_time_limit(180);
-        $sep = str_contains($uri, '?') ? '&' : '?';
-        $res = Http::timeout(150)->get($uri . $sep . 'key=' . $this->apiKey);
+        $res = $this->http(150)->get($uri);
         if (! $res->ok()) {
             Log::warning('[gemini file download] '.$res->status().' '.Str::limit($res->body(), 300));
             return null;
         }
         return ['bytes' => $res->body(), 'mime' => $res->header('Content-Type') ?: 'video/mp4'];
+    }
+
+    // ─── Video (Gemini Omni Flash), in the background ──────────────────────
+
+    /**
+     * LIST PRICES for gemini-omni-1.2-flash, per million tokens, from Google's
+     * price page on 3 December 2026: input $1.50, video output $12.00 (720p is
+     * 5,792 tokens a second ≈ $0.07/s), text/thought output $9.00. Measured the
+     * same day: a 6-second 720p clip was 34,752 video tokens = $0.43.
+     */
+    public const OMNI_IN_PER_M = 1.50;
+    public const VIDEO_OUT_PER_M = 12.0;
+    public const OMNI_TEXT_OUT_PER_M = 9.0;
+
+    /** What a clip of this length is expected to cost at 720p — for showing before the button is pressed. */
+    public static function videoEstimate(int $seconds): float
+    {
+        return round($seconds * 5792 / 1e6 * (float) env('AI_VIDEO_OUT_PER_M', self::VIDEO_OUT_PER_M) + 0.01, 2);
+    }
+
+    /**
+     * Start a clip from one or more pictures and return Google's job id at once.
+     * A clip takes about a minute — longer than a web request should wait — so
+     * it is made in the background and collected with videoStatus().
+     *
+     * @param  array<int, array{base64: string, mime: string}>  $images  the first is the opening frame
+     */
+    public function startVideo(array $images, string $prompt, int $seconds = 8, string $aspectRatio = '9:16', string $resolution = '720p'): string
+    {
+        $this->requireKey();
+        $input = array_map(fn ($i) => ['type' => 'image', 'data' => $i['base64'], 'mime_type' => $i['mime']], $images);
+        $input[] = ['type' => 'text', 'text' => $prompt];
+        $res = $this->http(120)->post(self::API_BASE . '/interactions', [
+            'model' => env('GEMINI_VIDEO_MODEL', 'gemini-omni-1.2-flash'),
+            'input' => $input,
+            'response_format' => ['type' => 'video', 'aspect_ratio' => $aspectRatio, 'resolution' => $resolution, 'duration' => max(3, min(15, $seconds)) . 's'],
+            'background' => true, 'store' => true,
+        ]);
+        if (! $res->ok() || ! $res->json('id')) {
+            Log::warning('[gemini video start] ' . $res->status() . ' ' . Str::limit($res->body(), 500));
+            throw new RuntimeException((string) ($res->json('error.message') ?: 'The video could not be started (' . $res->status() . ').'));
+        }
+
+        return (string) $res->json('id');
+    }
+
+    /**
+     * Ask after a clip. While it is being made: ['status' => 'making']. When it
+     * is done the bytes come back once, with what it really cost — and the cost
+     * is written to the ledger at that moment, from Google's own token counts.
+     *
+     * @return array{status: string, bytes?: string, mime?: string, cost?: float, error?: string}
+     */
+    public function videoStatus(string $jobId): array
+    {
+        $this->requireKey();
+        set_time_limit(180);
+        $res = $this->http(150)->get(self::API_BASE . "/interactions/{$jobId}");
+        if (! $res->ok()) {
+            Log::warning('[gemini video poll] ' . $res->status() . ' ' . Str::limit($res->body(), 300));
+            return ['status' => $res->status() === 404 ? 'failed' : 'making', 'error' => 'Google no longer has that clip.'];
+        }
+        $j = $res->json() ?? [];
+        $state = (string) ($j['status'] ?? '');
+        if (in_array($state, ['in_progress', 'queued', 'processing', 'requires_action'], true)) return ['status' => 'making'];
+        if ($state !== 'completed') return ['status' => 'failed', 'error' => (string) ($j['error']['message'] ?? "Google ended it as \"{$state}\".")];
+
+        $u = $j['usage'] ?? [];
+        $out = collect($u['output_tokens_by_modality'] ?? []);
+        $video = (int) ($out->firstWhere('modality', 'video')['tokens'] ?? ($u['total_output_tokens'] ?? 0));
+        $cost = ((int) ($u['total_input_tokens'] ?? 0)) / 1e6 * (float) env('AI_OMNI_IN_PER_M', self::OMNI_IN_PER_M)
+            + $video / 1e6 * (float) env('AI_VIDEO_OUT_PER_M', self::VIDEO_OUT_PER_M)
+            + ((int) ($u['total_thought_tokens'] ?? 0)) / 1e6 * self::OMNI_TEXT_OUT_PER_M;
+
+        foreach (($j['steps'] ?? []) as $step) {
+            if (($step['type'] ?? '') !== 'model_output') continue;
+            foreach (($step['content'] ?? []) as $c) {
+                if (($c['type'] ?? '') !== 'video') continue;
+                $bytes = ! empty($c['data']) ? base64_decode($c['data']) : (! empty($c['uri']) ? ($this->downloadFile($c['uri'])['bytes'] ?? '') : '');
+                if ($bytes !== '') {
+                    self::$lastUsage = ['in' => (int) ($u['total_input_tokens'] ?? 0), 'out' => $video, 'cost' => $cost];
+                    $this->logUsage('video', (string) ($j['model'] ?? 'gemini-omni'), round($video / 5792, 1), $cost);
+
+                    return ['status' => 'ready', 'bytes' => $bytes, 'mime' => (string) ($c['mime_type'] ?? 'video/mp4'), 'cost' => $cost];
+                }
+            }
+        }
+
+        return ['status' => 'failed', 'error' => 'Google finished without returning a video — it may have declined the picture.'];
     }
 
     /** Append a row to the ai_usage_logs cost ledger. Never blocks the call. */
