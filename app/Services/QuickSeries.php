@@ -174,8 +174,33 @@ TXT;
         $publish = (bool) $d['publish'];
         $sizes = array_values(array_unique(array_merge(...$runs)));
 
-        return self::withPhotos($files, function (array $urls) use ($d, $runs, $publish, $sizes) {
+        // The supplier also sells it one at a time: the same piece goes on sale singly,
+        // at THEIR single price plus our markup, for the shopper who won't wait for a series.
+        $singleToo = ! empty($d['single_too']) && (float) ($d['single_price'] ?? 0) > 0;
+        $copies = [];
+
+        try {
+            return self::withPhotos($files, function (array $urls) use ($d, $runs, $publish, $sizes, $singleToo, &$copies) {
             [$product, $variants, $price] = self::makeProduct($d, $urls, $sizes, $publish, 'import', []);
+
+            $single = null;
+            if ($singleToo) {
+                // Its own copies of the photos: each product owns its files, so deleting
+                // a picture from one can never blank the other.
+                foreach ($urls as $u) {
+                    $bytes = Media::get($u);
+                    if ($bytes) $copies[] = Media::put('products', pathinfo((string) parse_url($u, PHP_URL_PATH), PATHINFO_EXTENSION) ?: 'jpg', $bytes);
+                }
+                [$one, , $onePrice] = self::makeProduct([
+                    'kind' => 'product', 'cost' => (float) $d['single_price'], 'single_price' => null, 'ai_cost' => null,
+                    'margin' => (int) ($d['single_margin'] ?? $d['margin']), 'fixed' => (float) ($d['single_fixed'] ?? $d['fixed'] ?? 0),
+                ] + $d, $copies, $sizes, $publish, 'import', []);
+                // Each knows the other, so the series page can offer "buy one now"
+                // and the product page "or join the series and pay less".
+                $one->update(['metadata' => ($one->metadata ?? []) + ['series_product_id' => $product->id, 'supplier_series_price' => (float) $d['cost']]]);
+                $product->update(['metadata' => ($product->metadata ?? []) + ['single_product_id' => $one->id]]);
+                $single = ['product_id' => $one->id, 'handle' => $one->handle, 'price' => $onePrice, 'link' => url("/shop/{$one->handle}")];
+            }
 
             $def = PackDefinition::create([
                 'id'          => $defId = 'pdef_' . Str::random(16),
@@ -214,8 +239,49 @@ TXT;
 
             self::remember((int) $d['margin'], (float) ($d['fixed'] ?? 0), isset($d['open_days']) ? (int) $d['open_days'] : null);
 
-            return ['product_id' => $product->id, 'handle' => $product->handle, 'definition_id' => $def->id, 'codes' => $codes, 'price' => $price];
-        });
+            return ['product_id' => $product->id, 'handle' => $product->handle, 'definition_id' => $def->id, 'codes' => $codes, 'price' => $price, 'single' => $single];
+            });
+        } catch (\Throwable $e) {
+            foreach ($copies as $u) Media::delete($u);
+            throw $e;
+        }
+    }
+
+    /**
+     * The other way to buy a piece, for whichever page is asking: a series piece's
+     * single-sale twin, or a single piece's open series. Null when there isn't one
+     * a shopper could actually buy right now.
+     *
+     * @return ?array{kind: string, path: string, price_label: string, price: int}
+     */
+    public static function otherWay(Product $product): ?array
+    {
+        $meta = $product->metadata ?? [];
+        if (! empty($meta['single_product_id'])) {
+            $one = Product::query()->soldSingly()->where('status', 'published')->with(['variants.prices' => fn ($q) => $q->where('currency_code', 'usd')])->find($meta['single_product_id']);
+            $price = $one?->variants->map(fn ($v) => optional($v->prices->first())->amount)->filter()->min();
+
+            return $price ? ['kind' => 'single', 'path' => '/shop/' . $one->handle, 'price' => (int) $price, 'price_label' => '$' . number_format($price / 100, 2)] : null;
+        }
+        if (! empty($meta['series_product_id'])) {
+            // The series nearest to shipping, so the offer is the one most worth joining.
+            $c = DB::table('pack_campaigns as c')->join('pack_definitions as d', 'd.id', '=', 'c.pack_definition_id')
+                ->where('d.product_id', $meta['series_product_id'])->where('c.status', 'open')->whereNull('c.deleted_at')
+                ->where(fn ($q) => $q->whereNull('c.expires_at')->orWhere('c.expires_at', '>', now()))
+                ->orderByDesc(DB::raw("(select count(*) from pack_slots s where s.pack_campaign_id = c.id and s.status = 'paid' and s.deleted_at is null)"))
+                ->orderByDesc('c.created_at')->first(['c.id', 'c.public_code']);
+            if (! $c) return null;
+            $price = DB::table('pack_slots as s')->join('variant_prices as vp', fn ($j) => $j->on('vp.variant_id', '=', 's.variant_id')->where('vp.currency_code', 'usd'))
+                ->where('s.pack_campaign_id', $c->id)->whereNull('s.deleted_at')->min('vp.amount');
+            $open = DB::table('pack_campaigns as c')->join('pack_definitions as d', 'd.id', '=', 'c.pack_definition_id')
+                ->where('d.product_id', $meta['series_product_id'])->where('c.status', 'open')->whereNull('c.deleted_at')
+                ->where(fn ($q) => $q->whereNull('c.expires_at')->orWhere('c.expires_at', '>', now()))->count();
+
+            return $price ? ['kind' => 'series', 'path' => $open > 1 ? '/shop/series?q=' . rawurlencode((string) $product->title) : '/shop/series/' . $c->public_code,
+                'price' => (int) $price, 'price_label' => '$' . number_format($price / 100, 2)] : null;
+        }
+
+        return null;
     }
 
     /**

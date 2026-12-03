@@ -225,4 +225,50 @@ class QuickSeriesTest extends TestCase
         $this->assertSame(1, DB::table('product_media')->where('product_id', $r['product_id'])->where('media_type', 'video')->count());
         $this->postJson("/api/admin/products/{$r['product_id']}/video", ['youtube_url' => 'https://example.com/watch'])->assertStatus(422);
     }
+
+    #[Test]
+    public function a_supplier_who_also_sells_singly_gets_a_single_sale_twin_and_each_page_offers_the_other(): void
+    {
+        // Without the tick nothing changes: one product, the series only.
+        $plain = $this->publish(['title' => 'Plain Suit'])->assertOk()->json();
+        $this->assertNull($plain['single']);
+
+        // Ticked: their single price ($85) plus its own markup ($5 fixed) → $90, beside the series at $84.
+        $r = $this->publish(['single_too' => '1', 'single_margin' => '0', 'single_fixed' => '5'])->assertOk()->json();
+        $this->assertSame([8400, 9000], [$r['price'], $r['single']['price']]);
+        $one = DB::table('products')->where('id', $r['single']['product_id'])->first();
+        $this->assertSame(['published', 'import', 'quick_product'], [$one->status, $one->sourcing, json_decode($one->metadata, true)['created_by']]);
+        // Every size of every run, each bought to order, costed at the single price.
+        $variants = DB::table('product_variants')->where('product_id', $one->id)->get();
+        $this->assertEqualsCanonicalizing(['46', '48', '50', '52', '54'], $variants->pluck('title')->all());
+        $this->assertSame([8500], $variants->pluck('cost_price')->unique()->values()->all());
+        $this->assertSame([9000], DB::table('variant_prices')->whereIn('variant_id', $variants->pluck('id'))->pluck('amount')->unique()->values()->all());
+        // Its own copies of the photos — deleting one product's picture can't blank the other's.
+        $mine = DB::table('product_images')->where('product_id', $one->id)->pluck('url');
+        $this->assertCount(2, $mine);
+        $this->assertSame([], array_intersect($mine->all(), DB::table('product_images')->where('product_id', $r['product_id'])->pluck('url')->all()));
+        foreach ($mine as $u) $this->assertTrue(\App\Services\Media::exists($u));
+
+        // The series page offers the single piece…
+        $series = $this->getJson('/api/store/series/' . $r['codes'][0])->assertOk()->json('campaign.single');
+        $this->assertSame(['single', '/shop/' . $one->handle, '$90.00'], [$series['kind'], $series['path'], $series['price_label']]);
+        // …the single piece is an ordinary product that can go in a bag, and offers the series back.
+        $page = $this->getJson('/api/store/products/' . $one->handle)->assertOk()->json();
+        $this->assertSame($one->id, $page['product']['id']);
+        $this->assertSame(['series', '$84.00'], [$page['series_offer']['kind'], $page['series_offer']['price_label']]);
+        $this->assertStringStartsWith('/shop/series', $page['series_offer']['path']);
+        $this->postJson('/api/store/cart/line-items', ['variant_id' => $variants->first()->id, 'quantity' => 1])->assertSuccessful();
+
+        // Hidden, it is no longer offered; and with no series open the product stops offering one.
+        DB::table('products')->where('id', $one->id)->update(['status' => 'draft']);
+        $this->assertNull($this->getJson('/api/store/series/' . $r['codes'][0])->json('campaign.single'));
+        DB::table('products')->where('id', $one->id)->update(['status' => 'published']);
+        DB::table('pack_campaigns')->update(['status' => 'filled']);
+        $this->assertNull($this->getJson('/api/store/products/' . $one->handle)->json('series_offer'));
+
+        // The tick without their single price is refused, and nothing is made.
+        $before = DB::table('products')->count();
+        $this->publish(['single_too' => '1', 'single_price' => ''])->assertStatus(422)->assertJsonValidationErrors('single_price');
+        $this->assertSame($before, DB::table('products')->count());
+    }
 }

@@ -15,6 +15,7 @@ export default {
     data() {
         return {
             product: null,
+            seriesOffer: null,      // this piece also runs as a series: { path, price_label }
             imageIndex: 0,          // which photo the gallery shows
             touchX: null,
             loading: true,
@@ -108,6 +109,7 @@ export default {
                 // A series piece is bought through its series, not here.
                 if (data.redirect) { this.$router.replace(data.redirect); return; }
                 this.product = data.product;
+                this.seriesOffer = data.series_offer?.kind === 'series' ? data.series_offer : null;
                 this.imageIndex = 0;
                 const c = this.product.catalogues?.[0];
                 setCrumbs([
@@ -251,7 +253,12 @@ export default {
                 <p v-if="breadcrumb" class="text-[10px] tracking-widest uppercase text-black/55 mb-2">{{ breadcrumb }}</p>
                 <h1 class="font-display text-3xl md:text-4xl mb-2">{{ product.title }}</h1>
                 <p v-if="product.subtitle" class="text-sm text-black/55 mb-3">{{ product.subtitle }}</p>
-                <p class="text-2xl text-gold-dark mb-6">{{ priceLabel }}</p>
+                <p :class="['text-2xl text-gold-dark', seriesOffer ? 'mb-2' : 'mb-6']">{{ priceLabel }}</p>
+                <!-- The same piece for less, for whoever will wait: it is filling as a series right now. -->
+                <p v-if="seriesOffer" class="text-sm text-black/65 mb-6 border-l-2 border-gold pl-3">
+                    Happy to wait a little? This piece is also filling as a series.
+                    <router-link :to="seriesOffer.path" class="text-gold-dark underline underline-offset-2 hover:text-gold">Join it and pay {{ seriesOffer.price_label }}</router-link>.
+                </p>
 
                 <p v-if="product.description" class="text-sm text-black/70 leading-relaxed mb-8">
                     {{ product.description }}

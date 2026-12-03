@@ -189,6 +189,10 @@ class QuickSeriesController extends Controller
             'margin'         => ['required', 'integer', 'min:0', 'max:500'],
             'fixed'          => ['nullable', 'numeric', 'min:0', 'max:10000'],   // dollars added per piece
             'single_price'   => ['nullable', 'numeric', 'min:0', 'max:10000'],
+            // Also sell it one at a time, at their single price plus its own markup.
+            'single_too'     => ['nullable', 'boolean'],
+            'single_margin'  => ['nullable', 'integer', 'min:0', 'max:500'],
+            'single_fixed'   => ['nullable', 'numeric', 'min:0', 'max:10000'],
             'reference'      => ['nullable', 'string', 'max:60'],
             'ai_cost'        => ['nullable', 'numeric', 'min:0', 'max:5'],
             'supplier'       => ['nullable', 'array'],
@@ -210,6 +214,9 @@ class QuickSeriesController extends Controller
             'size_runs.*.min' => 'Each size run needs at least two sizes.',
         ]);
         $d['publish'] = $publish;
+        if (! empty($d['single_too']) && (float) ($d['single_price'] ?? 0) <= 0) {
+            return response()->json(['errors' => ['single_price' => ['Enter the supplier\'s single-piece price to sell it singly as well.']]], 422);
+        }
 
         try {
             $r = QuickSeries::create($d, $request->file('images') ?? []);

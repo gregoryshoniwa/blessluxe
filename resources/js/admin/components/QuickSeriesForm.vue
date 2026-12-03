@@ -27,6 +27,9 @@ function blank(defaults = {}) {
     return {
         title: '', description: '', reference: '', catalogue_ids: [],
         cost: '', single_price: '', margin: defaults.margin ?? 40, fixed: defaults.fixed || '',
+        // Series only: when the supplier gives a single-piece price, the piece is ALSO put on
+        // sale one at a time. Its markup follows the series' until one of these is typed.
+        single_too: true, single_margin: '', single_fixed: '',
         supplier: { id: null, name: '', phone: '', link: '' },
         origin: 'TR',
         size_runs: [[]],
@@ -93,6 +96,12 @@ export default {
                 ? `Below their own single-piece price of ${this.money(single)} — a buyer saves by joining.`
                 : `Above their single-piece price of ${this.money(single)} — buyers could find it cheaper.`;
         },
+        /** The single-sale twin: their single price plus its own markup (the series' unless changed). */
+        singleCost() { return parseFloat(this.form.single_price) || 0; },
+        singleMargin() { return this.form.single_margin === '' || this.form.single_margin == null ? (Number(this.form.margin) || 0) : (Number(this.form.single_margin) || 0); },
+        singleFixed() { return this.form.single_fixed === '' || this.form.single_fixed == null ? this.fixed : (parseFloat(this.form.single_fixed) || 0); },
+        singlePrice() { return this.singleCost ? Math.round(this.singleCost * (100 + this.singleMargin) + this.singleFixed * 100) / 100 : 0; },
+        sellSingly() { return !this.isProduct && this.form.single_too && this.singleCost > 0; },
         runs() { return this.form.size_runs.filter((r) => r.length); },
         slots() { return this.runs.reduce((n, r) => n + r.length, 0); },
         supplierMatch() {
@@ -288,10 +297,17 @@ export default {
                 }
                 fd.append('catalogue_ids', JSON.stringify(f.catalogue_ids));
                 fd.append('publish', publish ? '1' : '0');
+                if (this.sellSingly) {
+                    fd.append('single_too', '1');
+                    fd.append('single_margin', this.singleMargin);
+                    fd.append('single_fixed', this.singleFixed);
+                }
                 for (const p of this.photos) fd.append('images[]', await resizeImage(p.file, { max: 1600, quality: 0.86 }), 'photo.jpg');
                 const r = await api.post(`/api/admin/quick/${this.isProduct ? 'products' : 'series'}`, fd);
                 if (this.video) toast('Saved — now uploading the video, keep this page open…');
                 await this.attachVideo(r.product_id);
+                // The single-sale twin is the same piece: it shows the same clip.
+                if (r.single) { await this.attachVideo(r.single.product_id); toast(`Also on sale singly at ${this.money(r.single.price / 100)}`); }
                 toast(publish ? `Published — selling at ${this.money(r.price / 100)} a piece` : this.isProduct ? 'Saved as a draft — publish it from the table when ready' : 'Saved as a draft — launch it from Series when ready');
                 this.$emit('saved', { ...r, publish });
             } catch (e) {
@@ -469,6 +485,28 @@ export default {
                     <p v-if="cost" class="text-sm">Sells at <strong class="text-lg">{{ money(price) }}</strong> <span class="text-zinc-500">· {{ money(profit) }} profit a piece</span></p>
                     <p v-if="profitParts" class="text-xs text-zinc-500 mt-0.5">{{ profitParts }}</p>
                     <p v-if="cost && single_price_note && !isProduct" class="text-xs text-zinc-500 mt-1">{{ single_price_note }}</p>
+                </div>
+
+                <!-- Their single-piece price is filled in: also sell it one at a time -->
+                <div v-if="!isProduct && singleCost" class="sm:col-span-2 border-t border-zinc-100 pt-4">
+                    <label class="flex items-start gap-3 cursor-pointer">
+                        <input v-model="form.single_too" type="checkbox" class="mt-1 w-4 h-4" />
+                        <span>
+                            <span class="text-sm font-medium">Also sell it singly</span>
+                            <span class="block text-xs text-zinc-500">For the shopper who won't wait for a series: the same piece as its own product, bought one at a time and imported to order. The series page offers it, and its page offers the series.</span>
+                        </span>
+                    </label>
+                    <div v-if="form.single_too" class="mt-3 flex flex-wrap items-end gap-x-4 gap-y-2">
+                        <label class="text-xs text-zinc-600">Percentage on their single price
+                            <span class="flex items-center gap-1 mt-1"><input v-model="form.single_margin" type="number" min="0" max="500" :placeholder="String(Number(form.margin) || 0)" class="w-20 border border-zinc-300 px-3 py-2 text-sm" /> %</span>
+                        </label>
+                        <label class="text-xs text-zinc-600">Fixed profit a piece
+                            <span class="flex items-center gap-1 mt-1">$ <input v-model="form.single_fixed" type="number" min="0" step="0.01" :placeholder="String(fixed || 0)" class="w-24 border border-zinc-300 px-3 py-2 text-sm" /></span>
+                        </label>
+                        <p class="text-sm pb-2">Sells singly at <strong class="text-lg">{{ money(singlePrice) }}</strong> <span class="text-zinc-500">· {{ money(singlePrice - singleCost) }} profit a piece</span></p>
+                    </div>
+                    <p v-if="form.single_too && price && singlePrice <= price" class="text-xs text-red-700 mt-2">That is not more than the series price of {{ money(price) }} — nobody would join the series. Check the two prices.</p>
+                    <p v-else-if="form.single_too" class="text-xs text-zinc-500 mt-2">Left empty, the markup is the same as the series'. A shopper saves {{ money(singlePrice - price) }} by joining the series.</p>
                 </div>
             </section>
 

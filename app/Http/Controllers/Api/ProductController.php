@@ -301,6 +301,8 @@ class ProductController extends Controller
 
         return [
             'product' => $this->detail($product),
+            // This piece also runs as a series: the same thing for less, for whoever will wait.
+            'series_offer' => \App\Services\QuickSeries::otherWay($product),
         ];
     }
 

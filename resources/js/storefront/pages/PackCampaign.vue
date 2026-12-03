@@ -333,6 +333,12 @@ export default {
                                 </span>
                             </div>
                             <p v-if="price" class="mt-3 text-xl"><span class="font-semibold">{{ price }}</span> <span class="text-sm text-black/55">per piece</span></p>
+                            <!-- The supplier also sells it one at a time: the way to have it without waiting. -->
+                            <p v-if="campaign.single" class="mt-2 text-sm text-black/65">
+                                {{ full || !open ? 'Still want it?' : 'Can\'t wait for it to fill?' }}
+                                <router-link :to="campaign.single.path" class="text-gold-dark underline underline-offset-2 hover:text-gold">Buy one on its own for {{ campaign.single.price_label }}</router-link>
+                                <span class="text-black/45">— ordered for you straight away.</span>
+                            </p>
                         </header>
 
                         <!-- The meter: the question everyone asks, answered without asking -->

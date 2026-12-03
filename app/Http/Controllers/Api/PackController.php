@@ -442,6 +442,9 @@ class PackController extends Controller
                     // The same clip the product page shows, in the gallery here.
                     'video'       => \App\Http\Controllers\Api\ProductController::videoShape($product),
                 ] : null,
+                // The same piece sold one at a time, when the supplier offers it: for
+                // the shopper who would sooner pay more than wait for the series to fill.
+                'single'      => $product ? \App\Services\QuickSeries::otherWay($product) : null,
                 // Who is already in: two initials each, paid sizes only, no names.
                 // It's the thing a stranger looks for before joining — "is anyone
                 // actually in this?" — and it gives nothing away.
