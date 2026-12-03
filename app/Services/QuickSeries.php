@@ -252,27 +252,10 @@ TXT;
         $copies = [];
 
         try {
-            return self::withPhotos($files, function (array $urls) use ($d, $runs, $publish, $sizes, $singleToo, &$copies, $colours, $pick) {
+            return self::withPhotos($files, $d['photo_order'] ?? null, function (array $urls) use ($d, $runs, $publish, $sizes, $singleToo, &$copies, $colours, $pick) {
             [$product, $variants, $price] = self::makeProduct($d, $urls, $sizes, $publish, 'import', []);
 
-            $single = null;
-            if ($singleToo) {
-                // Its own copies of the photos: each product owns its files, so deleting
-                // a picture from one can never blank the other.
-                foreach ($urls as $u) {
-                    $bytes = Media::get($u);
-                    if ($bytes) $copies[] = Media::put('products', pathinfo((string) parse_url($u, PHP_URL_PATH), PATHINFO_EXTENSION) ?: 'jpg', $bytes);
-                }
-                [$one, , $onePrice] = self::makeProduct([
-                    'kind' => 'product', 'cost' => (float) $d['single_price'], 'single_price' => null, 'ai_cost' => null,
-                    'margin' => (int) ($d['single_margin'] ?? $d['margin']), 'fixed' => (float) ($d['single_fixed'] ?? $d['fixed'] ?? 0),
-                ] + $d, $copies, $sizes, $publish, 'import', []);
-                // Each knows the other, so the series page can offer "buy one now"
-                // and the product page "or join the series and pay less".
-                $one->update(['metadata' => ($one->metadata ?? []) + ['series_product_id' => $product->id, 'supplier_series_price' => (float) $d['cost']]]);
-                $product->update(['metadata' => ($product->metadata ?? []) + ['single_product_id' => $one->id]]);
-                $single = ['product_id' => $one->id, 'handle' => $one->handle, 'price' => $onePrice, 'link' => url("/shop/{$one->handle}")];
-            }
+            $single = $singleToo ? self::makeTwin($product, $d, $urls, $sizes, $publish, $copies) : null;
 
             $def = PackDefinition::create([
                 'id'          => $defId = 'pdef_' . Str::random(16),
@@ -331,6 +314,33 @@ TXT;
     }
 
     /**
+     * The single-sale twin of a series piece: the same piece as an ordinary
+     * import product at the supplier's single price plus its own markup.
+     *
+     * @param  array<int,string>  $copies  filled with the photo copies made, so a failed save can remove them
+     */
+    public static function makeTwin(Product $product, array $d, array $urls, array $sizes, bool $publish, array &$copies): array
+    {
+        // Its own copies of the photos: each product owns its files, so deleting
+        // a picture from one can never blank the other.
+        $mine = [];
+        foreach ($urls as $u) {
+            $bytes = Media::get($u);
+            if ($bytes) $mine[] = $copies[] = Media::put('products', pathinfo((string) parse_url($u, PHP_URL_PATH), PATHINFO_EXTENSION) ?: 'jpg', $bytes);
+        }
+        [$one, , $onePrice] = self::makeProduct([
+            'kind' => 'product', 'cost' => (float) $d['single_price'], 'single_price' => null, 'ai_cost' => null,
+            'margin' => (int) ($d['single_margin'] ?? $d['margin']), 'fixed' => (float) ($d['single_fixed'] ?? $d['fixed'] ?? 0),
+        ] + $d, $mine, $sizes, $publish, 'import', []);
+        // Each knows the other, so the series page can offer "buy one now"
+        // and the product page "or join the series and pay less".
+        $one->update(['metadata' => ($one->metadata ?? []) + ['series_product_id' => $product->id, 'supplier_series_price' => (float) $d['cost']]]);
+        $product->update(['metadata' => ($product->fresh()->metadata ?? []) + ['single_product_id' => $one->id]]);
+
+        return ['product_id' => $one->id, 'handle' => $one->handle, 'price' => $onePrice, 'link' => url("/shop/{$one->handle}")];
+    }
+
+    /**
      * The other way to buy a piece, for whichever page is asking: a series piece's
      * single-sale twin, or a single piece's open series. Null when there isn't one
      * a shopper could actually buy right now.
@@ -381,7 +391,7 @@ TXT;
         $publish = (bool) $d['publish'];
         $sourcing = ($d['sourcing'] ?? 'local') === 'import' ? 'import' : 'local';
 
-        return self::withPhotos($files, function (array $urls) use ($d, $sizes, $publish, $sourcing) {
+        return self::withPhotos($files, $d['photo_order'] ?? null, function (array $urls) use ($d, $sizes, $publish, $sourcing) {
             [$product, , $price] = self::makeProduct($d, $urls, $sizes, $publish, $sourcing, (array) ($d['stock'] ?? []));
             self::remember((int) $d['margin'], (float) ($d['fixed'] ?? 0), null);
 
@@ -389,10 +399,23 @@ TXT;
         });
     }
 
-    /** Photos are stored first (files can't join a transaction) and removed again if the save fails. */
-    private static function withPhotos(array $files, \Closure $save): array
+    /**
+     * Photos are stored first (files can't join a transaction) and removed again
+     * if the save fails. `$order` is the form's own order when it mixes new
+     * uploads with pictures COPIED from another piece (a duplicate): each entry
+     * is ['file' => n] or ['url' => …]. A copied picture must be one of our own
+     * product photos — never an address a browser made up.
+     */
+    private static function withPhotos(array $files, ?array $order, \Closure $save): array
     {
-        $urls = array_map(fn (UploadedFile $f) => Media::upload($f, 'products'), $files);
+        $urls = [];
+        foreach ($order ?? array_map(fn ($n) => ['file' => $n], array_keys($files)) as $entry) {
+            if (isset($entry['file']) && ($files[(int) $entry['file']] ?? null) instanceof UploadedFile) {
+                $urls[] = Media::upload($files[(int) $entry['file']], 'products');
+            } elseif (! empty($entry['url']) && ProductImage::where('url', $entry['url'])->exists() && ($bytes = Media::get($entry['url']))) {
+                $urls[] = Media::put('products', pathinfo((string) parse_url($entry['url'], PHP_URL_PATH), PATHINFO_EXTENSION) ?: 'jpg', $bytes);
+            }
+        }
         try {
             return DB::transaction(fn () => $save($urls));
         } catch (\Throwable $e) {
@@ -402,7 +425,7 @@ TXT;
     }
 
     /** @return array{0: Product, 1: array<string,string>, 2: int} the product, size => variant id, price in cents */
-    private static function makeProduct(array $d, array $urls, array $sizes, bool $publish, string $sourcing, array $stock): array
+    public static function makeProduct(array $d, array $urls, array $sizes, bool $publish, string $sourcing, array $stock): array
     {
         $price = self::priceCents((float) $d['cost'], (int) $d['margin'], (float) ($d['fixed'] ?? 0));
         $cost = (int) round((float) $d['cost'] * 100);
@@ -425,6 +448,8 @@ TXT;
                 'created_by'            => 'quick_' . ($d['kind'] ?? 'series'),
                 'supplier_reference'    => $d['reference'] ?? null,
                 'supplier_single_price' => isset($d['single_price']) && $d['single_price'] !== '' ? (float) $d['single_price'] : null,
+                // What was typed into the form, so "Edit" and "Duplicate" can show it again exactly.
+                'quick'                 => ['margin' => (int) $d['margin'], 'fixed' => (float) ($d['fixed'] ?? 0), 'colour_mode' => $d['colour_mode'] ?? null],
                 'ai_cost'               => isset($d['ai_cost']) && (float) $d['ai_cost'] > 0 ? round((float) $d['ai_cost'], 5) : null,
             ], fn ($v) => $v !== null),
         ]);
@@ -461,7 +486,7 @@ TXT;
     }
 
     /** An existing supplier by id, or found by name, or a new one — with any new contact details kept. */
-    private static function supplier(array $d): ?Supplier
+    public static function supplier(array $d): ?Supplier
     {
         $s = $d['supplier'] ?? [];
         $name = trim((string) ($s['name'] ?? ''));

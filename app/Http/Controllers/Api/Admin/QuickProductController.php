@@ -74,7 +74,7 @@ class QuickProductController extends Controller
     /** POST /api/admin/quick/products  (multipart: fields + images[]) */
     public function store(Request $request)
     {
-        foreach (['sizes', 'stock', 'supplier', 'catalogue_ids'] as $k) {
+        foreach (['sizes', 'stock', 'supplier', 'catalogue_ids', 'photo_order'] as $k) {
             if (is_string($request->input($k))) $request->merge([$k => json_decode($request->input($k), true)]);
         }
         $publish = $request->boolean('publish');
@@ -101,7 +101,9 @@ class QuickProductController extends Controller
             'stock.*'        => ['integer', 'min:0', 'max:100000'],
             'catalogue_ids'  => ['nullable', 'array'],
             'catalogue_ids.*' => ['string', 'exists:catalogues,id'],
-            'images'         => [$publish ? 'required' : 'nullable', 'array', 'max:10'],
+            // A duplicate brings its pictures as addresses to copy (photo_order), so an upload isn't required then.
+            'photo_order'    => ['nullable', 'array', 'max:10'],
+            'images'         => [$publish && ! collect($request->input('photo_order'))->contains(fn ($e) => ! empty($e['url'])) ? 'required' : 'nullable', 'array', 'max:10'],
             'images.*'       => ['file', 'image', 'mimes:jpg,jpeg,png,webp', 'max:20480'],
         ], ['images.required' => 'Add at least one photo — a piece without a picture won\'t sell.']);
 

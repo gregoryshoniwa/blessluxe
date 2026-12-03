@@ -4,7 +4,7 @@ import { confirmDialog, toast } from '../../lib/dialog.js';
 import IconButton from './IconButton.vue';
 import QuickSeriesForm from './QuickSeriesForm.vue';
 import QuickPager from './QuickPager.vue';
-import { Plus, Copy, Check, ExternalLink, Pencil, Ban, ArrowLeft, Search, MessageCircle } from 'lucide-vue-next';
+import { Plus, Copy, CopyPlus, Check, ExternalLink, Pencil, Ban, ArrowLeft, Search, MessageCircle } from 'lucide-vue-next';
 
 const STATUS = {
     open:      ['Open',      'bg-emerald-50 text-emerald-700 border-emerald-200'],
@@ -20,7 +20,7 @@ const STATUS = {
  */
 export default {
     name: 'QuickSeriesList',
-    components: { IconButton, QuickSeriesForm, QuickPager, Plus, Copy, Check, ExternalLink, Pencil, Ban, ArrowLeft, Search, MessageCircle },
+    components: { IconButton, QuickSeriesForm, QuickPager, Plus, Copy, CopyPlus, Check, ExternalLink, Pencil, Ban, ArrowLeft, Search, MessageCircle },
     data() {
         return {
             rows: [], page: 1, lastPage: 1, total: 0, from: null, to: null, per: 10,
@@ -30,7 +30,10 @@ export default {
         };
     },
     computed: {
-        adding() { return this.$route.query.new === '1'; },
+        // The form is on screen for a new one, an edit (?edit=PRODUCT) or a duplicate (?copy=PRODUCT).
+        editId() { return String(this.$route.query.edit || ''); },
+        copyId() { return String(this.$route.query.copy || ''); },
+        adding() { return this.$route.query.new === '1' || !!this.editId || !!this.copyId; },
     },
     async mounted() {
         this.load();
@@ -50,7 +53,9 @@ export default {
             finally { this.loading = false; }
         },
         search() { clearTimeout(this.searchTimer); this.searchTimer = setTimeout(() => this.load(1), 300); },
-        open(on) { this.$router.push({ query: { ...this.$route.query, new: on ? '1' : undefined } }); },
+        open(on) { this.$router.push({ query: { ...this.$route.query, new: on ? '1' : undefined, edit: undefined, copy: undefined } }); },
+        edit(id) { this.$router.push({ query: { ...this.$route.query, new: undefined, copy: undefined, edit: id } }); },
+        duplicate(id) { this.$router.push({ query: { ...this.$route.query, new: undefined, edit: undefined, copy: id } }); },
         onSaved(r) { this.fresh = r.codes || []; this.open(false); Object.assign(this, { q: '', status: '', heading: '', origin: '' }); this.load(1); },
         setPer(n) { this.per = n; this.load(1); },
         clearFilters() { Object.assign(this, { q: '', status: '', heading: '', origin: '' }); this.load(1); },
@@ -85,9 +90,9 @@ export default {
     <div v-if="adding">
         <div class="flex items-center gap-2 mb-4">
             <IconButton label="Back to the list" @click="open(false)"><ArrowLeft class="w-4 h-4" /></IconButton>
-            <h2 class="text-sm font-semibold">New series</h2>
+            <h2 class="text-sm font-semibold">{{ editId ? 'Edit series' : copyId ? 'New series, copied from another — change what differs, then publish' : 'New series' }}</h2>
         </div>
-        <QuickSeriesForm @saved="onSaved" />
+        <QuickSeriesForm :key="editId || copyId || 'new'" :edit-id="editId" :copy-id="copyId" @saved="onSaved" />
     </div>
 
     <div v-else>
@@ -169,7 +174,8 @@ export default {
                                 <IconButton :label="copied === r.id ? 'Copied' : 'Copy link'" @click="copy(r)"><Check v-if="copied === r.id" class="w-4 h-4 text-emerald-600" /><Copy v-else class="w-4 h-4" /></IconButton>
                                 <IconButton label="Share on WhatsApp" tone="positive" :disabled="r.status !== 'open'" @click="whatsapp(r)"><MessageCircle class="w-4 h-4" /></IconButton>
                                 <a :href="r.link" target="_blank" rel="noopener" title="Open the series page" aria-label="Open the series page" class="inline-flex items-center justify-center w-8 h-8 rounded text-zinc-500 hover:text-gold hover:bg-gold/10"><ExternalLink class="w-4 h-4" /></a>
-                                <router-link v-if="r.product_id" :to="`/admin/products/${r.product_id}`" title="Edit the product" aria-label="Edit the product" class="inline-flex items-center justify-center w-8 h-8 rounded text-zinc-500 hover:text-gold hover:bg-gold/10"><Pencil class="w-4 h-4" /></router-link>
+                                <IconButton label="Edit — add colours, photos, change the price" :disabled="!r.product_id" @click="edit(r.product_id)"><Pencil class="w-4 h-4" /></IconButton>
+                                <IconButton label="Duplicate as a new series" :disabled="!r.product_id" @click="duplicate(r.product_id)"><CopyPlus class="w-4 h-4" /></IconButton>
                                 <IconButton label="Cancel series" tone="danger" :disabled="r.status !== 'open'" @click="cancel(r)"><Ban class="w-4 h-4" /></IconButton>
                             </div>
                         </td>

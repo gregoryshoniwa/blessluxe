@@ -398,4 +398,140 @@ class QuickSeriesTest extends TestCase
         $newest = array_column($this->getJson('/api/store/series?sort=newest&seed=11')->json('packs'), 'public_code');
         $this->assertSame($newest, array_column($this->getJson('/api/store/series?sort=newest&seed=99')->json('packs'), 'public_code'));
     }
+
+    // ─── Going back to one: Edit and Duplicate ─────────────────────────────
+
+    private function editPayload(string $productId, array $over = []): array
+    {
+        $f = $this->getJson("/api/admin/quick/form/$productId")->assertOk()->json('form');
+
+        return array_merge([
+            'title' => $f['title'], 'description' => $f['description'], 'cost' => (string) $f['cost'], 'margin' => (string) $f['margin'], 'fixed' => (string) ($f['fixed'] ?: 0),
+            'single_price' => (string) ($f['single_price'] ?: ''), 'origin' => $f['origin'], 'supplier' => json_encode($f['supplier']), 'catalogue_ids' => json_encode($f['catalogue_ids']),
+            'photo_order' => json_encode(array_map(fn ($u) => ['url' => $u], $f['photos'])),
+        ], $over);
+    }
+
+    #[Test]
+    public function the_form_opens_filled_in_and_colours_forgotten_at_first_can_be_added_later(): void
+    {
+        $r = $this->publish()->assertOk()->json();                              // no colours: the mistake being put right
+
+        $f = $this->getJson("/api/admin/quick/form/{$r['product_id']}")->assertOk()->json('form');
+        $this->assertSame(['series', 'Three-Piece Check Suit', 60, 40, [['46', '48', '50'], ['50', '52', '54']], [], 'Mario casas mens wear'],
+            [$f['mode'], $f['title'], $f['cost'], $f['margin'], $f['size_runs'], $f['colours'], $f['supplier']['name']]);
+        $this->assertCount(2, $f['photos']);
+        $this->assertCount(2, $f['series']);
+
+        // Someone is already holding a size when the colours are added.
+        $slots = DB::table('pack_slots as s')->join('pack_campaigns as c', 'c.id', '=', 's.pack_campaign_id')->where('c.public_code', $r['codes'][0])->orderBy('s.size_label')->get(['s.id', 's.size_label']);
+        $this->postJson("/api/store/series/{$r['codes'][0]}/slots/{$slots[0]->id}/reserve")->assertOk();
+
+        $this->post("/api/admin/quick/edit/{$r['product_id']}", $this->editPayload($r['product_id'], [
+            'title' => 'Three-Piece Suit', 'cost' => '62', 'margin' => '0', 'fixed' => '5',
+            'colours' => json_encode([['name' => 'Navy', 'photo' => 1], ['name' => 'Burgundy', 'photo' => null]]), 'colour_mode' => 'pick',
+        ]), ['Accept' => 'application/json'])->assertOk()->assertJsonPath('price', 6700);
+
+        // Both series now ask for a colour, are renamed, and cost the new price; nothing was duplicated.
+        $series = DB::table('pack_campaigns')->orderBy('title')->get();
+        $this->assertSame(['Three-Piece Suit · sizes 46–50', 'Three-Piece Suit · sizes 50–54'], $series->pluck('title')->all());
+        $photos = DB::table('product_images')->where('product_id', $r['product_id'])->orderBy('rank')->pluck('url')->all();
+        $this->assertSame([['name' => 'Navy', 'cover' => $photos[1]], ['name' => 'Burgundy', 'cover' => null]], json_decode($series[0]->colours, true));
+        $this->assertSame([6700], DB::table('variant_prices as vp')->join('product_variants as v', 'v.id', '=', 'vp.variant_id')->where('v.product_id', $r['product_id'])->pluck('vp.amount')->unique()->values()->all());
+        $this->assertSame(15, DB::table('product_variants')->where('product_id', $r['product_id'])->count());   // 5 sizes, plain + 2 colours
+
+        // The size that was being held is untouched; an open one can now be taken in Navy.
+        $this->assertSame('reserved', DB::table('pack_slots')->where('id', $slots[0]->id)->value('status'));
+        $this->postJson("/api/store/series/{$r['codes'][0]}/slots/{$slots[1]->id}/reserve")->assertStatus(422)->assertJson(['needs' => 'colour']);
+        $this->postJson("/api/store/series/{$r['codes'][0]}/slots/{$slots[1]->id}/reserve", ['colour' => 'Navy'])->assertOk();
+        $this->assertSame("{$slots[1]->size_label} / Navy", DB::table('product_variants')->where('id', DB::table('pack_slots')->where('id', $slots[1]->id)->value('variant_id'))->value('title'));
+
+        // A colour someone is on can't be taken off; one nobody chose can.
+        $this->post("/api/admin/quick/edit/{$r['product_id']}", $this->editPayload($r['product_id'], ['colours' => json_encode([['name' => 'Burgundy', 'photo' => null]])]), ['Accept' => 'application/json'])->assertStatus(422);
+        $this->post("/api/admin/quick/edit/{$r['product_id']}", $this->editPayload($r['product_id'], ['colours' => json_encode([['name' => 'Navy', 'photo' => null]])]), ['Accept' => 'application/json'])->assertOk();
+        $this->assertSame(['Navy'], array_column($this->getJson("/api/admin/quick/form/{$r['product_id']}")->json('form.colours'), 'name'));
+    }
+
+    #[Test]
+    public function an_edit_can_swap_the_photos_and_keeps_the_single_sale_twin_in_step(): void
+    {
+        $r = $this->publish(['single_too' => '1', 'single_margin' => '0', 'single_fixed' => '5'])->assertOk()->json();
+        $before = DB::table('product_images')->where('product_id', $r['product_id'])->orderBy('rank')->pluck('url')->all();
+
+        // Drop the first photo, keep the second, add a new one in front; rename; move the single price.
+        $this->post("/api/admin/quick/edit/{$r['product_id']}", $this->editPayload($r['product_id'], [
+            'title' => 'Check Suit', 'single_price' => '90', 'single_margin' => '0', 'single_fixed' => '10',
+            'photo_order' => json_encode([['file' => 0], ['url' => $before[1]], ['url' => 'https://evil.test/x.jpg']]),
+            'images' => [UploadedFile::fake()->image('new.jpg', 600, 800)],
+        ]), ['Accept' => 'application/json'])->assertOk()->assertJsonPath('single.price', 10000);
+
+        $after = DB::table('product_images')->where('product_id', $r['product_id'])->orderBy('rank')->pluck('url')->all();
+        $this->assertCount(2, $after);                                          // an address that isn't this piece's own is ignored
+        $this->assertSame($before[1], $after[1]);
+        $this->assertSame($after[0], DB::table('products')->where('id', $r['product_id'])->value('thumbnail'));
+        $this->assertFalse(\App\Services\Media::exists($before[0]));           // the removed picture's file went with it
+        $twin = DB::table('products')->where('id', $r['single']['product_id'])->first();
+        $this->assertSame('Check Suit', $twin->title);
+        $this->assertSame([10000], DB::table('variant_prices as vp')->join('product_variants as v', 'v.id', '=', 'vp.variant_id')->where('v.product_id', $twin->id)->pluck('vp.amount')->unique()->values()->all());
+
+        // A piece on sale can't be left with no picture.
+        $this->post("/api/admin/quick/edit/{$r['product_id']}", $this->editPayload($r['product_id'], ['photo_order' => '[]']), ['Accept' => 'application/json'])->assertStatus(422);
+        $this->assertCount(2, DB::table('product_images')->where('product_id', $r['product_id'])->get());
+    }
+
+    #[Test]
+    public function when_each_colour_is_its_own_series_a_colour_added_later_opens_new_series(): void
+    {
+        $r = $this->publish(['colours' => '[{"name":"Black","photo":0}]', 'colour_mode' => 'series'])->assertOk()->json();
+        $this->assertSame('series', $this->getJson("/api/admin/quick/form/{$r['product_id']}")->json('form.colour_mode'));
+
+        $new = $this->post("/api/admin/quick/edit/{$r['product_id']}", $this->editPayload($r['product_id'], ['colours' => json_encode([['name' => 'Black', 'photo' => 0], ['name' => 'Grey', 'photo' => 1]])]), ['Accept' => 'application/json'])->assertOk()->json('codes');
+
+        $this->assertCount(2, $new);                                            // Grey, in each of the two size runs
+        $this->assertSame(4, DB::table('pack_campaigns')->count());
+        $grey = DB::table('pack_campaigns')->where('colour', 'Grey')->orderBy('title')->get();
+        $this->assertSame(['Three-Piece Check Suit · Grey · sizes 46–50', 'Three-Piece Check Suit · Grey · sizes 50–54'], $grey->pluck('title')->all());
+        $this->assertSame(['open', 'open'], $grey->pluck('status')->all());
+        $this->assertEqualsCanonicalizing(['46 / Grey', '48 / Grey', '50 / Grey'], DB::table('pack_slots as s')->join('product_variants as v', 'v.id', '=', 's.variant_id')->where('s.pack_campaign_id', $grey[0]->id)->pluck('v.title')->all());
+    }
+
+    #[Test]
+    public function a_duplicate_is_a_new_series_with_its_own_copies_of_the_photos(): void
+    {
+        $r = $this->publish()->assertOk()->json();
+        $f = $this->getJson("/api/admin/quick/form/{$r['product_id']}")->json('form');
+
+        // What the form sends for a duplicate: no uploads, the pictures named by address — plus one nobody owns.
+        $copy = $this->post('/api/admin/quick/series', [
+            'title' => 'Three-Piece Check Suit in Linen', 'cost' => '70', 'margin' => '10', 'publish' => '1', 'origin' => 'TR', 'open_days' => '14',
+            'size_runs' => json_encode($f['size_runs']), 'supplier' => json_encode($f['supplier']), 'catalogue_ids' => json_encode($f['catalogue_ids']),
+            'photo_order' => json_encode(array_merge(array_map(fn ($u) => ['url' => $u], $f['photos']), [['url' => '/storage/products/not-a-real-photo.jpg']])),
+        ], ['Accept' => 'application/json'])->assertOk()->json();
+
+        $this->assertNotSame($r['product_id'], $copy['product_id']);
+        $mine = DB::table('product_images')->where('product_id', $copy['product_id'])->pluck('url')->all();
+        $this->assertCount(2, $mine);
+        $this->assertSame([], array_intersect($mine, $f['photos']));             // copies, so deleting one piece's photo can't blank the other's
+        foreach (array_merge($mine, $f['photos']) as $u) $this->assertTrue(\App\Services\Media::exists($u));
+        $this->assertSame(4, DB::table('pack_campaigns')->count());              // the original's two, and the copy's two
+        // With neither an upload nor a picture to copy, publishing is still refused.
+        $this->post('/api/admin/quick/series', ['title' => 'X', 'cost' => '70', 'margin' => '10', 'publish' => '1', 'size_runs' => json_encode($f['size_runs'])], ['Accept' => 'application/json'])->assertStatus(422)->assertJsonValidationErrors('images');
+    }
+
+    #[Test]
+    public function a_product_sold_singly_can_be_edited_too_gaining_sizes_and_stock(): void
+    {
+        $p = $this->post('/api/admin/quick/products', ['title' => 'Linen Shirt', 'cost' => '20', 'margin' => '50', 'sourcing' => 'local', 'publish' => '1',
+            'sizes' => json_encode(['S', 'M']), 'stock' => json_encode(['S' => 2, 'M' => 3]), 'images' => [UploadedFile::fake()->image('a.jpg', 600, 800)]], ['Accept' => 'application/json'])->assertOk()->json();
+
+        $f = $this->getJson("/api/admin/quick/form/{$p['product_id']}")->json('form');
+        $this->assertSame(['product', ['S', 'M'], ['S' => 2, 'M' => 3], 'local', 20, 50], [$f['mode'], $f['sizes'], $f['stock'], $f['sourcing'], $f['cost'], $f['margin']]);
+
+        $this->post("/api/admin/quick/edit/{$p['product_id']}", $this->editPayload($p['product_id'], ['sizes' => json_encode(['S', 'L']), 'stock' => json_encode(['S' => 5, 'L' => 4]), 'cost' => '22']), ['Accept' => 'application/json'])->assertOk()->assertJsonPath('price', 3300);
+
+        // L is new; M was left off the list but is never deleted here (orders may point at it).
+        $stock = DB::table('product_variants')->where('product_id', $p['product_id'])->pluck('inventory_quantity', 'title')->all();
+        $this->assertEquals(['S' => 5, 'M' => 3, 'L' => 4], $stock);
+        $this->assertSame([2200], DB::table('product_variants')->where('product_id', $p['product_id'])->pluck('cost_price')->unique()->values()->all());
+    }
 }

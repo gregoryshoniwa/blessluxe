@@ -4,7 +4,7 @@ import { confirmDialog, toast } from '../../lib/dialog.js';
 import IconButton from './IconButton.vue';
 import QuickSeriesForm from './QuickSeriesForm.vue';
 import QuickPager from './QuickPager.vue';
-import { Plus, Copy, Check, ExternalLink, Pencil, Eye, EyeOff, ArrowLeft, Search, Trash2 } from 'lucide-vue-next';
+import { Plus, Copy, CopyPlus, Check, ExternalLink, Pencil, Eye, EyeOff, ArrowLeft, Search, Trash2 } from 'lucide-vue-next';
 
 /**
  * Quick process → Products: single pieces sold one at a time, newest first,
@@ -13,7 +13,7 @@ import { Plus, Copy, Check, ExternalLink, Pencil, Eye, EyeOff, ArrowLeft, Search
  */
 export default {
     name: 'QuickProductList',
-    components: { IconButton, QuickSeriesForm, QuickPager, Plus, Copy, Check, ExternalLink, Pencil, Eye, EyeOff, ArrowLeft, Search, Trash2 },
+    components: { IconButton, QuickSeriesForm, QuickPager, Plus, Copy, CopyPlus, Check, ExternalLink, Pencil, Eye, EyeOff, ArrowLeft, Search, Trash2 },
     data() {
         return {
             rows: [], page: 1, lastPage: 1, total: 0, from: null, to: null, per: 10,
@@ -23,7 +23,10 @@ export default {
         };
     },
     computed: {
-        adding() { return this.$route.query.new === '1'; },
+        // The form is on screen for a new one, an edit (?edit=PRODUCT) or a duplicate (?copy=PRODUCT).
+        editId() { return String(this.$route.query.edit || ''); },
+        copyId() { return String(this.$route.query.copy || ''); },
+        adding() { return this.$route.query.new === '1' || !!this.editId || !!this.copyId; },
         filtered() { return !!(this.q || this.status || this.heading || this.origin || this.sourcing); },
     },
     async mounted() {
@@ -44,7 +47,9 @@ export default {
             finally { this.loading = false; }
         },
         search() { clearTimeout(this.searchTimer); this.searchTimer = setTimeout(() => this.load(1), 300); },
-        open(on) { this.$router.push({ query: { ...this.$route.query, new: on ? '1' : undefined } }); },
+        open(on) { this.$router.push({ query: { ...this.$route.query, new: on ? '1' : undefined, edit: undefined, copy: undefined } }); },
+        edit(id) { this.$router.push({ query: { ...this.$route.query, new: undefined, copy: undefined, edit: id } }); },
+        duplicate(id) { this.$router.push({ query: { ...this.$route.query, new: undefined, edit: undefined, copy: id } }); },
         onSaved(r) { this.fresh = r.product_id; this.open(false); this.clearFilters(); },
         setPer(n) { this.per = n; this.load(1); },
         clearFilters() { Object.assign(this, { q: '', status: '', heading: '', origin: '', sourcing: '' }); this.load(1); },
@@ -86,9 +91,9 @@ export default {
     <div v-if="adding">
         <div class="flex items-center gap-2 mb-4">
             <IconButton label="Back to the list" @click="open(false)"><ArrowLeft class="w-4 h-4" /></IconButton>
-            <h2 class="text-sm font-semibold">New product</h2>
+            <h2 class="text-sm font-semibold">{{ editId ? 'Edit product' : copyId ? 'New product, copied from another — change what differs, then publish' : 'New product' }}</h2>
         </div>
-        <QuickSeriesForm mode="product" @saved="onSaved" />
+        <QuickSeriesForm mode="product" :key="editId || copyId || 'new'" :edit-id="editId" :copy-id="copyId" @saved="onSaved" />
     </div>
 
     <div v-else>
@@ -177,7 +182,8 @@ export default {
                             <div class="flex items-center justify-end">
                                 <IconButton :label="copied === r.id ? 'Copied' : 'Copy link'" :disabled="r.status !== 'published'" @click="copy(r)"><Check v-if="copied === r.id" class="w-4 h-4 text-emerald-600" /><Copy v-else class="w-4 h-4" /></IconButton>
                                 <a :href="r.link" target="_blank" rel="noopener" title="Open the product page" aria-label="Open the product page" class="inline-flex items-center justify-center w-8 h-8 rounded text-zinc-500 hover:text-gold hover:bg-gold/10"><ExternalLink class="w-4 h-4" /></a>
-                                <router-link :to="`/admin/products/${r.id}`" title="Edit the product" aria-label="Edit the product" class="inline-flex items-center justify-center w-8 h-8 rounded text-zinc-500 hover:text-gold hover:bg-gold/10"><Pencil class="w-4 h-4" /></router-link>
+                                <IconButton label="Edit" @click="edit(r.id)"><Pencil class="w-4 h-4" /></IconButton>
+                                <IconButton label="Duplicate as a new product" @click="duplicate(r.id)"><CopyPlus class="w-4 h-4" /></IconButton>
                                 <IconButton :label="r.status === 'published' ? 'Hide from the shop' : 'Publish'" :tone="r.status === 'published' ? 'warning' : 'positive'" :disabled="busy === r.id" @click="toggle(r)">
                                     <EyeOff v-if="r.status === 'published'" class="w-4 h-4" /><Eye v-else class="w-4 h-4" />
                                 </IconButton>

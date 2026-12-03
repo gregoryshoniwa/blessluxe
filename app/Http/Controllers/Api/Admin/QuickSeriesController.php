@@ -196,7 +196,7 @@ class QuickSeriesController extends Controller
     public function store(Request $request)
     {
         // Nested fields arrive as JSON in a multipart form.
-        foreach (['size_runs', 'supplier', 'catalogue_ids', 'colours'] as $k) {
+        foreach (['size_runs', 'supplier', 'catalogue_ids', 'colours', 'photo_order'] as $k) {
             if (is_string($request->input($k))) $request->merge([$k => json_decode($request->input($k), true)]);
         }
         $publish = $request->boolean('publish');
@@ -231,7 +231,9 @@ class QuickSeriesController extends Controller
             'catalogue_ids'  => ['nullable', 'array'],
             'catalogue_ids.*' => ['string', 'exists:catalogues,id'],
             'open_days'      => ['nullable', 'integer', 'min:0', 'max:90'],
-            'images'         => [$publish ? 'required' : 'nullable', 'array', 'max:10'],
+            // A duplicate brings its pictures as addresses to copy (photo_order), so an upload isn't required then.
+            'photo_order'    => ['nullable', 'array', 'max:10'],
+            'images'         => [$publish && ! collect($request->input('photo_order'))->contains(fn ($e) => ! empty($e['url'])) ? 'required' : 'nullable', 'array', 'max:10'],
             'images.*'       => ['file', 'image', 'mimes:jpg,jpeg,png,webp', 'max:20480'],
         ], [
             'images.required' => 'Add at least one photo — a series without a picture won\'t sell.',

@@ -439,6 +439,9 @@ Route::middleware('web')->prefix('admin')->group(function () {
         Route::post('/quick/series',         [\App\Http\Controllers\Api\Admin\QuickSeriesController::class, 'store']);
         // A new sub-category (Men › Tracksuits) without leaving the form.
         Route::post('/quick/catalogues',     [\App\Http\Controllers\Api\Admin\QuickSeriesController::class, 'addCatalogue']);
+        // Back to something the quick form made: its fields again (Edit and Duplicate), and an edit saved.
+        Route::get ('/quick/form/{productId}', [\App\Http\Controllers\Api\Admin\QuickEditController::class, 'form']);
+        Route::post('/quick/edit/{productId}', [\App\Http\Controllers\Api\Admin\QuickEditController::class, 'update']);
 
         // Suppliers, and the list of paid pieces to order from each.
         Route::get ('/suppliers',                   [\App\Http\Controllers\Api\Admin\AdminSupplierController::class, 'index']);

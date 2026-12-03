@@ -49,6 +49,10 @@ export default {
     props: {
         // 'series' — a size run strangers fill together; 'product' — sold piece by piece.
         mode: { type: String, default: 'series' },
+        // Going back to one the form already made: `editId` changes it, `copyId` starts a new
+        // one from it. Either way the form opens filled in (GET /api/admin/quick/form/{id}).
+        editId: { type: String, default: '' },
+        copyId: { type: String, default: '' },
     },
     emits: ['saved'],
     data() {
@@ -64,6 +68,8 @@ export default {
             sizeDraft: [''],      // what's being typed into each run
             reading: false,
             findingColours: false, colourNote: '',
+            loadingSource: false,
+            source: null,          // what was loaded for an edit or a duplicate: its series, whether it has colours, a twin…
             lastReadCost: null,
             readNote: '',
             saving: false,
@@ -73,6 +79,9 @@ export default {
     },
     computed: {
         isProduct() { return this.mode === 'product'; },
+        editing() { return !!this.editId; },
+        /** Sizes the piece already had when an edit began: they stay (orders and holds point at them). */
+        keptSizes() { return this.editing ? (this.source?.sizes || []) : []; },
         noun() { return this.isProduct ? 'product' : 'series'; },
         units() { return Object.values(this.form.stock).reduce((n, q) => n + (Number(q) || 0), 0); },
         cost() { return parseFloat(this.form.cost) || 0; },
@@ -129,6 +138,7 @@ export default {
             this.opts = await api.get('/api/admin/quick/series/options');
             this.form = blank(this.opts.defaults);
         } catch { toast('Could not load the form options.', { tone: 'error' }); }
+        if (this.editId || this.copyId) await this.fillFrom(this.editId || this.copyId);
         window.addEventListener('paste', this.onPaste);
     },
     beforeUnmount() {
@@ -137,6 +147,32 @@ export default {
         if (this.video) URL.revokeObjectURL(this.video.url);
     },
     methods: {
+        /** Open filled in from a series or product the form made before. */
+        async fillFrom(id) {
+            this.loadingSource = true;
+            try {
+                const { form: s } = await api.get(`/api/admin/quick/form/${id}`);
+                this.source = s;
+                const f = this.form;
+                for (const k of ['title', 'description', 'reference', 'catalogue_ids', 'cost', 'single_price', 'margin', 'fixed', 'origin']) f[k] = s[k] ?? f[k];
+                f.supplier = { ...s.supplier };
+                // Existing pictures are kept by their address; only new ones are uploaded.
+                this.photos = (s.photos || []).map((url) => ({ url, file: null }));
+                if (this.isProduct) {
+                    f.size_runs = [[...(s.sizes || [])]]; this.sizeDraft = [''];
+                    f.sourcing = s.sourcing || 'local'; f.stock = { ...(s.stock || {}) };
+                } else {
+                    f.size_runs = (s.size_runs?.length ? s.size_runs : [[]]).map((r) => [...r]); this.sizeDraft = f.size_runs.map(() => '');
+                    f.colours = (s.colours || []).map((c) => ({ name: c.name, photo: this.photos.some((p) => p.url === c.photo) ? c.photo : null }));
+                    f.colour_mode = s.colour_mode || 'pick';
+                    f.single_too = this.editing ? !!s.has_twin : !!s.single_too;
+                    f.single_margin = s.has_twin ? s.single_margin : ''; f.single_fixed = s.has_twin ? s.single_fixed : '';
+                    f.open_days = s.open_days ?? f.open_days;
+                }
+                this.pasteTarget = 'photos';
+            } catch { toast('Could not load that one — it may have been deleted.', { tone: 'error' }); }
+            finally { this.loadingSource = false; }
+        },
         money(n) { return '$' + (Math.round(n * 100) / 100).toFixed(2); },
         /** AI costs are fractions of a cent — shown in dollars to four places so they don't read as $0.00. */
         aiMoney(n) { return '$' + Number(n || 0).toFixed(4).replace(/(\.\d\d\d*?)0+$/, '$1'); },   // always US dollars, to the hundredth of a cent: $0.0019, $0.039, $0.067
@@ -216,7 +252,8 @@ export default {
             try {
                 const fd = new FormData();
                 // Small copies: naming a colour doesn't need the detail, and it keeps the read cheap.
-                for (const p of this.photos) fd.append('photos[]', await resizeImage(p.file, { max: 768, quality: 0.8 }), 'photo.jpg');
+                // A picture the piece already has is fetched back; a new one is still on this computer.
+                for (const p of this.photos) fd.append('photos[]', await resizeImage(p.file || new File([await (await fetch(p.url)).blob()], 'photo.jpg', { type: 'image/jpeg' }), { max: 768, quality: 0.8 }), 'photo.jpg');
                 const r = await api.post('/api/admin/quick/series/colours', fd);
                 this.form.ai_cost = Math.round(((this.form.ai_cost || 0) + (r.ai_cost || 0)) * 1e5) / 1e5;
                 if (!r.colours.length) { this.colourNote = 'No separate colours could be told apart in these photos — type them in if there are any.'; return; }
@@ -346,8 +383,23 @@ export default {
                     fd.append('single_margin', this.singleMargin);
                     fd.append('single_fixed', this.singleFixed);
                 }
-                for (const p of this.photos) fd.append('images[]', await resizeImage(p.file, { max: 1600, quality: 0.86 }), 'photo.jpg');
-                const r = await api.post(`/api/admin/quick/${this.isProduct ? 'products' : 'series'}`, fd);
+                // New pictures are uploaded; ones the piece already has (an edit) or that are being
+                // copied from another piece (a duplicate) are named by their address, in the form's order.
+                const order = []; let uploads = 0;
+                for (const p of this.photos) {
+                    if (p.file) { fd.append('images[]', await resizeImage(p.file, { max: 1600, quality: 0.86 }), 'photo.jpg'); order.push({ file: uploads++ }); }
+                    else order.push({ url: p.url });
+                }
+                if (this.editing || order.some((o) => o.url)) fd.append('photo_order', JSON.stringify(order));
+                const r = await api.post(this.editing ? `/api/admin/quick/edit/${this.editId}` : `/api/admin/quick/${this.isProduct ? 'products' : 'series'}`, fd);
+                if (this.editing) {
+                    if (this.video) toast('Saved — now uploading the video, keep this page open…');
+                    await this.attachVideo(r.product_id);
+                    if (r.single && this.video) await this.attachVideo(r.single.product_id);
+                    toast(r.codes?.length ? `Saved — ${r.codes.length} new series opened for the new colour${r.codes.length === 1 ? '' : 's'}` : 'Changes saved');
+                    this.$emit('saved', { ...r, publish: true, edited: true });
+                    return;
+                }
                 if (this.video) toast('Saved — now uploading the video, keep this page open…');
                 await this.attachVideo(r.product_id);
                 // The single-sale twin is the same piece: it shows the same clip.
@@ -518,8 +570,12 @@ export default {
                 </div>
 
                 <div v-if="colourNames.length" class="mt-4 pt-4 border-t border-zinc-100">
-                    <p class="text-xs text-zinc-600 mb-2">How should the colours be sold?</p>
-                    <div class="grid sm:grid-cols-2 gap-2">
+                    <p v-if="editing && source?.series?.length" class="text-xs text-zinc-600">
+                        <template v-if="source.has_colours && form.colour_mode === 'series'">Each colour here is its own series. A colour you add opens a new series for it; to stop one, cancel that series from the table.</template>
+                        <template v-else>Buyers choose their colour on the series. Add any you forgot — they can be picked straight away. A colour can only be taken off while nobody holds or has paid for a size in it.</template>
+                    </p>
+                    <p v-else class="text-xs text-zinc-600 mb-2">How should the colours be sold?</p>
+                    <div v-if="!(editing && source?.series?.length)" class="grid sm:grid-cols-2 gap-2">
                         <button :class="['px-3 py-2.5 text-left border', form.colour_mode === 'pick' ? 'border-gold bg-gold/10' : 'border-zinc-300 hover:border-zinc-500']" @click="form.colour_mode = 'pick'">
                             <span class="block text-sm font-medium">One series — buyers choose their colour</span>
                             <span class="block text-xs text-zinc-500 mt-0.5">The usual way. Everyone joins the same series and picks a colour with their size. It ships when all the sizes are paid, whatever colours were chosen.</span>
@@ -529,7 +585,7 @@ export default {
                             <span class="block text-xs text-zinc-500 mt-0.5">Only when the supplier insists a whole run is ONE colour. Each colour then fills and ships on its own.</span>
                         </button>
                     </div>
-                    <p class="text-xs text-zinc-600 mt-2">
+                    <p v-if="!(editing && source?.series?.length)" class="text-xs text-zinc-600 mt-2">
                         <template v-if="form.colour_mode === 'series'">This will make <strong>{{ seriesCount || colourNames.length }} series</strong>: {{ colourNames.join(', ') }}<template v-if="runs.length > 1">, each in {{ runs.length }} size runs</template>.</template>
                         <template v-else>This will make <strong>{{ seriesCount || 1 }} series</strong>{{ runs.length > 1 ? ' (one per size run)' : '' }}. Buyers will choose from: {{ colourNames.join(', ') }}.</template>
                     </p>
@@ -580,7 +636,7 @@ export default {
                 <!-- Their single-piece price is filled in: also sell it one at a time -->
                 <div v-if="!isProduct && singleCost" class="sm:col-span-2 border-t border-zinc-100 pt-4">
                     <label class="flex items-start gap-3 cursor-pointer">
-                        <input v-model="form.single_too" type="checkbox" class="mt-1 w-4 h-4" />
+                        <input v-model="form.single_too" type="checkbox" class="mt-1 w-4 h-4" :disabled="editing && source?.has_twin" />
                         <span>
                             <span class="text-sm font-medium">Also sell it singly</span>
                             <span class="block text-xs text-zinc-500">For the shopper who won't wait for a series: the same piece as its own product, bought one at a time and imported to order. The series page offers it, and its page offers the series.</span>
@@ -622,8 +678,18 @@ export default {
                 </div>
             </section>
 
+            <!-- 7. Sizes — fixed once a series exists: a size someone may be holding can't quietly change. -->
+            <section v-if="!isProduct && editing" class="bg-white border border-zinc-200 p-5">
+                <h3 class="text-xs tracking-widest uppercase text-zinc-500 mb-1"><span class="text-gold font-semibold">7</span> · Sizes</h3>
+                <p class="text-xs text-zinc-500 mb-3">The sizes of a series can't be changed here once it exists — someone may already hold one. For a different size run, go back and duplicate this series.</p>
+                <p v-for="(run, r) in form.size_runs" :key="r" class="text-sm mb-1"><span v-if="form.size_runs.length > 1" class="text-xs text-zinc-500 mr-2">Run {{ r + 1 }}</span>{{ run.join(' · ') }}</p>
+                <ul v-if="source?.series?.length" class="mt-3 pt-3 border-t border-zinc-100 text-xs text-zinc-600 space-y-1">
+                    <li v-for="s in source.series" :key="s.code">{{ s.title }} — {{ s.status }}, {{ s.paid }} of {{ s.slots }} paid</li>
+                </ul>
+            </section>
+
             <!-- 7. Sizes -->
-            <section v-if="!isProduct" class="bg-white border border-zinc-200 p-5">
+            <section v-else-if="!isProduct" class="bg-white border border-zinc-200 p-5">
                 <h3 class="text-xs tracking-widest uppercase text-zinc-500 mb-1"><span class="text-gold font-semibold">7</span> · Sizes</h3>
                 <p class="text-xs text-zinc-500 mb-3">One size run = one series: a buyer takes each size. Type sizes and press Enter ("46 48 50" adds three). A post with two runs ("38–44 and 44–50") becomes two series.</p>
                 <div class="flex flex-wrap gap-1.5 mb-4">
@@ -658,7 +724,7 @@ export default {
                 </div>
                 <div class="flex flex-wrap items-center gap-1.5 border border-zinc-300 px-2 py-1.5 focus-within:border-zinc-500 mb-3">
                     <span v-for="(s, k) in form.size_runs[0]" :key="s" class="inline-flex items-center gap-1 bg-zinc-100 px-2 py-1 text-sm font-medium">
-                        {{ s }} <button @click="form.size_runs[0].splice(k, 1)" class="text-zinc-400 hover:text-red-600" :aria-label="`Remove ${s}`"><X class="w-3 h-3" /></button>
+                        {{ s }} <button v-if="!keptSizes.includes(s)" @click="form.size_runs[0].splice(k, 1)" class="text-zinc-400 hover:text-red-600" :aria-label="`Remove ${s}`"><X class="w-3 h-3" /></button>
                     </span>
                     <input v-model="sizeDraft[0]" @keydown="sizeKey(0, $event)" @blur="addSizes(0)" placeholder="Add sizes… (none = One Size)" class="flex-1 min-w-[10rem] px-1 py-1 text-sm outline-none" />
                 </div>
@@ -702,7 +768,7 @@ export default {
                 <div class="flex justify-between"><dt class="text-zinc-500">Shoppers pay</dt><dd>{{ price && slots ? money(price * slots) : '—' }}</dd></div>
                 <div class="flex justify-between font-semibold"><dt>Profit when full</dt><dd class="text-emerald-700">{{ cost && slots ? money(profit * slots - (form.ai_cost || 0)) : '—' }}</dd></div>
             </dl>
-            <label v-if="!isProduct" class="flex flex-col gap-1 border-t border-zinc-100 pt-3">
+            <label v-if="!isProduct && !editing" class="flex flex-col gap-1 border-t border-zinc-100 pt-3">
                 <span class="text-xs text-zinc-600">Open for</span>
                 <select v-model.number="form.open_days" class="border border-zinc-300 px-3 py-2 text-sm bg-white">
                     <option v-for="d in opts.open_days" :key="d" :value="d">{{ d }} days</option>
@@ -710,8 +776,15 @@ export default {
                 </select>
             </label>
             <p v-if="missing.length" class="text-xs text-zinc-500">Still needed: {{ missing.join(', ') }}.</p>
-            <div class="flex flex-col gap-2">
-                <button @click="save(true)" :disabled="saving" class="bg-gold text-white px-5 py-3 text-xs font-semibold tracking-[0.3em] uppercase hover:bg-gold-dark disabled:opacity-50">
+            <div v-if="editing" class="flex flex-col gap-2">
+                <button @click="save(false)" :disabled="saving || loadingSource || !form.title.trim()" class="bg-gold text-white px-5 py-3 text-xs font-semibold tracking-[0.3em] uppercase hover:bg-gold-dark disabled:opacity-50">
+                    {{ saving ? 'Saving…' : 'Save changes' }}
+                </button>
+                <p class="text-xs text-zinc-500">A new price is what the next buyer pays; anyone who has paid keeps what they paid.</p>
+                <router-link :to="`/admin/products/${editId}`" class="text-xs text-zinc-600 underline">Open the full product editor</router-link>
+            </div>
+            <div v-else class="flex flex-col gap-2">
+                <button @click="save(true)" :disabled="saving || loadingSource" class="bg-gold text-white px-5 py-3 text-xs font-semibold tracking-[0.3em] uppercase hover:bg-gold-dark disabled:opacity-50">
                     {{ saving ? 'Saving…' : isProduct ? 'Publish product' : seriesCount > 1 ? `Publish ${seriesCount} series` : 'Publish series' }}
                 </button>
                 <button @click="save(false)" :disabled="saving || !form.title.trim()" class="border border-zinc-300 px-5 py-2.5 text-xs font-semibold tracking-[0.2em] uppercase hover:border-zinc-500 disabled:opacity-40">Save as draft</button>
