@@ -2,7 +2,10 @@
 import { api } from '../../lib/api.js';
 import { toast } from '../../lib/dialog.js';
 import { resizeImage } from '../../lib/image-resize.js';
-import { Sparkles, Upload, X, ArrowLeft, ArrowRight, Plus } from 'lucide-vue-next';
+import { Sparkles, Upload, X, ArrowLeft, ArrowRight, Plus, Video } from 'lucide-vue-next';
+
+const VIDEO_TYPES = ['video/mp4', 'video/webm', 'video/quicktime'];
+const YOUTUBE = /^https?:\/\/(www\.|m\.)?(youtube\.com|youtu\.be)\/\S+$/i;
 
 /**
  * A supplier's post (Telegram / WhatsApp) → a live series, or (mode="product")
@@ -36,7 +39,7 @@ function blank(defaults = {}) {
 
 export default {
     name: 'QuickSeriesForm',
-    components: { Sparkles, Upload, X, ArrowLeft, ArrowRight, Plus },
+    components: { Sparkles, Upload, X, ArrowLeft, ArrowRight, Plus, Video },
     props: {
         // 'series' — a size run strangers fill together; 'product' — sold piece by piece.
         mode: { type: String, default: 'series' },
@@ -49,6 +52,9 @@ export default {
             form: blank(),
             shots: [],            // screenshots for the reader: { file, url }
             photos: [],           // the product photos: { file, url }
+            video: null,          // the piece's one clip: { file, url }
+            videoLink: '',        // …or a YouTube link instead
+            videoNote: '',
             sizeDraft: [''],      // what's being typed into each run
             reading: false,
             lastReadCost: null,
@@ -112,6 +118,7 @@ export default {
     beforeUnmount() {
         window.removeEventListener('paste', this.onPaste);
         [...this.shots, ...this.photos].forEach((x) => URL.revokeObjectURL(x.url));
+        if (this.video) URL.revokeObjectURL(this.video.url);
     },
     methods: {
         money(n) { return '$' + (Math.round(n * 100) / 100).toFixed(2); },
@@ -125,13 +132,52 @@ export default {
             }
         },
         onPick(target, e) { this.addFiles(this[target], e.target.files || [], target === 'shots' ? 4 : 10); e.target.value = ''; },
-        onDrop(target, e) { this.pasteTarget = target; this.addFiles(this[target], e.dataTransfer?.files || [], target === 'shots' ? 4 : 10); },
+        onDrop(target, e) {
+            this.pasteTarget = target;
+            const files = e.dataTransfer?.files || [];
+            this.takeVideo(files);                 // a clip dropped anywhere on the form is the piece's video
+            this.addFiles(this[target], files, target === 'shots' ? 4 : 10);
+        },
+
+        // ── The video ───────────────────────────────────────────────────
+        mb(bytes) { return Math.round(bytes / 1048576); },
+        /** Keep the first video among these files as the piece's clip. One per piece, checked before any upload. */
+        takeVideo(files) {
+            const file = [...files].find((f) => f.type.startsWith('video/'));
+            if (!file) return false;
+            const max = this.opts.video_max_bytes || 100 * 1048576;
+            if (!VIDEO_TYPES.includes(file.type)) { this.videoNote = 'That video format isn\'t supported. Use MP4, MOV or WebM.'; return true; }
+            if (file.size > max) { this.videoNote = `That clip is ${this.mb(file.size)} MB. The most this server takes is ${this.mb(max)} MB — trim it or send it through WhatsApp to yourself first, which shrinks it.`; return true; }
+            this.dropVideo();
+            this.video = { file, url: URL.createObjectURL(file) };
+            this.videoLink = ''; this.videoNote = '';
+            return true;
+        },
+        onPickVideo(e) { this.takeVideo(e.target.files || []); e.target.value = ''; },
+        dropVideo() { if (this.video) URL.revokeObjectURL(this.video.url); this.video = null; },
+        /** After the piece exists: attach its clip through the product's own video endpoint. Never fails the save. */
+        async attachVideo(productId) {
+            const link = this.videoLink.trim();
+            if (!this.video && !link) return;
+            try {
+                let body;
+                if (this.video) { body = new FormData(); body.append('video', this.video.file); } else body = { youtube_url: link };
+                await api.post(`/api/admin/products/${productId}/video`, body);
+            } catch (e) {
+                const p = e?.payload || {};
+                toast(`Saved, but the video didn't go up: ${p.error || Object.values(p.errors || {})[0]?.[0] || 'the upload failed'}. Add it from the product's own page.`, { tone: 'error' });
+            }
+        },
         /** Ctrl/⌘+V a screenshot straight from Telegram or WhatsApp Web. */
         onPaste(e) {
             if (/^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName)) return;
             const files = [...(e.clipboardData?.files || [])];
+            // A copied YouTube link pasted onto the page (not into a field) is the piece's video.
+            const text = (e.clipboardData?.getData('text') || '').trim();
+            if (!files.length && YOUTUBE.test(text)) { e.preventDefault(); this.dropVideo(); this.videoLink = text; this.videoNote = ''; return; }
             if (!files.length) return;
             e.preventDefault();
+            this.takeVideo(files);
             this.addFiles(this[this.pasteTarget], files, this.pasteTarget === 'shots' ? 4 : 10);
         },
         removeFrom(list, i) { URL.revokeObjectURL(list[i].url); list.splice(i, 1); },
@@ -244,6 +290,8 @@ export default {
                 fd.append('publish', publish ? '1' : '0');
                 for (const p of this.photos) fd.append('images[]', await resizeImage(p.file, { max: 1600, quality: 0.86 }), 'photo.jpg');
                 const r = await api.post(`/api/admin/quick/${this.isProduct ? 'products' : 'series'}`, fd);
+                if (this.video) toast('Saved — now uploading the video, keep this page open…');
+                await this.attachVideo(r.product_id);
                 toast(publish ? `Published — selling at ${this.money(r.price / 100)} a piece` : this.isProduct ? 'Saved as a draft — publish it from the table when ready' : 'Saved as a draft — launch it from Series when ready');
                 this.$emit('saved', { ...r, publish });
             } catch (e) {
@@ -359,6 +407,26 @@ export default {
                         <Upload class="w-5 h-5" /> Add
                         <input type="file" multiple accept="image/*" class="hidden" @change="onPick('photos', $event)" />
                     </label>
+                </div>
+
+                <!-- The piece's video: one clip or a YouTube link, optional -->
+                <div class="mt-5 pt-4 border-t border-zinc-100">
+                    <p class="text-xs text-zinc-600 mb-2"><span class="font-medium text-zinc-800">Video</span> (optional) — drop, paste or choose the supplier's clip, or paste a YouTube link. It plays on the product page and when a shopper hovers the card.</p>
+                    <div class="flex flex-wrap items-start gap-3">
+                        <div v-if="video" class="w-24">
+                            <video :src="video.url" muted playsinline preload="metadata" controls class="w-24 aspect-[3/4] object-cover bg-black"></video>
+                            <button class="mt-1 text-xs text-zinc-500 hover:text-red-600 flex items-center gap-1" @click.stop="dropVideo"><X class="w-3.5 h-3.5" /> Remove · {{ mb(video.file.size) || 1 }} MB</button>
+                        </div>
+                        <label v-else class="w-24 aspect-[3/4] border-2 border-dashed border-zinc-300 flex flex-col items-center justify-center gap-1 text-xs text-zinc-500 cursor-pointer hover:border-zinc-500 hover:text-black">
+                            <Video class="w-5 h-5" /> Add clip
+                            <input type="file" accept="video/mp4,video/webm,video/quicktime" class="hidden" @change="onPickVideo" />
+                        </label>
+                        <div v-if="!video" class="flex-1 min-w-[220px]">
+                            <input v-model="videoLink" type="url" placeholder="…or a YouTube link" class="w-full sm:w-80 border border-zinc-300 px-3 py-2 text-sm" @click.stop />
+                            <p class="text-[11px] text-zinc-500 mt-1">MP4, MOV or WebM, up to {{ mb(opts.video_max_bytes || 104857600) }} MB.</p>
+                        </div>
+                    </div>
+                    <p v-if="videoNote" class="text-xs text-red-700 mt-2">{{ videoNote }}</p>
                 </div>
             </section>
 

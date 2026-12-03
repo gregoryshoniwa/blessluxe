@@ -24,7 +24,22 @@ class QuickSeriesController extends Controller
             'open_days'  => QuickSeries::OPEN_DAYS,
             'defaults'   => QuickSeries::settings(),
             'reader'     => (new GeminiService())->isConfigured(),
+            // The biggest clip this server will really accept, so the form can say so
+            // before a long upload instead of after it.
+            'video_max_bytes' => self::videoCeiling(),
         ];
+    }
+
+    /** The product video's own cap (100 MB, AdminProductController::setVideo) or PHP's upload limit if that is lower. */
+    private static function videoCeiling(): int
+    {
+        $bytes = function (string $v): int {
+            $n = (float) $v;
+            return (int) match (strtolower(substr(trim($v), -1))) { 'g' => $n * 1073741824, 'm' => $n * 1048576, 'k' => $n * 1024, default => $n };
+        };
+        $limits = array_filter([$bytes((string) ini_get('upload_max_filesize')), (int) ($bytes((string) ini_get('post_max_size')) * 0.9)]);
+
+        return (int) min(100 * 1048576, ...($limits ?: [100 * 1048576]));
     }
 
     /**

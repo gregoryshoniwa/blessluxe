@@ -208,4 +208,21 @@ class QuickSeriesTest extends TestCase
         $meta = json_decode(DB::table('products')->where('id', $r['product_id'])->value('metadata'), true);
         $this->assertEqualsWithDelta(0.0019 + (1000 * \App\Services\AI\GeminiService::PRICE_IN_PER_M + 1290 * \App\Services\AI\GeminiService::IMAGE_OUT_PER_M) / 1e6 * 2, $meta['ai_cost'], 0.0001);
     }
+
+    #[Test]
+    public function a_series_piece_takes_one_video_a_clip_or_a_youtube_link_and_the_form_is_told_the_real_limit(): void
+    {
+        // What the form checks a clip against before a long upload: never more than the 100 MB the endpoint allows.
+        $max = $this->getJson('/api/admin/quick/series/options')->assertOk()->json('video_max_bytes');
+        $this->assertGreaterThan(0, $max);
+        $this->assertLessThanOrEqual(100 * 1048576, $max);
+
+        // The Quick form attaches the clip to the piece it just made, through the product's own video endpoint.
+        $r = $this->publish()->assertOk()->json();
+        $this->postJson("/api/admin/products/{$r['product_id']}/video", ['youtube_url' => 'https://youtu.be/dQw4w9WgXcQ'])->assertOk()->assertJsonPath('video.kind', 'youtube');
+        $this->post("/api/admin/products/{$r['product_id']}/video", ['video' => \Illuminate\Http\UploadedFile::fake()->create('clip.mp4', 500, 'video/mp4')], ['Accept' => 'application/json'])->assertOk()->assertJsonPath('video.kind', 'upload');
+        // One video per piece: the clip replaced the link.
+        $this->assertSame(1, DB::table('product_media')->where('product_id', $r['product_id'])->where('media_type', 'video')->count());
+        $this->postJson("/api/admin/products/{$r['product_id']}/video", ['youtube_url' => 'https://example.com/watch'])->assertStatus(422);
+    }
 }
