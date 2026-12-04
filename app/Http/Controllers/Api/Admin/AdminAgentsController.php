@@ -186,10 +186,11 @@ class AdminAgentsController extends Controller
         };
         $item->save();
 
-        // "Post when I approve": the approval just given is the person; the Publisher does the rest.
-        $posted = $data['decision'] === 'approve' ? Publisher::onApproval($item, $who) : [];
+        // "Post when I approve": the approval just given is the person. This answers at once with WHERE it
+        // should now go; the page posts to each in its own request (a reel takes too long for one).
+        $toPost = $data['decision'] === 'approve' ? Publisher::dueOnApproval($item) : [];
 
-        return ['item' => self::shape($item->fresh()), 'posted' => $posted];
+        return ['item' => self::shape($item->fresh()), 'to_post' => $toPost];
     }
 
     /** POST /api/admin/agents/items/{id}/publish { platform } — put an approved draft on Facebook or Instagram now. */

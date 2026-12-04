@@ -382,11 +382,17 @@ class AgentsTest extends TestCase
         $item = $this->approved('1', 'review');
         $this->staff();
 
+        // Approving answers at once with where it should go — it posts nothing itself (a reel takes too
+        // long for one request); the page then posts to each platform in its own request.
         $r = $this->postJson("/api/admin/agents/items/{$item->id}/decide", ['decision' => 'approve'])->assertOk()->json();
-        $this->assertSame('posted', $r['posted']['facebook']['status']);
-        $this->assertSame('failed', $r['posted']['instagram']['status']);
-        $this->assertStringContainsString('Bad image', $r['posted']['instagram']['error']);
-        $this->assertSame('approved', $r['item']['status']);                   // not everywhere yet, so still "ready to post"
+        $this->assertSame(['facebook', 'instagram'], $r['to_post']);
+        $this->assertSame('approved', $r['item']['status']);
+        $this->assertSame(0, DB::table('content_posts')->count());
+
+        $this->postJson("/api/admin/agents/items/{$item->id}/publish", ['platform' => 'facebook'])->assertOk()->assertJsonPath('result.status', 'posted');
+        $bad = $this->postJson("/api/admin/agents/items/{$item->id}/publish", ['platform' => 'instagram'])->assertStatus(422)->json();
+        $this->assertStringContainsString('Bad image', $bad['result']['error']);
+        $this->assertSame('approved', $bad['item']['status']);                 // not everywhere yet, so still "ready to post"
 
         // Meta takes it the second time: the same row is reused and the draft is done.
         $this->refuse = [];

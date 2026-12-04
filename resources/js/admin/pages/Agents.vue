@@ -255,18 +255,40 @@ export default {
             v.busy = '…'; this.error = '';
             try {
                 const done = await api.post(`/api/admin/agents/items/${item.id}/decide`, { decision, reason: v.reason });
-                // "Post when I approve": say where it went, and what a platform refused.
-                const went = Object.entries(done.posted || {});
-                const ok = went.filter(([, r]) => r.status === 'posted').map(([p]) => PLATFORM_NAMES[p]);
-                const bad = went.filter(([, r]) => r.status === 'failed');
-                if (ok.length) this.note = `${item.title} is now on ${ok.join(' and ')}.`;
-                if (bad.length) this.error = bad.map(([p, r]) => `${PLATFORM_NAMES[p]}: ${r.error}`).join(' · ') + ' — it is under "Ready to post" to try again.';
+                // "Post when I approve": the approval is saved; now post, one platform per request.
+                if (done.to_post?.length) this.autoPost(item, done.to_post);
                 this.items = this.items.filter((x) => x.id !== item.id);
                 v.rejecting = false; v.reason = '';
                 const r = await api.get(`/api/admin/agents/items?status=${this.tab}&page=${this.page}`);
                 this.counts = r.counts; this.pagination = r.pagination;
                 if (!this.items.length) { this.items = r.items; for (const i of this.items) this.ensureView(i); }
-            } catch (e) { this.fail(e, 'Could not do that.'); } finally { v.busy = ''; }
+            } catch (e) {
+                // No answer in words = the server took too long or dropped out, not a refusal.
+                this.fail(e, 'The server did not answer in time. Reload the page to see whether it went through before trying again.');
+            } finally { v.busy = ''; }
+        },
+        /**
+         * Post an approved draft to each platform the owner ticked, one request each,
+         * saying what is happening. A reel Instagram is still preparing answers
+         * "posting": ask again a few times — the server carries on from where it was.
+         */
+        async autoPost(item, platforms) {
+            const ok = []; const bad = []; const slow = [];
+            for (const p of platforms) {
+                let r = null;
+                for (let tries = 0; tries < 8; tries++) {
+                    this.note = `${item.title} is approved. Posting to ${PLATFORM_NAMES[p]}…${tries ? ' (still preparing the video)' : ''}`;
+                    try { r = (await api.post(`/api/admin/agents/items/${item.id}/publish`, { platform: p })).result; }
+                    catch (e) { r = e.payload?.result || { status: tries < 7 && !e.payload ? 'posting' : 'failed', error: e.payload?.error || 'no answer from the server' }; }
+                    if (r.status !== 'posting') break;
+                    await new Promise((done) => setTimeout(done, 8000));
+                }
+                (r.status === 'posted' ? ok : r.status === 'posting' ? slow : bad).push([p, r]);
+            }
+            const names = (list) => list.map(([p]) => PLATFORM_NAMES[p]).join(' and ');
+            this.note = [ok.length ? `${item.title} is now on ${names(ok)}.` : '', slow.length ? `${names(slow)} is still preparing it — it is under "Ready to post" to finish.` : ''].filter(Boolean).join(' ');
+            if (bad.length) this.error = bad.map(([p, r]) => `${PLATFORM_NAMES[p]}: ${r.error}`).join(' · ') + ' — it is under "Ready to post" to try again.';
+            this.loadItems();
         },
 
         async copy(item, what) {

@@ -152,15 +152,23 @@ class Publisher
         }
     }
 
-    /** Post to every platform the owner chose to post to on approval. Called once, right after a person approves. */
-    public static function onApproval(ContentItem $item, ?string $adminId): array
+    /**
+     * Where the owner chose to post "the moment I approve", for this draft.
+     *
+     * Only the LIST: the approval itself answers at once and the page then posts
+     * to each platform in its own request. Posting inside the approve request
+     * meant one request uploading a reel to Facebook and then waiting on
+     * Instagram to prepare it — over a minute, past the host's time limit, so
+     * the owner saw "Could not do that" while the posts went up behind it.
+     *
+     * @return string[]
+     */
+    public static function dueOnApproval(ContentItem $item): array
     {
-        $out = [];
-        foreach (array_intersect(self::PLATFORMS, (array) (Agents::settings()['auto_post'] ?? [])) as $platform) {
-            if (isset(($item->variants ?? [])[$platform])) $out[$platform] = self::publish($item, $platform, $adminId);
-        }
-
-        return $out;
+        return array_values(array_filter(
+            array_intersect(self::PLATFORMS, (array) (Agents::settings()['auto_post'] ?? [])),
+            fn ($platform) => isset(($item->variants ?? [])[$platform]),
+        ));
     }
 
     /** The draft is "posted" once it is up everywhere it could be posted from here. */
@@ -259,7 +267,8 @@ class Publisher
             $row(['external_id' => $container]);
         }
 
-        for ($i = 0; $i < 14; $i++) {
+        // About 35 seconds at most in one request (the host cuts a long one off); the page presses again by itself.
+        for ($i = 0; $i < 7; $i++) {
             $state = (string) self::api()->get(self::graph($container), ['fields' => 'status_code'])->json('status_code');
             if ($state === 'FINISHED') {
                 $published = self::api()->timeout(60)->post(self::graph($igId, 'media_publish'), ['creation_id' => $container]);
@@ -275,7 +284,7 @@ class Publisher
             usleep(app()->runningUnitTests() ? 0 : 5000000);
         }
 
-        throw new StillProcessing('Instagram is still preparing the video. Press "Post" again in a minute — it carries on from here.');
+        throw new StillProcessing('Instagram is still preparing the video. It carries on from here — press "Post" again in a minute if this page has not finished it.');
     }
 
     /** Meta fetches Instagram media itself, so the address has to be one it can reach. */
