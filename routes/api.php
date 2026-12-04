@@ -563,6 +563,11 @@ Route::middleware('web')->prefix('admin')->group(function () {
         Route::get ('/home-tiles',        [\App\Http\Controllers\Api\HomeTilesController::class, 'admin']);
         Route::post('/home-tiles/images', [\App\Http\Controllers\Api\HomeTilesController::class, 'upload']);
         Route::put ('/home-tiles',        [\App\Http\Controllers\Api\HomeTilesController::class, 'update']);
+        // AI pictures for the tiles and hero slides, and the library of those made before.
+        Route::get   ('/site-pictures',           [\App\Http\Controllers\Api\Admin\SitePicturesController::class, 'index']);
+        Route::post  ('/site-pictures',           [\App\Http\Controllers\Api\Admin\SitePicturesController::class, 'store']);
+        Route::post  ('/site-pictures/{id}/tile', [\App\Http\Controllers\Api\Admin\SitePicturesController::class, 'useOnTile']);
+        Route::delete('/site-pictures/{id}',      [\App\Http\Controllers\Api\Admin\SitePicturesController::class, 'destroy']);
 
         Route::get('/bees', [AdminBeesController::class, 'index']);
         Route::put('/bees', [AdminBeesController::class, 'update']);

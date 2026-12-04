@@ -47,4 +47,64 @@ class HomeTilesTest extends TestCase
         $this->assertCount(HomeTiles::MAX, $this->getJson('/api/store/home-tiles')->assertOk()->json('tiles.series'));
         $this->putJson('/api/admin/home-tiles', ['key' => 'series', 'images' => []])->assertUnauthorized();
     }
+
+    #[Test]
+    public function an_ai_picture_is_made_on_request_kept_in_the_library_and_reused_without_paying_again(): void
+    {
+        Storage::fake('public');
+        config(['filesystems.default' => 'local', 'services.google_ai.key' => 'test']);
+        DB::table('headings')->insert(['id' => 'head_w', 'name' => 'Women', 'handle' => 'women', 'rank' => 1, 'created_at' => now(), 'updated_at' => now()]);
+        $this->actingAs(User::factory()->create(), 'web');
+        $this->app->bind(\App\Services\AI\GeminiService::class, fn () => new \App\Services\AI\GeminiService('test-key'));
+
+        $png = base64_encode(UploadedFile::fake()->image('x.png', 30, 40)->getContent());
+        $sent = [];
+        \Illuminate\Support\Facades\Http::fake(function ($request) use (&$sent, $png) {
+            $sent[] = $request->data();
+
+            return \Illuminate\Support\Facades\Http::response(['candidates' => [['content' => ['parts' => [['inlineData' => ['mimeType' => 'image/png', 'data' => $png]]]]]],
+                'usageMetadata' => ['promptTokenCount' => 200, 'candidatesTokenCount' => 1290]]);
+        });
+
+        // Nothing made yet; the page is told the price before anyone presses.
+        $this->getJson('/api/admin/site-pictures?shape=3:4')->assertOk()->assertJson(['pictures' => [], 'ready' => true])->assertJsonStructure(['estimate', 'spent']);
+        $this->postJson('/api/admin/site-pictures', ['prompt' => 'short', 'shape' => '3:4'])->assertStatus(422);
+        $this->postJson('/api/admin/site-pictures', ['prompt' => 'A woman in a gold dress at sunset', 'shape' => '1:1'])->assertStatus(422);
+        $this->assertSame([], $sent);
+
+        $pic = $this->postJson('/api/admin/site-pictures', ['prompt' => 'A woman in a gold dress at sunset', 'shape' => '3:4'])->assertOk()->json('picture');
+        $this->assertCount(1, $sent);
+        $this->assertSame('3:4', $sent[0]['generationConfig']['imageConfig']['aspectRatio']);
+        $asked = $sent[0]['contents'][0]['parts'][0]['text'];
+        $this->assertStringContainsString('A woman in a gold dress at sunset', $asked);
+        $this->assertStringContainsString('Never show a child', $asked);                 // the shop's standing rule rides on every request
+        $this->assertGreaterThan(0, $pic['cost']);
+        $this->assertNull($pic['used_on']);
+
+        // On two tiles from ONE render: the browser names it by id, and no second call is made.
+        $this->postJson("/api/admin/site-pictures/{$pic['id']}/tile", ['key' => 'series'])->assertOk();
+        $this->postJson("/api/admin/site-pictures/{$pic['id']}/tile", ['key' => 'heading:head_w'])->assertOk();
+        $this->postJson("/api/admin/site-pictures/{$pic['id']}/tile", ['key' => 'series'])->assertStatus(422);       // already there
+        $this->postJson("/api/admin/site-pictures/{$pic['id']}/tile", ['key' => 'heading:nope'])->assertStatus(422);
+        $this->postJson('/api/admin/site-pictures/nope/tile', ['key' => 'series'])->assertStatus(404);
+        $this->assertCount(1, $sent);
+        $this->assertSame([$pic['url']], HomeTiles::all()['series']);
+        $this->assertSame($pic['url'], $this->getJson('/api/store/home-tiles')->json('tiles.heading:head_w.0'));
+        $this->assertSame('Series tile', $this->getJson('/api/admin/site-pictures')->json('pictures.0.used_on'));
+
+        // While the home page shows it, it can't be deleted from the library…
+        $this->deleteJson("/api/admin/site-pictures/{$pic['id']}")->assertStatus(422);
+        // …and taking it off a tile keeps the file: it was paid for and is still on Women.
+        $file = ltrim(str_replace('/storage/', '', parse_url($pic['url'], PHP_URL_PATH)), '/');
+        $this->putJson('/api/admin/home-tiles', ['key' => 'series', 'images' => []])->assertOk();
+        $this->putJson('/api/admin/home-tiles', ['key' => 'heading:head_w', 'images' => []])->assertOk();
+        Storage::disk('public')->assertExists($file);
+        $this->assertCount(1, $this->getJson('/api/admin/site-pictures?shape=3:4')->json('pictures'));
+        $this->assertSame([], $this->getJson('/api/admin/site-pictures?shape=16:9')->json('pictures'));
+
+        // Only when staff delete it from the library does it go.
+        $this->deleteJson("/api/admin/site-pictures/{$pic['id']}")->assertOk();
+        Storage::disk('public')->assertMissing($file);
+        $this->assertSame([], $this->getJson('/api/admin/site-pictures')->json('pictures'));
+    }
 }

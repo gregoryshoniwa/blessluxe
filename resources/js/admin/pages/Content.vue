@@ -2,11 +2,12 @@
 import { api } from '../../lib/api.js';
 import { confirmDialog, toast } from '../../lib/dialog.js';
 import IconButton from '../components/IconButton.vue';
-import { Pencil, Trash2, Plus, Image as ImageIcon, Upload, ArrowLeft, ArrowRight } from 'lucide-vue-next';
+import SitePictures from '../components/SitePictures.vue';
+import { Pencil, Trash2, Plus, Image as ImageIcon, Upload, ArrowLeft, ArrowRight, Sparkles } from 'lucide-vue-next';
 
 export default {
     name: 'AdminContent',
-    components: { IconButton, Pencil, Trash2, Plus, ImageIcon, Upload, ArrowLeft, ArrowRight },
+    components: { IconButton, SitePictures, Pencil, Trash2, Plus, ImageIcon, Upload, ArrowLeft, ArrowRight, Sparkles },
     data() {
         return {
             tab: 'hero',
@@ -17,6 +18,8 @@ export default {
             homeTiles: [],           // the home page's department tiles and their pictures
             tileMax: 6,
             tileBusy: '',
+            aiTile: '',              // the tile whose AI panel is open
+            aiSlide: false,          // the hero form's AI panel
             announcements: [],
             loading: true,
             showForm: false,
@@ -69,6 +72,31 @@ export default {
             catch { toast('Could not change that.', { tone: 'error' }); }
             finally { this.tileBusy = ''; }
         },
+        /** A starting description for a tile's AI picture — staff change it as they like. */
+        tileIdea(t) {
+            const name = t.label.toLowerCase();
+            if (t.key === 'series') return 'A stylish woman in an elegant occasion outfit, outdoors at golden hour, confident and joyful.';
+            if (t.key === 'hive') return 'Three stylish friends in elegant outfits laughing together, a candid moment in warm evening light.';
+            if (name.includes('child') || name.includes('kid')) return "A neatly styled flat-lay of children's occasion clothes and small shoes on cream linen, soft daylight.";
+            if (name.includes('men') && !name.includes('women')) return 'A well-dressed man in a tailored suit, standing in a bright modern interior, calm and assured.';
+            return 'A stylish woman in an elegant dress, standing in a sunlit interior, poised and graceful.';
+        },
+        /** Put a library picture on a tile. The server looks the picture up by id — no address is sent. */
+        async useOnTile(t, picture) {
+            this.tileBusy = t.key;
+            try {
+                this.homeTiles = (await api.post(`/api/admin/site-pictures/${picture.id}/tile`, { key: t.key })).tiles || this.homeTiles;
+                toast(`Added to ${t.label}`);
+                this.aiTile = '';
+            } catch (err) { toast(err?.payload?.error || 'Could not add that picture.', { tone: 'error' }); }
+            finally { this.tileBusy = ''; }
+        },
+        useOnSlide(picture) {
+            this.form.media_url = picture.url;
+            this.form.media_type = 'image';
+            this.file = null;
+            this.aiSlide = false;
+        },
         moveTileImage(t, i, by) {
             const next = [...t.images];
             const [img] = next.splice(i, 1);
@@ -76,7 +104,7 @@ export default {
             this.setTileImages(t, next);
         },
         async removeTileImage(t, i) {
-            if (!(await confirmDialog({ title: 'Remove this picture?', body: `It comes off the ${t.label} tile and is deleted.`, confirmLabel: 'Remove', tone: 'danger' }))) return;
+            if (!(await confirmDialog({ title: 'Remove this picture?', body: t.images[i].includes('/ai/site/') ? `It comes off the ${t.label} tile. It stays in the AI pictures made before, so it can be used again.` : `It comes off the ${t.label} tile and is deleted.`, confirmLabel: 'Remove', tone: 'danger' }))) return;
             this.setTileImages(t, t.images.filter((_, k) => k !== i));
         },
         /** Saved together — they're one set of facts, not eight settings. */
@@ -118,6 +146,7 @@ export default {
             this.form.position = this.tab;
             this.form.sort_order = (this.forTab.at(-1)?.sort_order ?? 0) + 1;
             this.file = null;
+            this.aiSlide = false;
             this.showForm = true; this.error = '';
         },
         startEdit(a) {
@@ -216,7 +245,14 @@ export default {
                             {{ tileBusy === t.key ? 'Uploading…' : 'Add pictures' }}
                             <input type="file" multiple accept="image/jpeg,image/png,image/webp" class="hidden" :disabled="!!tileBusy" @change="addTileImages(t, $event)" />
                         </label>
+                        <button v-if="t.images.length < tileMax && aiTile !== t.key" @click="aiTile = t.key" :disabled="!!tileBusy"
+                            class="w-28 aspect-[3/4] border-2 border-dashed border-gold/50 flex flex-col items-center justify-center gap-1 text-xs text-gold-dark text-center px-2 hover:border-gold disabled:opacity-50">
+                            <Sparkles class="w-5 h-5" />
+                            Make with AI or reuse one
+                        </button>
                     </div>
+                    <SitePictures v-if="aiTile === t.key" class="mt-4" shape="3:4" :suggestion="tileIdea(t)" :for-label="`the ${t.label} tile`" :busy="tileBusy === t.key"
+                        @pick="useOnTile(t, $event)" @close="aiTile = ''" />
                 </div>
             </div>
         </section>
@@ -288,6 +324,13 @@ export default {
                         <input type="file" accept="image/*,video/*" class="hidden" @change="file = $event.target.files[0]" />
                         <span v-if="file" class="text-emerald-600">· {{ file.name }}</span>
                     </label>
+                    <button v-if="form.position === 'hero' && !aiSlide" type="button" @click="aiSlide = true" class="mt-1 ml-4 inline-flex items-center gap-2 text-xs text-gold-dark hover:underline">
+                        <Sparkles class="w-3 h-3" /> Make with AI or reuse one
+                    </button>
+                    <SitePictures v-if="form.position === 'hero' && aiSlide" class="mt-3" shape="16:9" for-label="this slide"
+                        suggestion="A stylish woman in a flowing gown walking through a sunlit colonnade, seen from the side, with calm open space beside her."
+                        @pick="useOnSlide" @close="aiSlide = false" />
+                    <img v-if="form.media_url && form.media_type !== 'video' && !file" :src="form.media_url" alt="The slide's picture" class="mt-3 w-full max-w-md aspect-video object-cover object-top border border-zinc-200" />
                 </div>
                 <input v-model="form.heading" placeholder="Heading" class="border border-zinc-300 px-3 py-2 col-span-2" />
                 <input v-model="form.subheading" placeholder="Subheading" class="border border-zinc-300 px-3 py-2 col-span-2" />

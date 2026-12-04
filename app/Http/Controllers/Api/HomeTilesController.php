@@ -45,7 +45,11 @@ class HomeTilesController extends Controller
         $data = $request->validate(['key' => ['required', 'string', 'max:80'], 'images' => ['present', 'array'], 'images.*' => ['string']]);
         if (! HomeTiles::validKey($data['key'])) return response()->json(['error' => 'No such tile.'], 422);
 
-        foreach (HomeTiles::set($data['key'], $data['images']) as $gone) Media::delete($gone);
+        // An upload belongs to its tile and goes with it. A picture from the AI
+        // library was paid for and may be on another tile or wanted again: it stays.
+        foreach (HomeTiles::set($data['key'], $data['images']) as $gone) {
+            if (! \App\Services\SitePictures::owns($gone)) Media::delete($gone);
+        }
 
         return $this->admin();
     }
