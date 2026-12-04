@@ -320,6 +320,7 @@ class AdminAgentsController extends Controller
             'limits' => Agents::LIMITS,
             'all_platforms' => Agents::PLATFORMS,
             'connections' => Publisher::connections(),
+            'tiktok' => \App\Services\Agents\TikTok::connection(),
             'personas' => Persona::where('status', '!=', 'retired')->orderBy('created_at')->get()->map(fn ($p) => self::personaShape($p))->all(),
             'max_personas' => Personas::MAX,
             'reel_estimate' => Video::estimate(),

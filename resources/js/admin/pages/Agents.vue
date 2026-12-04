@@ -1,6 +1,7 @@
 <script>
 import { api } from '../../lib/api.js';
 import { Check, Clapperboard, Copy, Download, ImagePlus, PenLine, Play, RefreshCw, Send, UserPlus, X } from 'lucide-vue-next';
+import TikTokPost from '../components/TikTokPost.vue';
 
 /**
  * The marketing agents' office: the switch and the budget at the top, then the
@@ -16,7 +17,7 @@ const PLATFORM_NAMES = { instagram: 'Instagram', facebook: 'Facebook', tiktok: '
 
 export default {
     name: 'AdminAgents',
-    components: { Check, Clapperboard, Copy, Download, ImagePlus, PenLine, Play, RefreshCw, Send, UserPlus, X },
+    components: { Check, Clapperboard, Copy, Download, ImagePlus, PenLine, Play, RefreshCw, Send, TikTokPost, UserPlus, X },
     data() {
         return {
             state: null, form: null, saving: false, saved: false, error: '',
@@ -26,6 +27,8 @@ export default {
             personaForm: { open: false, name: '', gender: 'woman', look: '', voice: '', busy: false, error: '' },
             personaBusy: {},             // id => what is being done to her
             reelTimers: {},              // item id => the poll that is asking after its reel
+            tiktokOpen: '',              // the draft whose TikTok posting screen is open
+            tiktokTimers: {},            // item id => the poll asking TikTok how a post went
             working: '',                 // what the page is busy doing, in words
             note: '',
             view: {},                    // per item: { platform, compare, rejecting, reason, dirty, busy, copied }
@@ -48,8 +51,15 @@ export default {
     async mounted() {
         await this.loadState();
         await this.loadItems();
+        // Back from signing in at TikTok: say how it went, then take it out of the address.
+        const back = this.$route.query.tiktok;
+        if (back) {
+            if (String(back).startsWith('connected:')) this.note = `TikTok is connected: ${String(back).slice(10)}.`;
+            else this.error = String(back);
+            this.$router.replace({ query: { ...this.$route.query, tiktok: undefined } });
+        }
     },
-    beforeUnmount() { Object.values(this.reelTimers).forEach(clearTimeout); },
+    beforeUnmount() { Object.values(this.reelTimers).forEach(clearTimeout); Object.values(this.tiktokTimers).forEach(clearTimeout); },
     methods: {
         // The form is only refilled when asked: a run finishing must not wipe half-typed settings.
         adopt(r, refill = false) {
@@ -119,8 +129,41 @@ export default {
             } catch (e) { this.fail(e, 'That didn\'t work.'); } finally { delete this.personaBusy[p.id]; }
         },
 
+        // ─── TikTok ─────────────────────────────────────────────
+        /** Signing in happens at TikTok, so this is a page navigation, not a request. */
+        connectTikTok() { window.location.href = '/api/admin/agents/tiktok/connect'; },
+        async disconnectTikTok() {
+            try { this.state.tiktok = (await api.del('/api/admin/agents/tiktok')).connection; } catch (e) { this.fail(e, 'Could not disconnect TikTok.'); }
+        },
+        /** The posting screen answered: show where the post stands, and keep asking while TikTok works on it. */
+        tiktokDone(item, { result, post, caption, keepOpen }) {
+            if (post) item.posts = { ...item.posts, tiktok: post };
+            if (caption) item.variants = { ...item.variants, tiktok: caption };
+            if (!keepOpen) this.tiktokOpen = '';
+            if (result?.status === 'posted') this.note = `${item.title} is on TikTok.`;
+            else if (result?.status === 'posting') { this.note = 'TikTok has it and is processing it. This page will say when it is up — it can take a few minutes.'; this.watchTikTok(item); }
+        },
+        watchTikTok(item) {
+            if (this.tiktokTimers[item.id] || item.posts?.tiktok?.status !== 'posting') return;
+            const ask = async () => {
+                delete this.tiktokTimers[item.id];
+                if (document.hidden) { this.tiktokTimers[item.id] = setTimeout(ask, 8000); return; }
+                try {
+                    const r = await api.get(`/api/admin/agents/items/${item.id}/tiktok`);
+                    const live = this.items.find((x) => x.id === item.id);
+                    if (!live) return;
+                    if (r.post) live.posts = { ...live.posts, tiktok: r.post };
+                    if (r.result.status === 'posting') { this.tiktokTimers[item.id] = setTimeout(ask, 8000); return; }
+                    if (r.result.status === 'posted') { this.note = `${live.title} is on TikTok.`; if (r.item_status !== live.status) this.loadItems(); }
+                    else if (r.result.status === 'failed') this.error = `TikTok: ${r.result.error}`;
+                } catch { this.tiktokTimers[item.id] = setTimeout(ask, 15000); }
+            };
+            this.tiktokTimers[item.id] = setTimeout(ask, 6000);
+        },
+
         ensureView(i) {
             this.watchReel(i);
+            this.watchTikTok(i);
             if (!this.view[i.id]) this.view[i.id] = { platform: Object.keys(i.variants || {})[0] || '', compare: false, rejecting: false, reason: '', dirty: false, busy: '', copied: '', showReel: i.video_status === 'ready' };
             else if (!i.variants?.[this.view[i.id].platform]) this.view[i.id].platform = Object.keys(i.variants || {})[0] || '';
         },
@@ -324,6 +367,19 @@ export default {
                             </div>
                         </div>
                         <button class="text-xs text-zinc-600 underline mt-1.5" :disabled="checking" @click="recheck">{{ checking ? 'Asking Meta…' : 'Check the connection again' }}</button>
+                        <!-- TikTok: a person signs the shop's account in. It never posts by itself — TikTok requires choices for every post. -->
+                        <div v-if="state.tiktok" class="border border-zinc-200 px-3 py-2 text-sm mt-2">
+                            <div class="flex flex-wrap items-center justify-between gap-2">
+                                <p class="font-medium flex items-center gap-2 min-w-0">
+                                    <span :class="['w-2 h-2 rounded-full shrink-0', state.tiktok.connected ? 'bg-emerald-500' : 'bg-zinc-300']"></span>
+                                    TikTok<span v-if="state.tiktok.connected" class="font-normal text-zinc-500 truncate">· {{ state.tiktok.name }}</span>
+                                </p>
+                                <button v-if="state.tiktok.connected" class="text-xs text-zinc-600 underline min-h-8" @click="disconnectTikTok">Disconnect</button>
+                                <button v-else-if="state.tiktok.configured" class="bg-black text-white px-3 py-2 text-xs" @click="connectTikTok">Connect TikTok</button>
+                            </div>
+                            <p v-if="state.tiktok.connected" class="text-xs text-zinc-500 mt-1">Posted from each approved draft with "Post to TikTok". TikTok asks you to choose who can see every post, so it is never posted automatically.</p>
+                            <p v-else class="text-xs text-zinc-500 mt-1">{{ state.tiktok.error }}</p>
+                        </div>
                     </div>
                     <div class="flex items-center gap-3">
                         <button class="border border-zinc-300 px-4 py-2 text-sm hover:bg-zinc-50 disabled:opacity-40" :disabled="saving" @click="save()">{{ saving ? 'Saving…' : 'Save settings' }}</button>
@@ -473,9 +529,12 @@ export default {
                         <li v-for="(post, p) in i.posts" :key="p" :class="post.status === 'failed' ? 'text-red-700' : 'text-zinc-700'">
                             <template v-if="post.status === 'posted'">✓ On {{ PLATFORM_NAMES[p] }} · <a :href="post.permalink" target="_blank" rel="noopener" class="underline">see the post</a></template>
                             <template v-else-if="post.status === 'failed'">{{ PLATFORM_NAMES[p] }} did not take it: {{ post.error }}</template>
+                            <template v-else-if="p === 'tiktok'">TikTok is processing it — this can take a few minutes…</template>
                             <template v-else>Posting to {{ PLATFORM_NAMES[p] }}…</template>
                         </li>
                     </ul>
+
+                    <TikTokPost v-if="tiktokOpen === i.id && i.status === 'approved'" :item="i" @close="tiktokOpen = ''" @done="tiktokDone(i, $event)" />
 
                     <!-- Actions -->
                     <p v-if="view[i.id]?.busy" class="text-sm text-zinc-600 flex items-center gap-2"><RefreshCw class="w-4 h-4 animate-spin" /> {{ view[i.id].busy }}</p>
@@ -495,6 +554,9 @@ export default {
                                     <Send class="w-4 h-4" /> {{ i.posts[p]?.status === 'failed' ? `Try ${PLATFORM_NAMES[p]} again` : i.posts[p]?.status === 'posting' ? `Finish posting to ${PLATFORM_NAMES[p]}` : `Post ${i.video_status === 'ready' ? 'the reel ' : ''}to ${PLATFORM_NAMES[p]}` }}
                                 </button>
                             </template>
+                            <button v-if="state?.tiktok?.connected && !['posted', 'posting'].includes(i.posts.tiktok?.status) && tiktokOpen !== i.id" class="bg-black text-white px-3 py-2 text-sm flex items-center gap-1.5" @click="tiktokOpen = i.id">
+                                <Send class="w-4 h-4" /> {{ i.posts.tiktok?.status === 'failed' ? 'Try TikTok again' : `Post ${i.video_status === 'ready' ? 'the reel ' : ''}to TikTok…` }}
+                            </button>
                             <button class="border border-zinc-300 px-3 py-2 text-sm hover:bg-zinc-50 flex items-center gap-1.5" @click="decide(i, 'posted')"><Check class="w-4 h-4" /> I've posted it myself</button>
                             <button class="border border-zinc-300 px-3 py-2 text-sm hover:bg-zinc-50" @click="decide(i, 'reopen')">Back to review</button>
                         </template>

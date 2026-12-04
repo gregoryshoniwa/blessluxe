@@ -88,6 +88,14 @@ return [
     | which is why it falls back to WHATSAPP_TOKEN. The Instagram account is found
     | from the Page.
     */
+    'tiktok' => [
+        // The shop's own app at developers.tiktok.com (Login Kit + Content Posting API). A sandbox's
+        // key and secret work the same way; the redirect must be registered there to the letter.
+        'client_key'    => env('TIKTOK_CLIENT_KEY'),
+        'client_secret' => env('TIKTOK_CLIENT_SECRET'),
+        'redirect'      => env('TIKTOK_REDIRECT_URI'),      // default: APP_URL/api/admin/agents/tiktok/callback
+    ],
+
     'meta_social' => [
         'token'         => env('META_SOCIAL_TOKEN') ?: env('WHATSAPP_TOKEN'),   // an empty line in .env still falls back
         'page_id'       => env('FACEBOOK_PAGE_ID'),

@@ -63,6 +63,8 @@ use Illuminate\Support\Facades\Route;
 */
 
 Route::prefix('store')->group(function () {
+    // The picture TikTok fetches for a photo post: no session, a signed path, the bytes themselves (no redirect).
+    Route::get('/agents/tiktok-picture/{id}/{key}.jpg', [\App\Http\Controllers\Api\Admin\AdminTikTokController::class, 'picture'])->middleware('throttle:120,1');
     Route::get('/health', fn () => ['ok' => true, 'backend' => 'laravel']);
 
     // WhatsApp (Meta's Cloud API). No session and no CSRF: Meta calls these, and
@@ -524,6 +526,13 @@ Route::middleware('web')->prefix('admin')->group(function () {
         Route::post('/agents/items/{id}/decide',   [\App\Http\Controllers\Api\Admin\AdminAgentsController::class, 'decide']);
         Route::post('/agents/items/{id}/publish',  [\App\Http\Controllers\Api\Admin\AdminAgentsController::class, 'publish'])->middleware('throttle:20,1');
         Route::get ('/agents/connections',         [\App\Http\Controllers\Api\Admin\AdminAgentsController::class, 'connections']);
+        // TikTok: a person signs the shop's account in, and makes TikTok's required choices for every post.
+        Route::get   ('/agents/tiktok',            [\App\Http\Controllers\Api\Admin\AdminTikTokController::class, 'show']);
+        Route::get   ('/agents/tiktok/connect',    [\App\Http\Controllers\Api\Admin\AdminTikTokController::class, 'connect']);
+        Route::get   ('/agents/tiktok/callback',   [\App\Http\Controllers\Api\Admin\AdminTikTokController::class, 'callback']);
+        Route::delete('/agents/tiktok',            [\App\Http\Controllers\Api\Admin\AdminTikTokController::class, 'disconnect']);
+        Route::post  ('/agents/items/{id}/tiktok', [\App\Http\Controllers\Api\Admin\AdminTikTokController::class, 'post'])->middleware('throttle:10,1');
+        Route::get   ('/agents/items/{id}/tiktok', [\App\Http\Controllers\Api\Admin\AdminTikTokController::class, 'status']);
         // Reels: started here, then asked after until ready (a clip takes about a minute).
         Route::post  ('/agents/items/{id}/reel',   [\App\Http\Controllers\Api\Admin\AdminAgentsController::class, 'startReel'])->middleware('throttle:10,1');
         Route::get   ('/agents/items/{id}/reel',   [\App\Http\Controllers\Api\Admin\AdminAgentsController::class, 'reel']);
