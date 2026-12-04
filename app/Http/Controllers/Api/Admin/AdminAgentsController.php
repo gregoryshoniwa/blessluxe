@@ -66,14 +66,16 @@ class AdminAgentsController extends Controller
             'rejected' => ['rejected'],
         ];
         $tab = (string) $request->query('status', 'review');
-        $per = 12;
-        $page = max(1, (int) $request->query('page', 1));
+        $per = in_array((int) $request->query('per'), [10, 25, 50, 100], true) ? (int) $request->query('per') : 10;
         $q = ContentItem::whereIn('status', $groups[$tab] ?? $groups['review']);
         $total = (clone $q)->count();
+        $last = max(1, (int) ceil($total / $per));
+        $page = min($last, max(1, (int) $request->query('page', 1)));      // a page that no longer exists is the last one, not an empty list
 
         return [
             'items' => $q->orderByDesc('id')->offset(($page - 1) * $per)->limit($per)->get()->map(fn ($i) => self::shape($i))->all(),
-            'pagination' => ['page' => $page, 'last_page' => max(1, (int) ceil($total / $per)), 'total' => $total],
+            'pagination' => ['page' => $page, 'last_page' => $last, 'total' => $total, 'per' => $per,
+                'from' => $total ? ($page - 1) * $per + 1 : 0, 'to' => min($total, $page * $per)],
             'counts' => collect($groups)->map(fn ($statuses) => ContentItem::whereIn('status', $statuses)->count())->all(),
         ];
     }

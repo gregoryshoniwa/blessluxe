@@ -425,6 +425,27 @@ class AgentsTest extends TestCase
     }
 
     #[Test]
+    public function the_lists_are_paged_ten_at_a_time_and_say_where_you_are(): void
+    {
+        $this->staff();
+        foreach (range(1, 23) as $n) ContentItem::create(['status' => 'posted', 'subject_type' => 'product', 'subject_id' => "p$n", 'title' => "Post $n", 'variants' => []]);
+
+        $r = $this->getJson('/api/admin/agents/items?status=posted')->assertOk()->json();
+        $this->assertCount(10, $r['items']);
+        $this->assertSame(['page' => 1, 'last_page' => 3, 'total' => 23, 'per' => 10, 'from' => 1, 'to' => 10], $r['pagination']);
+        $this->assertSame('Post 23', $r['items'][0]['title']);                         // newest first
+
+        $r = $this->getJson('/api/admin/agents/items?status=posted&page=3')->json();
+        $this->assertCount(3, $r['items']);
+        $this->assertSame([21, 23], [$r['pagination']['from'], $r['pagination']['to']]);
+
+        // A bigger page when asked; a size that isn't offered falls back; a page past the end is the last one.
+        $this->assertCount(23, $this->getJson('/api/admin/agents/items?status=posted&per=25')->json('items'));
+        $this->assertSame(10, $this->getJson('/api/admin/agents/items?status=posted&per=5000')->json('pagination.per'));
+        $this->assertSame(3, $this->getJson('/api/admin/agents/items?status=posted&page=9')->json('pagination.page'));
+    }
+
+    #[Test]
     public function the_owners_own_model_picture_is_free_needs_the_not_a_real_person_tick_and_still_waits_for_a_yes(): void
     {
         $this->fakeAi([]);

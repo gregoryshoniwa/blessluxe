@@ -1,6 +1,7 @@
 <script>
 import { api } from '../../lib/api.js';
-import { Check, Clapperboard, Copy, Download, ImagePlus, PenLine, Play, RefreshCw, Send, UserPlus, X } from 'lucide-vue-next';
+import { Check, ChevronDown, Clapperboard, Copy, Download, ImagePlus, PenLine, Play, RefreshCw, Send, UserPlus, X } from 'lucide-vue-next';
+import QuickPager from '../components/QuickPager.vue';
 import TikTokPost from '../components/TikTokPost.vue';
 
 /**
@@ -17,11 +18,11 @@ const PLATFORM_NAMES = { instagram: 'Instagram', facebook: 'Facebook', tiktok: '
 
 export default {
     name: 'AdminAgents',
-    components: { Check, Clapperboard, Copy, Download, ImagePlus, PenLine, Play, RefreshCw, Send, TikTokPost, UserPlus, X },
+    components: { Check, ChevronDown, QuickPager, Clapperboard, Copy, Download, ImagePlus, PenLine, Play, RefreshCw, Send, TikTokPost, UserPlus, X },
     data() {
         return {
             state: null, form: null, saving: false, saved: false, error: '',
-            tab: 'review', items: [], counts: {}, pagination: null, page: 1, loading: true,
+            tab: 'review', items: [], counts: {}, pagination: null, page: 1, per: 10, loading: true,
             checking: false,
             // The shop's AI stylists
             personaForm: { open: false, name: '', gender: 'woman', look: '', voice: '', file: null, invented: false, busy: false, error: '' },
@@ -45,6 +46,9 @@ export default {
             const cap = (this.state?.settings.monthly_cap || 0) / 100;
             return cap > 0 ? Math.min(100, Math.round((this.state.spent / cap) * 100)) : 100;
         },
+        // Finished work is a LIST to look back through: one line each, opened when wanted. Work that is
+        // waiting for a decision stays open — it is what the page is for.
+        collapsible() { return ['posted', 'rejected'].includes(this.tab); },
         tabs() {
             return [['review', 'To review'], ['approved', 'Ready to post'], ['posted', 'Posted'], ['rejected', 'Turned down']];
         },
@@ -73,8 +77,9 @@ export default {
         async loadItems() {
             this.loading = true;
             try {
-                const r = await api.get(`/api/admin/agents/items?status=${this.tab}&page=${this.page}`);
+                const r = await api.get(`/api/admin/agents/items?status=${this.tab}&page=${this.page}&per=${this.per}`);
                 this.items = r.items; this.counts = r.counts; this.pagination = r.pagination;
+                this.page = r.pagination.page;
                 for (const i of this.items) this.ensureView(i);
             } finally { this.loading = false; }
         },
@@ -179,6 +184,9 @@ export default {
             this.tiktokTimers[item.id] = setTimeout(ask, 6000);
         },
 
+        isOpen(i) { return !this.collapsible || !!this.view[i.id]?.open || this.tiktokOpen === i.id; },
+        /** Where a finished draft went, for its one-line summary. */
+        wentTo(i) { return Object.entries(i.posts || {}).filter(([, p]) => p.status === 'posted').map(([p]) => PLATFORM_NAMES[p] || p); },
         ensureView(i) {
             this.watchReel(i);
             this.watchTikTok(i);
@@ -277,7 +285,7 @@ export default {
                 if (done.to_post?.length) this.autoPost(item, done.to_post);
                 this.items = this.items.filter((x) => x.id !== item.id);
                 v.rejecting = false; v.reason = '';
-                const r = await api.get(`/api/admin/agents/items?status=${this.tab}&page=${this.page}`);
+                const r = await api.get(`/api/admin/agents/items?status=${this.tab}&page=${this.page}&per=${this.per}`);
                 this.counts = r.counts; this.pagination = r.pagination;
                 if (!this.items.length) { this.items = r.items; for (const i of this.items) this.ensureView(i); }
             } catch (e) {
@@ -513,8 +521,25 @@ export default {
             {{ tab === 'review' ? 'No drafts are waiting. They arrive each morning once the agents are on, or press "Make today\'s drafts now".' : 'Nothing here yet.' }}
         </p>
 
-        <div class="space-y-5">
-            <article v-for="i in items" :key="i.id" class="bg-white border border-zinc-200 lg:grid lg:grid-cols-[300px_minmax(0,1fr)]">
+        <div :class="collapsible ? 'space-y-2' : 'space-y-5'">
+            <article v-for="i in items" :key="i.id" class="bg-white border border-zinc-200">
+                <!-- One line per finished draft; press it to open the whole thing. -->
+                <button v-if="collapsible" type="button" class="w-full flex items-center gap-3 px-3 py-2 text-left hover:bg-zinc-50" :aria-expanded="isOpen(i)" @click="view[i.id].open = !view[i.id].open">
+                    <img v-if="i.image_url" :src="i.image_url" alt="" loading="lazy" class="w-10 h-12 object-cover object-top bg-zinc-100 shrink-0" />
+                    <span v-else class="w-10 h-12 bg-zinc-100 shrink-0"></span>
+                    <span class="min-w-0 flex-1">
+                        <span class="block text-sm font-medium truncate">{{ i.title }}<span v-if="i.price" class="text-zinc-500 font-normal"> · {{ i.price }}</span></span>
+                        <span class="block text-xs text-zinc-500 truncate">
+                            {{ tab === 'posted' ? 'Posted' : 'Turned down' }} {{ when(i.posted_at || i.reviewed_at || i.created_at) }}
+                            <template v-if="wentTo(i).length"> · on {{ wentTo(i).join(', ') }}</template>
+                            <template v-else-if="tab === 'posted'"> · posted by hand</template>
+                            <template v-if="tab === 'posted' && state?.tiktok?.connected && !['posted', 'posting'].includes(i.posts.tiktok?.status)"> · <span class="text-amber-800">not on TikTok yet</span></template>
+                            <template v-if="tab === 'rejected' && i.reject_reason"> · {{ i.reject_reason }}</template>
+                        </span>
+                    </span>
+                    <ChevronDown :class="['w-4 h-4 text-zinc-500 shrink-0 transition-transform', isOpen(i) ? 'rotate-180' : '']" />
+                </button>
+                <div v-if="isOpen(i)" :class="['lg:grid lg:grid-cols-[300px_minmax(0,1fr)]', collapsible ? 'border-t border-zinc-200' : '']">
                 <!-- Picture -->
                 <div class="p-4 border-b lg:border-b-0 lg:border-r border-zinc-200">
                     <video v-if="i.video_status === 'ready' && view[i.id]?.showReel" :src="i.video_url" :poster="i.image_url" controls playsinline preload="metadata" class="w-full aspect-[9/16] bg-black"></video>
@@ -628,15 +653,12 @@ export default {
                         <button class="text-sm text-zinc-600 px-2 py-2" @click="view[i.id].rejecting = false">Cancel</button>
                     </div>
                 </div>
+                </div>
             </article>
         </div>
 
-        <div v-if="pagination && pagination.last_page > 1" class="flex items-center justify-between mt-4 text-sm">
-            <p class="text-zinc-500">Page {{ pagination.page }} of {{ pagination.last_page }}</p>
-            <div class="flex gap-2">
-                <button :disabled="page <= 1" class="border border-zinc-300 bg-white px-3 py-1 disabled:opacity-40" @click="page--; loadItems()">Newer</button>
-                <button :disabled="page >= pagination.last_page" class="border border-zinc-300 bg-white px-3 py-1 disabled:opacity-40" @click="page++; loadItems()">Older</button>
-            </div>
-        </div>
+        <QuickPager v-if="pagination && pagination.total" class="bg-white border border-zinc-200 mt-3"
+            :page="pagination.page" :last-page="pagination.last_page" :total="pagination.total" :from="pagination.from" :to="pagination.to" :per="per"
+            @page="page = $event; loadItems()" @per="per = $event; page = 1; loadItems()" />
     </div>
 </template>
