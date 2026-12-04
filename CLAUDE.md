@@ -280,6 +280,8 @@ The fixed nav entries and the footer's help/company links are staff-switched at 
 
 ### The home page
 
+**The hero** ([HeroSlideshow](resources/js/storefront/components/HeroSlideshow.vue)) puts a slide's words where staff chose (`text_align` left · center · right; the dark wash follows them) and shows "Welcome to BlessLuxe" only on a slide with no heading of its own. It advances every 7s and pauses only while the pointer is on the words or the controls, or a KEYBOARD user is inside it — never for the pointer merely being over the picture (the hero fills the screen, so it never moved on desktop) and never for a tapped arrow keeping focus (that stopped it for good on phones). Still for reduced motion and in a hidden tab.
+
 The hero, then a **pulse** (sold this week · series filling · closing today · new in · here now — only the ones that are true, each a link) over one ticker merging pieces sold and sizes taken in series; **Filling now** — the series nearest to shipping as rings, "one more" glowing; departments as tiles that say what's inside, plus a **fourth tile that follows the Hive switch** — The Hive (with the newest look's photo) once staff launch it at `/admin/content`, Series until then (curated affiliate shops get four departments). Tile arrows sit in the top-right corner so a long name can't push them off a narrow phone tile; New in (5 across, rising as they scroll in); Trending; Recently viewed. Every number is real.
 
 ### Breadcrumbs and the way back

@@ -10,7 +10,10 @@ import { ChevronLeft, ChevronRight } from 'lucide-vue-next';
  * and all, instead of an approximation that drifts.
  *
  * Behaviour people expect of a slideshow, and that accessibility asks for:
- *   - advances on its own, but pauses while hovered, focused, or in a hidden tab
+ *   - advances on its own, but pauses while the pointer is on the WORDS or the
+ *     controls, while a keyboard user is inside it, or in a hidden tab. Not
+ *     while the pointer is merely over the picture: the hero fills the screen,
+ *     so that paused it for nearly every desktop visitor — it never moved.
  *   - does NOT auto-advance for anyone who asked their device for less motion
  *   - swipe on touch, arrows + dots otherwise, arrow keys when focused
  */
@@ -28,7 +31,7 @@ export default {
         interval: { type: Number, default: 7000 },
     },
     data() {
-        return { index: 0, paused: false, timer: null, touchX: null, videoReady: false };
+        return { index: 0, hovering: false, focused: false, timer: null, touchX: null, videoReady: false };
     },
     computed: {
         list() {
@@ -36,6 +39,12 @@ export default {
             const src = this.slides.length ? this.slides : [{}];
             return src.map((s) => ({
                 key:       s.id || 'default',
+                // "Welcome to BlessLuxe" belongs to the shop's own default words. A slide
+                // staff gave a heading says what THEY wrote and nothing above it.
+                welcome:    !s.heading,
+                // Where staff put the words: left (default), center or right. The dark
+                // wash sits on the same side, so the words stay readable.
+                align:      ['center', 'right'].includes(s.text_align) ? s.text_align : 'left',
                 heading:    s.heading    || f.heading,
                 subheading: s.subheading || f.subheading,
                 ctaLabel:   s.cta_label  || f.ctaLabel,
@@ -49,6 +58,7 @@ export default {
             }));
         },
         many() { return this.list.length > 1; },
+        paused() { return this.hovering || this.focused; },
         reducedMotion() { return window.matchMedia?.('(prefers-reduced-motion: reduce)').matches; },
     },
     watch: {
@@ -71,7 +81,12 @@ export default {
         },
         go(step) { this.videoReady = false; this.index = (this.index + step + this.list.length) % this.list.length; },
         jump(i) { this.videoReady = false; this.index = i; this.restart(); },
-        pause(on) { this.paused = on; this.restart(); },
+        hover(on) { this.hovering = on; this.restart(); },
+        // Only a KEYBOARD user being inside pauses it. A tap or click on an arrow
+        // also focuses it, and on a phone nothing ever takes that focus away —
+        // one tap used to stop the slideshow for the rest of the visit.
+        focusIn(e) { this.focused = !!e.target.matches?.(':focus-visible'); this.restart(); },
+        focusOut() { this.focused = false; this.restart(); },
         onKey(e) {
             if (!this.many) return;
             if (e.key === 'ArrowLeft')  { this.go(-1); this.restart(); }
@@ -103,8 +118,7 @@ export default {
         :tabindex="many ? 0 : -1"
         :aria-roledescription="many ? 'carousel' : null"
         aria-label="Featured"
-        @mouseenter="pause(true)" @mouseleave="pause(false)"
-        @focusin="pause(true)" @focusout="pause(false)"
+        @focusin="focusIn" @focusout="focusOut"
         @keydown="onKey"
         @touchstart.passive="onTouchStart" @touchend.passive="onTouchEnd"
     >
@@ -138,13 +152,13 @@ export default {
                 </template>
                 <video v-else-if="s.type === 'video'" :src="s.src" :class="['absolute inset-0 w-full h-full object-cover', s.focus]" autoplay muted loop playsinline />
                 <img v-else :src="s.src" :alt="s.heading" :class="['absolute inset-0 w-full h-full object-cover', s.focus]" />
-                <div class="absolute inset-0 bg-gradient-to-r from-black/55 via-black/25 to-transparent"></div>
+                <div :class="['absolute inset-0', s.align === 'right' ? 'bg-gradient-to-l from-black/55 via-black/25 to-transparent' : s.align === 'center' ? 'bg-black/35' : 'bg-gradient-to-r from-black/55 via-black/25 to-transparent']"></div>
             </template>
 
             <!-- Copy -->
-            <div :class="['relative h-full flex items-center', preview ? 'px-[6%]' : 'max-w-[1600px] mx-auto px-[5%]']">
-                <div :class="[preview ? 'max-w-[75%]' : 'max-w-3xl', s.hasMedia && 'text-white']">
-                    <p :class="['font-script mb-2', preview ? 'text-lg' : 'text-4xl md:text-5xl mb-3', s.hasMedia ? 'text-white' : 'text-gold']">Welcome to BlessLuxe</p>
+            <div :class="['relative h-full flex items-center', s.align === 'right' ? 'justify-end text-right' : s.align === 'center' ? 'justify-center text-center' : '', preview ? 'px-[6%]' : 'max-w-[1600px] mx-auto px-[5%]']">
+                <div :class="[preview ? 'max-w-[75%]' : 'max-w-3xl', s.hasMedia && 'text-white']" @mouseenter="hover(true)" @mouseleave="hover(false)">
+                    <p v-if="s.welcome" :class="['font-script mb-2', preview ? 'text-lg' : 'text-4xl md:text-5xl mb-3', s.hasMedia ? 'text-white' : 'text-gold']">Welcome to BlessLuxe</p>
                     <component
                         :is="i === 0 ? 'h1' : 'h2'"
                         :class="['font-display tracking-tight', preview ? 'text-xl sm:text-2xl mb-1.5' : 'text-5xl md:text-7xl mb-4', s.hasMedia ? 'text-white' : 'text-black']"
@@ -164,10 +178,10 @@ export default {
 
         <!-- Controls -->
         <template v-if="many">
-            <button @click="go(-1); restart()" :class="['absolute left-2 sm:left-4 top-1/2 -translate-y-1/2 z-20 rounded-full bg-black/25 text-white hover:bg-black/45 backdrop-blur-sm inline-flex items-center justify-center transition-colors', preview ? 'w-7 h-7' : 'w-11 h-11']" aria-label="Previous slide">
+            <button @click="go(-1); restart()" @mouseenter="hover(true)" @mouseleave="hover(false)" :class="['absolute left-2 sm:left-4 top-1/2 -translate-y-1/2 z-20 rounded-full bg-black/25 text-white hover:bg-black/45 backdrop-blur-sm inline-flex items-center justify-center transition-colors', preview ? 'w-7 h-7' : 'w-11 h-11']" aria-label="Previous slide">
                 <ChevronLeft :class="preview ? 'w-4 h-4' : 'w-5 h-5'" />
             </button>
-            <button @click="go(1); restart()" :class="['absolute right-2 sm:right-4 top-1/2 -translate-y-1/2 z-20 rounded-full bg-black/25 text-white hover:bg-black/45 backdrop-blur-sm inline-flex items-center justify-center transition-colors', preview ? 'w-7 h-7' : 'w-11 h-11']" aria-label="Next slide">
+            <button @click="go(1); restart()" @mouseenter="hover(true)" @mouseleave="hover(false)" :class="['absolute right-2 sm:right-4 top-1/2 -translate-y-1/2 z-20 rounded-full bg-black/25 text-white hover:bg-black/45 backdrop-blur-sm inline-flex items-center justify-center transition-colors', preview ? 'w-7 h-7' : 'w-11 h-11']" aria-label="Next slide">
                 <ChevronRight :class="preview ? 'w-4 h-4' : 'w-5 h-5'" />
             </button>
             <div :class="['absolute left-0 right-0 z-20 flex justify-center gap-2', preview ? 'bottom-2' : 'bottom-6']">
