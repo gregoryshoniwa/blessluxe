@@ -566,6 +566,7 @@ Route::middleware('web')->prefix('admin')->group(function () {
         // AI pictures for the tiles and hero slides, and the library of those made before.
         Route::get   ('/site-pictures',           [\App\Http\Controllers\Api\Admin\SitePicturesController::class, 'index']);
         Route::post  ('/site-pictures',           [\App\Http\Controllers\Api\Admin\SitePicturesController::class, 'store']);
+        Route::post  ('/site-pictures/ideas',     [\App\Http\Controllers\Api\Admin\SitePicturesController::class, 'ideas']);
         Route::post  ('/site-pictures/{id}/tile', [\App\Http\Controllers\Api\Admin\SitePicturesController::class, 'useOnTile']);
         Route::delete('/site-pictures/{id}',      [\App\Http\Controllers\Api\Admin\SitePicturesController::class, 'destroy']);
 

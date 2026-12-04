@@ -46,6 +46,8 @@ class GeminiService
      * Each is overridable in .env.
      */
     public const PRICE_IN_PER_M = 0.30;
+    /** Google Search grounding: $14 per 1,000 searches after 5,000 free a month (Google's price page, 4 Dec 2026). We count it at full price. */
+    public const SEARCH_PER_QUERY = 0.014;
     public const PRICE_OUT_PER_M = 2.50;
     public const IMAGE_OUT_PER_M = 60.0;
 
@@ -160,7 +162,13 @@ class GeminiService
         if (! empty($opts['json_mode'])) {
             $payload['generationConfig']['responseMimeType'] = 'application/json';
         }
-        $res = $this->http(empty($opts['images']) ? 45 : 90)->post(
+        // `search` lets the model look things up on Google first (what is in
+        // fashion this month). Billed per search on top of the tokens — see
+        // SEARCH_PER_QUERY. Don't combine it with json_mode: ask for plain text.
+        if (! empty($opts['search'])) {
+            $payload['tools'] = [['google_search' => (object) []]];
+        }
+        $res = $this->http(empty($opts['images']) && empty($opts['search']) ? 45 : 90)->post(
             self::API_BASE . "/models/{$model}:generateContent",
             $payload,
         );
@@ -175,6 +183,13 @@ class GeminiService
             $in = (int) ($u['promptTokenCount'] ?? 0);
             $out = (int) ($u['candidatesTokenCount'] ?? 0) + (int) ($u['thoughtsTokenCount'] ?? 0);
             self::$lastUsage = ['in' => $in, 'out' => $out, 'cost' => self::priceTokens($in, $out)];
+            // Searches the model really ran. Google's list is not its billing count
+            // (it bills every query, cited or not), so this is our best figure.
+            $searches = count($data['candidates'][0]['groundingMetadata']['webSearchQueries'] ?? []);
+            if ($searches) {
+                self::$lastUsage['searches'] = $searches;
+                self::$lastUsage['cost'] += $searches * (float) env('AI_SEARCH_PER_QUERY', self::SEARCH_PER_QUERY);
+            }
         } else {
             self::$lastUsage = ['in' => 0, 'out' => 0, 'cost' => (float) env('AI_COST_TEXT_CALL', 0.002)];
         }

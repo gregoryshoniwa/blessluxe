@@ -12,15 +12,16 @@
 import { api } from '../../lib/api.js';
 import { confirmDialog, toast } from '../../lib/dialog.js';
 import IconButton from './IconButton.vue';
-import { Sparkles, Trash2, X, Check } from 'lucide-vue-next';
+import { Sparkles, Trash2, X, Check, Lightbulb } from 'lucide-vue-next';
 
 export default {
     name: 'SitePictures',
-    components: { IconButton, Sparkles, Trash2, X, Check },
+    components: { IconButton, Sparkles, Trash2, X, Check, Lightbulb },
     props: {
         shape:      { type: String, default: '3:4' },      // what this place needs
         suggestion: { type: String, default: '' },         // a starting description staff can change
         forLabel:   { type: String, default: '' },         // "the Women tile", "this slide"
+        tileKey:    { type: String, default: '' },         // which tile, so ideas are written from what is in that section
         busy:       { type: Boolean, default: false },     // the parent is saving a pick
     },
     emits: ['pick', 'close'],
@@ -36,6 +37,10 @@ export default {
             spent: 0,
             ready: true,
             everyShape: false,      // also show pictures made for the other shape
+            ideas: [],              // descriptions the AI wrote to choose from
+            ideasNote: '',
+            thinking: false,
+            trends: false,          // look at what is in fashion online first
         };
     },
     computed: {
@@ -59,6 +64,19 @@ export default {
                 this.ready = d.ready;
             } catch { this.error = 'Could not load the pictures made before.'; }
             finally { this.loading = false; }
+        },
+        /** Words only — nothing is rendered. Staff pick one, change it if they like, then press Make. */
+        async writeIdeas() {
+            if (this.thinking) return;
+            this.thinking = true; this.error = '';
+            try {
+                const d = await api.post('/api/admin/site-pictures/ideas', { shape: this.shape, key: this.tileKey || null, trends: this.trends });
+                this.ideas = d.ideas;
+                const from = d.based_on ? `from ${d.based_on} piece${d.based_on === 1 ? '' : 's'} in this section` : 'from what this section is for (it has no pieces yet)';
+                const web = this.trends ? (d.searched ? ` and ${d.searched} search${d.searched === 1 ? '' : 'es'} of what is in fashion now` : ' — it did not search online this time') : '';
+                this.ideasNote = `Written ${from}${web}. Cost $${d.cost.toFixed(4)}.`;
+            } catch (e) { this.error = e?.payload?.error || 'The ideas could not be written.'; }
+            finally { this.thinking = false; }
         },
         async make() {
             if (this.making || this.prompt.trim().length < 10) return;
@@ -99,7 +117,24 @@ export default {
         <textarea id="site-picture-prompt" v-model="prompt" rows="3" maxlength="1500" :disabled="making"
             placeholder="Who or what is in it, what they wear, where, the light…"
             class="w-full border border-zinc-300 bg-white px-3 py-2 text-sm"></textarea>
-        <p class="text-xs text-zinc-500 mt-1">
+        <div class="flex flex-wrap items-center gap-x-4 gap-y-2 mt-2">
+            <button @click="writeIdeas" :disabled="thinking || !ready" class="border border-gold text-gold-dark px-3 py-2 text-xs font-semibold tracking-widest uppercase hover:bg-gold hover:text-white disabled:opacity-50 inline-flex items-center gap-2">
+                <Lightbulb class="w-4 h-4" /> {{ thinking ? 'Writing ideas…' : (ideas.length ? 'Write three more' : 'Write ideas for me') }}
+            </button>
+            <label class="text-xs text-zinc-600 inline-flex items-center gap-2 cursor-pointer">
+                <input type="checkbox" v-model="trends" class="accent-gold" /> Also look at what's in fashion online now
+            </label>
+            <span class="text-xs text-zinc-500">Words only — under a cent{{ trends ? ', plus about 1–3¢ for the searches' : '' }}.</span>
+        </div>
+        <div v-if="ideas.length" class="mt-3 grid gap-2 md:grid-cols-3">
+            <button v-for="(idea, i) in ideas" :key="i" @click="prompt = idea" :aria-pressed="prompt === idea"
+                :class="['text-left text-sm p-3 border bg-white hover:border-gold', prompt === idea ? 'border-gold ring-1 ring-gold' : 'border-zinc-300']">
+                <span class="block text-[10px] tracking-widest uppercase text-zinc-500 mb-1">Idea {{ i + 1 }}{{ prompt === idea ? ' · in the box' : ' · tap to use' }}</span>
+                {{ idea }}
+            </button>
+        </div>
+        <p v-if="ideasNote" class="text-xs text-zinc-500 mt-2">{{ ideasNote }}</p>
+        <p class="text-xs text-zinc-500 mt-3">
             It is made {{ shape === '3:4' ? 'portrait (3:4) to fit a tile' : 'wide (16:9) to fit the hero' }}, in the shop's own style, with no writing on it.
             These are mood pictures — the clothes in them are invented, not pieces from the shop. People shown are always adults.
         </p>

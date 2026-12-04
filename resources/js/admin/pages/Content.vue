@@ -251,7 +251,7 @@ export default {
                             Make with AI or reuse one
                         </button>
                     </div>
-                    <SitePictures v-if="aiTile === t.key" class="mt-4" shape="3:4" :suggestion="tileIdea(t)" :for-label="`the ${t.label} tile`" :busy="tileBusy === t.key"
+                    <SitePictures v-if="aiTile === t.key" class="mt-4" shape="3:4" :suggestion="tileIdea(t)" :for-label="`the ${t.label} tile`" :tile-key="t.key" :busy="tileBusy === t.key"
                         @pick="useOnTile(t, $event)" @close="aiTile = ''" />
                 </div>
             </div>

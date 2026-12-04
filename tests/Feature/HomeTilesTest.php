@@ -107,4 +107,62 @@ class HomeTilesTest extends TestCase
         Storage::disk('public')->assertMissing($file);
         $this->assertSame([], $this->getJson('/api/admin/site-pictures')->json('pictures'));
     }
+
+    #[Test]
+    public function picture_ideas_are_written_from_what_is_in_that_section_and_only_search_online_when_asked(): void
+    {
+        DB::table('headings')->insert([
+            ['id' => 'head_m', 'name' => 'Men', 'handle' => 'men', 'rank' => 1, 'created_at' => now(), 'updated_at' => now()],
+            ['id' => 'head_k', 'name' => 'Children', 'handle' => 'children', 'rank' => 2, 'created_at' => now(), 'updated_at' => now()],
+        ]);
+        DB::table('catalogues')->insert(['id' => 'c_suits', 'heading_id' => 'head_m', 'name' => 'Suits', 'handle' => 'suits', 'rank' => 1, 'created_at' => now(), 'updated_at' => now()]);
+        foreach ([['p_suit', 'Checked Three-Piece Suit', 'published', true], ['p_draft', 'Unreleased Tuxedo', 'draft', true], ['p_dress', 'Satin Peplum Dress', 'published', false]] as [$id, $title, $status, $men]) {
+            DB::table('products')->insert(['id' => $id, 'title' => $title, 'handle' => $id, 'status' => $status, 'created_at' => now(), 'updated_at' => now()]);
+            if ($men) DB::table('product_catalogue_map')->insert(['product_id' => $id, 'catalogue_id' => 'c_suits']);
+        }
+        $this->actingAs(User::factory()->create(), 'web');
+        $this->app->bind(\App\Services\AI\GeminiService::class, fn () => new \App\Services\AI\GeminiService('test-key'));
+
+        $sent = [];
+        \Illuminate\Support\Facades\Http::fake(function ($request) use (&$sent) {
+            $sent[] = $request->data();
+            $searching = isset($request->data()['tools']);
+
+            return \Illuminate\Support\Facades\Http::response([
+                'candidates' => [[
+                    'content' => ['parts' => [['text' => "Here you go:\n1. **A man** in a checked three-piece suit stands in a bright atrium, morning light across the lapels. [1]\n2. A man in a cream linen suit walks a jacaranda-lined street at dusk, jacket over one shoulder.\n3. A man adjusts his cuff beside a tall window, charcoal wool catching soft grey daylight."]]],
+                    'groundingMetadata' => $searching ? ['webSearchQueries' => ['menswear trends', 'occasion wear colours']] : [],
+                ]],
+                'usageMetadata' => ['promptTokenCount' => 500, 'candidatesTokenCount' => 200],
+            ]);
+        });
+
+        // The Men tile: written from the pieces really on sale there — not a draft, not another department's.
+        $r = $this->postJson('/api/admin/site-pictures/ideas', ['shape' => '3:4', 'key' => 'heading:head_m'])->assertOk()->json();
+        $this->assertCount(3, $r['ideas']);
+        $this->assertSame('A man in a checked three-piece suit stands in a bright atrium, morning light across the lapels.', $r['ideas'][0]);   // markdown and citation marks removed
+        $this->assertSame([1, 0], [$r['based_on'], $r['searched']]);
+        $asked = $sent[0]['contents'][0]['parts'][0]['text'];
+        $this->assertStringContainsString('Checked Three-Piece Suit', $asked);
+        $this->assertStringNotContainsString('Unreleased Tuxedo', $asked);
+        $this->assertStringNotContainsString('Satin Peplum Dress', $asked);
+        $this->assertArrayNotHasKey('tools', $sent[0]);                                    // no search unless asked
+        $plain = $r['cost'];
+
+        // Asked to look online: the search tool is switched on, and each search is counted in the cost.
+        $r = $this->postJson('/api/admin/site-pictures/ideas', ['shape' => '16:9', 'trends' => true])->assertOk()->json();
+        $this->assertArrayHasKey('google_search', $sent[1]['tools'][0]);
+        $this->assertSame(2, $r['searched']);
+        $this->assertEqualsWithDelta($plain + 2 * \App\Services\AI\GeminiService::SEARCH_PER_QUERY, $r['cost'], 0.0002);
+        $this->assertSame(2, $r['based_on']);                                              // the hero draws on the whole shop
+
+        // A children's section is told to describe the clothes, never a child.
+        $this->postJson('/api/admin/site-pictures/ideas', ['shape' => '3:4', 'key' => 'heading:head_k'])->assertOk();
+        $this->assertStringContainsString('never describe a child', $sent[2]['system_instruction']['parts'][0]['text']);
+        $this->assertStringNotContainsString('never describe a child', $sent[0]['system_instruction']['parts'][0]['text']);
+
+        // Nothing here renders a picture or saves anything.
+        $this->assertSame(0, DB::table('site_pictures')->count());
+        $this->postJson('/api/admin/site-pictures/ideas', ['shape' => '3:4', 'key' => 'heading:nope'])->assertStatus(422);
+    }
 }

@@ -86,6 +86,86 @@ class SitePictures
         return self::shape(DB::table('site_pictures')->where('id', $id)->first(), self::inUse());
     }
 
+    /**
+     * Three descriptions staff can pick from, written from what is REALLY in that
+     * section of the shop (the pieces filed there, newest first) — and, when asked,
+     * from what is in fashion online this month. Words only: nothing is rendered,
+     * so this costs a fraction of a cent (plus Google's fee per search).
+     *
+     * @return array{ideas: string[], cost: float, searched: int, based_on: int}
+     */
+    public static function ideas(string $shape, ?string $tileKey, bool $trends): array
+    {
+        [$section, $pieces, $kids] = self::sectionFacts($tileKey);
+
+        $system = "You are the creative director of BLESSLUXE, a luxury African fashion house in Zimbabwe, briefing an AI image model. "
+            . "Write exactly THREE different picture descriptions for the section named below. Each is one paragraph of 45-70 words describing ONE photograph: "
+            . "who or what is in it, what is worn (cut, colour, fabric — drawn from the shop's own pieces listed, never copied word for word), the place, the light, the mood, and the framing. "
+            . "Make the three clearly different from each other in setting and mood. World-class editorial quality: specific and visual, no vague praise, no hype words. "
+            . "Rules: every person is a grown woman or man — say \"a woman\" or \"a man\", never the word \"adult\"; describe the composition in plain words without quoting ratios or the word \"banner\"; never name a real person, celebrity, designer or brand; no text or logos in the picture. "
+            . ($kids ? "This is a CHILDREN'S section: never describe a child or any person — describe the garments themselves, beautifully styled (flat-lay, on a hanger, on a chair). " : '')
+            . self::FRAMING[$shape] . ' '
+            . ($trends ? "First search Google for what is current in occasion wear and African fashion for " . now()->format('F Y') . " (colours, cuts, fabrics, styling), and let what you find shape the three — but describe it, don't cite it. " : '')
+            . "Answer with the three descriptions only, as lines starting \"1.\", \"2.\" and \"3.\" — no titles, no markdown, no sources, nothing before or after.";
+
+        $user = "Section: {$section}\nMonth: " . now()->format('F Y') . " (summer and the festive season in Zimbabwe when it is November-February)\n\n"
+            . ($pieces ? "Pieces in this section right now:\n- " . implode("\n- ", $pieces) : 'There are no pieces in this section yet — write for what the section is for.');
+
+        GeminiService::$usageContext = ['surface' => 'site-pictures'];
+        $text = app(GeminiService::class)->generateText($system, $user, ['temperature' => 0.9, 'max_output_tokens' => 1200, 'search' => $trends]);
+        $usage = GeminiService::$lastUsage;
+
+        // Take the numbered paragraphs; drop markdown, citation marks like [1], and anything that isn't one.
+        $ideas = [];
+        foreach (preg_split('/\R+(?=\s*\d[.)])/', trim($text)) as $part) {
+            if (! preg_match('/^\s*\d[.)]\s*(.+)$/s', $part, $m)) continue;
+            $idea = trim(preg_replace(['/\[[\d,\s]+\]/', '/[*_#`]+/', '/\s+/'], ['', '', ' '], $m[1]));
+            if (mb_strlen($idea) >= 40) $ideas[] = mb_substr($idea, 0, 1400);
+        }
+        if (! $ideas) throw new \RuntimeException('No usable ideas came back. Try again.');
+
+        return ['ideas' => array_slice($ideas, 0, 3), 'cost' => round($usage['cost'] ?? 0, 4), 'searched' => (int) ($usage['searches'] ?? 0), 'based_on' => count($pieces)];
+    }
+
+    /**
+     * What a section is and what is in it. A department's pieces include those
+     * sold only as a series — it is still what the department looks like.
+     *
+     * @return array{0: string, 1: string[], 2: bool}  name, pieces, is it a children's section
+     */
+    private static function sectionFacts(?string $tileKey): array
+    {
+        // `tap`, not `when`: handed a closure as its condition, `when` runs it once to
+        // evaluate it and again as the callback — the filter would be applied twice.
+        $pieces = fn (?\Closure $scope) => DB::table('products as p')->where('p.status', 'published')
+            ->tap(fn ($q) => $scope ? $scope($q) : null)->orderByDesc('p.created_at')->limit(14)->get(['p.title', 'p.description'])
+            ->map(fn ($p) => trim($p->title . ($p->description ? ' — ' . Str::limit(trim(preg_replace('/\s+/', ' ', strip_tags($p->description))), 110) : '')))
+            ->unique()->values()->all();
+
+        if ($tileKey && str_starts_with($tileKey, 'heading:')) {
+            $heading = DB::table('headings')->where('id', substr($tileKey, 8))->first(['id', 'name']);
+            if ($heading) {
+                $in = fn ($q) => $q->whereExists(fn ($e) => $e->selectRaw('1')->from('product_catalogue_map as m')
+                    ->join('catalogues as c', 'c.id', '=', 'm.catalogue_id')->whereColumn('m.product_id', 'p.id')->where('c.heading_id', $heading->id));
+
+                return ["the {$heading->name} department tile on the home page", $pieces($in), (bool) preg_match('/child|kid|girl|boy|baby/i', $heading->name)];
+            }
+        }
+        if ($tileKey === 'series') {
+            // Through the sizes, as the series listing does — a series' pieces are its slots' products.
+            $open = fn ($q) => $q->whereExists(fn ($e) => $e->selectRaw('1')->from('pack_slots as s')
+                ->join('product_variants as v', 'v.id', '=', 's.variant_id')->join('pack_campaigns as c', 'c.id', '=', 's.pack_campaign_id')
+                ->whereColumn('v.product_id', 'p.id')->where('c.status', 'open')->whereNull('c.deleted_at')->whereNull('s.deleted_at'));
+
+            return ['the Series tile on the home page — group buys, where friends each claim a size of the same piece and it ships when every size is taken', $pieces($open), false];
+        }
+        if ($tileKey === 'hive') {
+            return ["the Hive tile on the home page — the shop's community, where members share how they wear their pieces", $pieces(null), false];
+        }
+
+        return ['the hero banner at the top of the home page — the first thing every visitor sees', $pieces(null), false];
+    }
+
     public static function find(string $id): ?object
     {
         return DB::table('site_pictures')->where('id', $id)->first();

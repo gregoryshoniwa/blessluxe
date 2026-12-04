@@ -38,6 +38,32 @@ class SitePicturesController extends Controller
     }
 
     /**
+     * POST /api/admin/site-pictures/ideas  { shape, key?, trends? } — three descriptions
+     * written from what is in that section (and, if asked, what is in fashion online).
+     * Words only; staff pick one, change it, and only then press Make.
+     */
+    public function ideas(Request $request)
+    {
+        $data = $request->validate([
+            'shape'  => ['required', Rule::in(SitePictures::SHAPES)],
+            'key'    => ['nullable', 'string', 'max:80'],
+            'trends' => ['nullable', 'boolean'],
+        ]);
+        if (! app(\App\Services\AI\GeminiService::class)->isConfigured()) {
+            return response()->json(['error' => 'AI ideas need the Google AI key, which is not set here.'], 503);
+        }
+        if (! empty($data['key']) && ! HomeTiles::validKey($data['key'])) return response()->json(['error' => 'No such tile.'], 422);
+
+        try {
+            return SitePictures::ideas($data['shape'], $data['key'] ?? null, (bool) ($data['trends'] ?? false));
+        } catch (\Throwable $e) {
+            report($e);
+
+            return response()->json(['error' => 'The ideas could not be written: ' . $e->getMessage()], 502);
+        }
+    }
+
+    /**
      * POST /api/admin/site-pictures/{id}/tile  { key } — show a library picture on a tile.
      * The browser names the picture by id; the address comes from our own row.
      */
