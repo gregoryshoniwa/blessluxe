@@ -76,7 +76,9 @@ class Studio
     private static function prompt(ContentItem $item, bool $man, bool $withFace = false): string
     {
         $who = $withFace
-            ? 'The person in the SECOND reference photo — the same face, hair, skin tone and build, recognisably the same person —'
+            // Her reference may be one portrait or a character SHEET (several views, close-ups, labels, a
+            // swatch strip) the owner uploaded: it says who she is and nothing else about the picture.
+            ? 'The person shown in the SECOND reference — the same face, hair, skin tone and build, recognisably the same person. (That reference may be a single portrait or a character sheet with several views and labels of ONE person: use it ONLY to know who the person is. Do not copy its layout, panels, text, background, pose or anything they wear in it.) That person, dressed ONLY in the garment described next, with whatever plain, modest pieces are needed to complete the outfit,'
             : ($man ? 'a Zimbabwean man in his late twenties or thirties' : 'a Zimbabwean woman in her late twenties or thirties');
         $scene = $item->image_brief ?: 'A calm, elegant setting in soft natural light.';
 

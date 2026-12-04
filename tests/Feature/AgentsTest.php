@@ -37,7 +37,9 @@ class AgentsTest extends TestCase
     {
         parent::setUp();
         Storage::fake('public');
-        config(['media.disk' => null, 'app.url' => 'https://shop.test', 'services.google_ai.key' => 'k']);
+        // No real credentials from this machine's .env: a test that needs Meta sets its own (fakeMeta).
+        config(['media.disk' => null, 'app.url' => 'https://shop.test', 'services.google_ai.key' => 'k', 'services.meta_social.token' => null, 'services.meta_social.page_id' => null,
+            'services.tiktok.client_key' => null, 'services.tiktok.client_secret' => null]);
         putenv('GOOGLE_AI_API_KEY=test-key');
         $_ENV['GOOGLE_AI_API_KEY'] = $_SERVER['GOOGLE_AI_API_KEY'] = 'test-key';
     }
@@ -421,6 +423,31 @@ class AgentsTest extends TestCase
     }
 
     #[Test]
+    public function the_owners_own_model_picture_is_free_needs_the_not_a_real_person_tick_and_still_waits_for_a_yes(): void
+    {
+        $this->fakeAi([]);
+        $this->staff();
+        $p = $this->postJson('/api/admin/agents/personas', ['name' => 'Rudo', 'gender' => 'woman', 'look' => 'The model shown in the uploaded reference picture.'])->assertOk()->json('persona');
+        $sheet = fn () => \Illuminate\Http\UploadedFile::fake()->image('sheet.jpg', 1200, 1300);
+
+        // Not without the tick that she is AI-made and nobody real; not a file that isn't a picture.
+        $this->post("/api/admin/agents/personas/{$p['id']}/upload", ['image' => $sheet()], ['Accept' => 'application/json'])->assertStatus(422)->assertJsonValidationErrors('invented');
+        $this->post("/api/admin/agents/personas/{$p['id']}/upload", ['image' => \Illuminate\Http\UploadedFile::fake()->create('x.pdf', 10), 'invented' => '1'], ['Accept' => 'application/json'])->assertStatus(422);
+
+        // The agents are switched OFF and nothing is spent: an upload generates nothing.
+        $up = $this->post("/api/admin/agents/personas/{$p['id']}/upload", ['image' => $sheet(), 'invented' => '1'], ['Accept' => 'application/json'])->assertOk()->json('persona');
+        $this->assertNotNull($up['preview_url']);
+        $this->assertNull($up['portrait_url']);                                 // a preview, like any portrait
+        $this->assertSame('draft', $up['status']);
+        $this->assertCount(0, Http::recorded());
+        $this->assertCount(0, \App\Services\Agents\Personas::active());        // nothing uses her yet
+
+        $ok = $this->postJson("/api/admin/agents/personas/{$p['id']}/approve")->assertOk()->json('persona');
+        $this->assertSame([$up['preview_url'], 'active'], [$ok['portrait_url'], $ok['status']]);
+        $this->assertCount(1, \App\Services\Agents\Personas::active());
+    }
+
+    #[Test]
     public function a_stylist_is_only_used_once_a_person_has_approved_her_face(): void
     {
         Agents::setConfig(['enabled' => true]);
@@ -473,7 +500,7 @@ class AgentsTest extends TestCase
         // The Studio was given the piece AND her portrait; the Writer was told who is showing it.
         $render = collect(Http::recorded())->map(fn ($p) => $p[0])->first(fn (Sent $r) => str_contains($r->url(), 'flash-image'));
         $this->assertCount(2, array_filter($render->data()['contents'][0]['parts'], fn ($part) => isset($part['inlineData'])));
-        $this->assertStringContainsString('SECOND reference photo', json_encode($render->data()));
+        $this->assertStringContainsString('SECOND reference', json_encode($render->data()));
         $this->assertStringContainsString("Tari, BLESSLUXE's AI stylist", json_encode($this->textCalls()[1]->data()));
         // Every platform's text names her as what she is — put there by code, not left to the model.
         $line = \App\Services\Agents\Personas::line(\App\Models\Persona::first());

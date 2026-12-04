@@ -274,6 +274,25 @@ class AdminAgentsController extends Controller
         return ['persona' => self::personaShape($p->fresh())] + self::state();
     }
 
+    /**
+     * POST /api/admin/agents/personas/{id}/upload { image, invented } — the owner's own model picture
+     * or character sheet. Free. Only with the tick that it is AI-made and nobody real; it still waits
+     * for "yes, that is her" before anything uses it.
+     */
+    public function uploadPortrait(Request $request, string $id)
+    {
+        $p = Persona::findOrFail($id);
+        $request->validate([
+            'image'    => ['required', 'file', 'image', 'mimes:jpg,jpeg,png,webp', 'max:10240'],
+            'invented' => ['accepted'],
+        ], ['invented.accepted' => 'Tick the box to confirm this is an AI-made model and not a photo of a real person.']);
+
+        Personas::upload($p, $request->file('image'));
+        \Illuminate\Support\Facades\Log::info('[agents] a model picture was uploaded', ['persona' => (string) $p->id, 'by' => Auth::guard('web')->user()?->email]);
+
+        return ['persona' => self::personaShape($p->fresh())] + self::state();
+    }
+
     /** POST /api/admin/agents/personas/{id}/approve — "yes, that is her". */
     public function approvePortrait(string $id)
     {

@@ -22,7 +22,10 @@ use Illuminate\Support\Str;
  *    unlabelled one risks the account.
  *  - SHE IS NOBODY. The portrait prompt asks for an invented person and the
  *    form says not to describe a real one. Never build a persona from a
- *    customer's, a model's or a celebrity's photo.
+ *    customer's, a model's or a celebrity's photo. The owner may UPLOAD a
+ *    model made elsewhere (an AI character sheet: several views of one
+ *    invented person) — only by ticking that it is AI-made and not a photo of
+ *    a real person, and who ticked it is kept (`upload()`).
  *  - SHE NEVER BOUGHT ANYTHING. A persona shows a piece; she does not review
  *    it, rate it or post a try-on. The Writer is told so.
  *  - ONE FACE, APPROVED BY A PERSON. A portrait is a PREVIEW until the owner
@@ -101,6 +104,18 @@ TXT;
         $p->update(['preview_url' => Media::putRender(self::FOLDER . '/' . $p->id, $out)]);
 
         return (float) (GeminiService::$lastUsage['cost'] ?? 0);
+    }
+
+    /**
+     * The owner's own model: a picture, or a character sheet with several views,
+     * made elsewhere. Free — nothing is generated. It arrives as a PREVIEW like
+     * any other portrait, so the same "yes, that is her" stands between it and
+     * a post. The Studio is told a reference may be a sheet (see Studio::prompt).
+     */
+    public static function upload(Persona $p, \Illuminate\Http\UploadedFile $file): void
+    {
+        if ($p->preview_url) Media::delete($p->preview_url);
+        $p->update(['preview_url' => Media::upload($file, self::FOLDER . '/' . $p->id)]);
     }
 
     /** "Yes, that is her": the preview becomes the face. The face she had, if any, is thrown away. */

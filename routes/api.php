@@ -541,6 +541,7 @@ Route::middleware('web')->prefix('admin')->group(function () {
         Route::post('/agents/personas',                [\App\Http\Controllers\Api\Admin\AdminAgentsController::class, 'storePersona']);
         Route::put ('/agents/personas/{id}',           [\App\Http\Controllers\Api\Admin\AdminAgentsController::class, 'updatePersona']);
         Route::post('/agents/personas/{id}/portrait',  [\App\Http\Controllers\Api\Admin\AdminAgentsController::class, 'portrait'])->middleware('throttle:10,1');
+        Route::post('/agents/personas/{id}/upload',    [\App\Http\Controllers\Api\Admin\AdminAgentsController::class, 'uploadPortrait']);
         Route::post('/agents/personas/{id}/approve',   [\App\Http\Controllers\Api\Admin\AdminAgentsController::class, 'approvePortrait']);
 
         // WhatsApp: the staff inbox and the templates a chat may be opened with.
