@@ -534,7 +534,7 @@ export default {
                         </li>
                     </ul>
 
-                    <TikTokPost v-if="tiktokOpen === i.id && i.status === 'approved'" :item="i" @close="tiktokOpen = ''" @done="tiktokDone(i, $event)" />
+                    <TikTokPost v-if="tiktokOpen === i.id && ['approved', 'posted'].includes(i.status)" :item="i" @close="tiktokOpen = ''" @done="tiktokDone(i, $event)" />
 
                     <!-- Actions -->
                     <p v-if="view[i.id]?.busy" class="text-sm text-zinc-600 flex items-center gap-2"><RefreshCw class="w-4 h-4 animate-spin" /> {{ view[i.id].busy }}</p>
@@ -547,6 +547,12 @@ export default {
                             <button class="border border-zinc-300 px-3 py-2 text-sm hover:bg-zinc-50 flex items-center gap-1.5 disabled:opacity-40" :disabled="!state?.settings.enabled" @click="redo(i, 'picture')"><ImagePlus class="w-4 h-4" /> New picture</button>
                             <button class="border border-zinc-300 px-3 py-2 text-sm hover:bg-zinc-50 flex items-center gap-1.5 disabled:opacity-40" :disabled="!state?.settings.enabled" @click="redo(i, 'words')"><PenLine class="w-4 h-4" /> Rewrite</button>
                         </template>
+                        <!-- TikTok is offered on a draft that is ready AND on one already posted elsewhere: with "post the
+                             moment I approve" ticked for Facebook and Instagram, an approved draft goes straight to Posted,
+                             and TikTok — which always needs a person's choices — would otherwise never be offered. -->
+                        <button v-if="['approved', 'posted'].includes(i.status) && state?.tiktok?.connected && !['posted', 'posting'].includes(i.posts.tiktok?.status) && tiktokOpen !== i.id" class="bg-black text-white px-3 py-2 text-sm flex items-center gap-1.5" @click="tiktokOpen = i.id">
+                            <Send class="w-4 h-4" /> {{ i.posts.tiktok?.status === 'failed' ? 'Try TikTok again' : `Post ${i.video_status === 'ready' ? 'the reel ' : ''}to TikTok…` }}
+                        </button>
                         <template v-if="i.status === 'approved'">
                             <template v-for="p in ['facebook', 'instagram']" :key="p">
                                 <button v-if="i.variants[p] && i.posts[p]?.status !== 'posted'" class="bg-gold text-white px-3 py-2 text-sm flex items-center gap-1.5 disabled:opacity-40"
@@ -554,9 +560,6 @@ export default {
                                     <Send class="w-4 h-4" /> {{ i.posts[p]?.status === 'failed' ? `Try ${PLATFORM_NAMES[p]} again` : i.posts[p]?.status === 'posting' ? `Finish posting to ${PLATFORM_NAMES[p]}` : `Post ${i.video_status === 'ready' ? 'the reel ' : ''}to ${PLATFORM_NAMES[p]}` }}
                                 </button>
                             </template>
-                            <button v-if="state?.tiktok?.connected && !['posted', 'posting'].includes(i.posts.tiktok?.status) && tiktokOpen !== i.id" class="bg-black text-white px-3 py-2 text-sm flex items-center gap-1.5" @click="tiktokOpen = i.id">
-                                <Send class="w-4 h-4" /> {{ i.posts.tiktok?.status === 'failed' ? 'Try TikTok again' : `Post ${i.video_status === 'ready' ? 'the reel ' : ''}to TikTok…` }}
-                            </button>
                             <button class="border border-zinc-300 px-3 py-2 text-sm hover:bg-zinc-50 flex items-center gap-1.5" @click="decide(i, 'posted')"><Check class="w-4 h-4" /> I've posted it myself</button>
                             <button class="border border-zinc-300 px-3 py-2 text-sm hover:bg-zinc-50" @click="decide(i, 'reopen')">Back to review</button>
                         </template>
