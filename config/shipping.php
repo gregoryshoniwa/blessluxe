@@ -26,6 +26,12 @@ return [
     // Anything else is treated as international.
     'domestic_country' => 'ZW',
 
+    // WHERE WE DELIVER — ISO codes, comma-separated. Zimbabwe only to start with (the owner's
+    // choice, Dec 2026): anyone anywhere can browse and pay, but an order's address, and an
+    // address saved to an account, must be in one of these. Opening a country is adding its code
+    // here (SHIP_TO_COUNTRIES=ZW,ZA) — the checkout, the address book and the server all follow.
+    'deliver_to' => array_values(array_filter(array_map(fn ($c) => strtoupper(trim($c)), explode(',', (string) env('SHIP_TO_COUNTRIES', 'ZW'))))),
+
     // Half-width of the estimated window, in days: an estimate of day 7 with a
     // spread of 2 renders as "between day 5 and day 9".
     'estimate_spread_days' => 2,

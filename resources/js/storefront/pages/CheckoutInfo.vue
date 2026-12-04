@@ -41,6 +41,7 @@ export default {
             deliveryMethods: [
                 { id: 'standard', label: 'Standard delivery', detail: '3–5 business days', price: 'Free' },
             ],
+            deliverTo: [{ code: 'ZW', name: 'Zimbabwe' }],   // where an order may go (the server's list)
             cart: null,
             savedAddresses: [],
             selectedAddressId: '',      // '' = the typed address below
@@ -93,7 +94,11 @@ export default {
         },
         addressComplete() {
             const a = this.shippingAddress;
-            return !!(a.address1 && a.city);
+            return !!(a.address1 && a.city) && this.deliversTo(a.country);
+        },
+        deliveryPlaces() {
+            const names = this.deliverTo.map((c) => c.name);
+            return names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0];
         },
         contactSummary() {
             const name = [this.first_name, this.last_name].filter(Boolean).join(' ');
@@ -107,10 +112,14 @@ export default {
         },
     },
     async mounted() {
-        const [meRes, cartRes] = await Promise.all([
+        const [meRes, cartRes, shop] = await Promise.all([
             api.get('/api/account/me').catch(() => ({ customer: null })),
             api.get('/api/store/cart').catch(() => ({ cart: null })),
+            api.get('/api/store/shop-info').catch(() => null),
         ]);
+        if (shop?.policy?.deliver_to?.length) this.deliverTo = shop.policy.deliver_to;
+        // A typed country we don't deliver to (an old draft, or autofill) goes back to the first we do.
+        if (!this.deliversTo(this.addr.country)) this.addr.country = this.deliverTo[0].name;
         const c = meRes.customer;
         if (c) {
             this.email = this.email || c.email || '';
@@ -125,7 +134,9 @@ export default {
                 const same = this.addr.address1
                     ? this.savedAddresses.find((a) => (a.line1 || '') === this.addr.address1 && (a.city || '') === this.addr.city)
                     : null;
-                const pick = same || (this.addr.address1 ? null : this.savedAddresses.find((a) => a.is_default_shipping) || this.savedAddresses[0]);
+                // Never start on an address we can't deliver to.
+                const here = this.savedAddresses.filter((a) => this.deliversTo(a.country));
+                const pick = (same && this.deliversTo(same.country) ? same : null) || (this.addr.address1 ? null : here.find((a) => a.is_default_shipping) || here[0]);
                 if (pick) this.useAddress(pick);
             } catch { /* no address book */ }
         }
@@ -142,6 +153,11 @@ export default {
     },
     methods: {
         money(cents) { return `$${(cents / 100).toFixed(2)}`; },
+        /** Is this country (a code or a name) one we deliver to? No country at all counts as home. */
+        deliversTo(country) {
+            const c = String(country || '').trim().toLowerCase();
+            return !c || this.deliverTo.some((d) => d.code.toLowerCase() === c || d.name.toLowerCase() === c);
+        },
         addressLine(a) {
             return [a.line1, a.line2, a.city, a.region, a.country].filter(Boolean).join(', ');
         },
@@ -172,7 +188,9 @@ export default {
             }
             if (!this.contactOnly && !this.addressComplete) {
                 this.open.shipping = true;
-                this.error = 'Please add a street address and city.';
+                this.error = this.deliversTo(this.shippingAddress.country)
+                    ? 'Please add a street address and city.'
+                    : `We deliver within ${this.deliveryPlaces} only for now. Please choose or add an address there.`;
                 return;
             }
             this.saving = true;
@@ -281,9 +299,9 @@ export default {
                                 <label
                                     v-for="a in savedAddresses"
                                     :key="a.id"
-                                    :class="['flex items-start gap-3 border px-4 py-3 cursor-pointer transition-colors', selectedAddressId === a.id ? 'border-gold bg-cream-dark/40' : 'border-black/15 hover:border-black/25']"
+                                    :class="['flex items-start gap-3 border px-4 py-3 transition-colors', !deliversTo(a.country) ? 'border-black/10 opacity-60' : selectedAddressId === a.id ? 'border-gold bg-cream-dark/40 cursor-pointer' : 'border-black/15 hover:border-black/25 cursor-pointer']"
                                 >
-                                    <input type="radio" :checked="selectedAddressId === a.id" @change="onAddressPick(a.id)" class="mt-1 accent-gold" />
+                                    <input type="radio" :checked="selectedAddressId === a.id" :disabled="!deliversTo(a.country)" @change="onAddressPick(a.id)" class="mt-1 accent-gold" />
                                     <div class="flex-1 min-w-0">
                                         <p class="font-medium text-sm">
                                             {{ a.label || 'Saved address' }}
@@ -291,6 +309,7 @@ export default {
                                         </p>
                                         <p class="text-xs text-black/60 mt-0.5">{{ addressLine(a) }}</p>
                                         <p v-if="recipient(a)" class="text-xs text-black/45 mt-0.5">{{ recipient(a) }}</p>
+                                        <p v-if="!deliversTo(a.country)" class="text-xs text-red-700 mt-0.5">We don't deliver there yet.</p>
                                     </div>
                                 </label>
                                 <label :class="['flex items-start gap-3 border px-4 py-3 cursor-pointer transition-colors', !selectedAddressId ? 'border-gold bg-cream-dark/40' : 'border-black/15 hover:border-black/25']">
@@ -313,9 +332,13 @@ export default {
                                     class="border border-black/15 px-4 py-3 focus:outline-none focus:border-gold" />
                                 <input v-model="addr.postal_code" type="text" placeholder="Postal code" autocomplete="postal-code"
                                     class="border border-black/15 px-4 py-3 focus:outline-none focus:border-gold" />
-                                <input v-model="addr.country" type="text" placeholder="Country" required autocomplete="country-name"
-                                    class="border border-black/15 px-4 py-3 focus:outline-none focus:border-gold" />
+                                <!-- Only where we deliver: a list, never a box to type any country into. -->
+                                <select v-model="addr.country" required autocomplete="country-name" aria-label="Country" :disabled="deliverTo.length === 1"
+                                    class="border border-black/15 px-4 py-3 bg-white focus:outline-none focus:border-gold disabled:bg-cream-dark/40 disabled:text-black/70">
+                                    <option v-for="c in deliverTo" :key="c.code" :value="c.name">{{ c.name }}</option>
+                                </select>
                             </div>
+                            <p class="text-xs text-black/55 pt-1">We deliver within {{ deliveryPlaces }} only for now. Buying from abroad? Give the address of the person receiving it in {{ deliveryPlaces }}.</p>
                         </div>
                     </CheckoutSection>
 

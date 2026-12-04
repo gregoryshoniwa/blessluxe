@@ -120,6 +120,9 @@ class CustomerAddressController extends Controller
         if (! $code) {
             abort(422, 'We could not recognise that country. Please pick one from the list.');
         }
+        if (! in_array($code, array_column(\App\Support\Address::deliveryCountries(), 'code'), true)) {
+            abort(422, 'We deliver within ' . \App\Support\Address::deliveryWords() . ' only for now, so an address has to be there.');
+        }
         $data['country'] = $code;
 
         return $data;

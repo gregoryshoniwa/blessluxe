@@ -86,6 +86,8 @@ class ShopInfo
             'import_eta'         => Couriers::PROMISE[Couriers::IMPORT]['eta'],
             'bees_per_usd'       => Bees::settings()['per_usd'],
             'max_bees_percent'   => Bees::settings()['max_discount_percent'],
+            // Where an order may be delivered — the checkout and the address book offer only these.
+            'deliver_to'         => \App\Support\Address::deliveryCountries(),
         ];
     }
 }

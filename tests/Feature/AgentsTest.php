@@ -151,6 +151,8 @@ class AgentsTest extends TestCase
         $this->assertStringNotContainsString('evil.test', json_encode($item->variants));
         $this->assertStringNotContainsString('#spam', $item->variants['instagram']);
         $this->assertStringContainsString('shop.test/shop/piece-1', $item->variants['instagram']);
+        $this->assertStringContainsString("\n\nshop.test/shop/piece-1", $item->variants['tiktok']);       // TikTok doesn't link either: the address is there to read
+        $this->assertStringNotContainsString('https://', $item->variants['tiktok']);
         $this->assertStringContainsString('https://shop.test/shop/piece-1?utm_source=whatsapp&utm_medium=agents&utm_campaign=' . $item->id, $item->variants['whatsapp']);
         // An AI picture is said to be one, and the Guard was shown both pictures.
         $this->assertStringContainsString(Writer::AI_LINE, $item->variants['instagram']);

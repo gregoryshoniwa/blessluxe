@@ -17,6 +17,7 @@ export default {
     },
     data() {
         return {
+            deliverTo: [],           // the countries an address may be in
             loading: true,
             customer: null,
             bees: null,
@@ -93,22 +94,11 @@ export default {
             if (h < 18) return 'Good afternoon';
             return 'Good evening';
         },
-        // Where we actually ship. Zimbabwe first since it's the home market.
-        countryOptions() {
-            return [
-                { code: 'ZW', name: 'Zimbabwe' },
-                { code: 'ZA', name: 'South Africa' },
-                { code: 'BW', name: 'Botswana' },
-                { code: 'ZM', name: 'Zambia' },
-                { code: 'MZ', name: 'Mozambique' },
-                { code: 'NA', name: 'Namibia' },
-                { code: 'MW', name: 'Malawi' },
-                { code: 'GB', name: 'United Kingdom' },
-                { code: 'US', name: 'United States' },
-            ];
-        },
+        // Where we deliver — the server's list (`shop-info`), Zimbabwe until it answers.
+        countryOptions() { return this.deliverTo.length ? this.deliverTo : [{ code: 'ZW', name: 'Zimbabwe' }]; },
     },
     async mounted() {
+        api.get('/api/store/shop-info').then((d) => { this.deliverTo = d.policy?.deliver_to || []; }).catch(() => {});
         // The points programme was renamed. Emails and notifications sent before
         // the rename still link to the old tab key, so it keeps working.
         const LEGACY_TABS = { ['bl' + 'its']: 'bees' };

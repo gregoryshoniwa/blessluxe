@@ -103,4 +103,42 @@ class CustomerAddressTest extends TestCase
             ->assertOk()
             ->assertJson(['has_address' => true, 'eligible' => true]);
     }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function delivery_is_within_zimbabwe_only_until_the_shop_opens_another_country(): void
+    {
+        $customer = $this->customer();
+        \Illuminate\Support\Facades\DB::table('products')->insert(['id' => 'prod_1', 'title' => 'Dress', 'handle' => 'dress', 'status' => 'published', 'created_at' => now(), 'updated_at' => now()]);
+        \Illuminate\Support\Facades\DB::table('product_variants')->insert(['id' => 'var_1', 'product_id' => 'prod_1', 'title' => 'M', 'created_at' => now(), 'updated_at' => now()]);
+        \Illuminate\Support\Facades\DB::table('variant_prices')->insert(['id' => 'vp_1', 'variant_id' => 'var_1', 'currency_code' => 'usd', 'amount' => 4500, 'created_at' => now()]);
+        config(['services.paynow' => [], 'services.velocityafrica' => [], 'services.blessedpay' => []]);     // no gateway: a good address gets as far as "no way to pay"
+        $this->actingAs($customer, 'customer')->postJson('/api/store/cart/line-items', ['variant_id' => 'var_1', 'quantity' => 1])->assertSuccessful();
+
+        // The shop says where it delivers, and the checkout and address book offer only that.
+        $this->assertSame([['code' => 'ZW', 'name' => 'Zimbabwe']], $this->getJson('/api/store/shop-info')->json('policy.deliver_to'));
+
+        // The address book: a real country we don't deliver to is refused, in words.
+        $this->postJson('/api/account/addresses', $this->payload(['country' => 'ZA']))->assertStatus(422);
+        $this->postJson('/api/account/addresses', $this->payload(['country' => 'South Africa']))->assertStatus(422);
+        $this->assertSame(0, CustomerAddress::count());
+
+        // The checkout: refused BEFORE payment is ever reached — by code, by name, or a country we can't read.
+        $pay = fn (?array $address) => $this->postJson('/api/store/payments/initiate', ['email' => 'buyer@example.test'] + ($address === null ? [] : ['shipping_address' => $address]));
+        $harare = ['address1' => '12 Fife Avenue', 'city' => 'Harare'];
+        foreach (['ZA', 'South Africa', 'United Kingdom', 'Atlantis'] as $elsewhere) {
+            $r = $pay($harare + ['country' => $elsewhere])->assertStatus(422);
+            $this->assertStringContainsString('We deliver within Zimbabwe only', $r->json('error'));
+        }
+        // Zimbabwe however it is written, no country at all, and no address (a bag of series sizes) all go on to payment.
+        foreach ([$harare + ['country' => 'Zimbabwe'], $harare + ['country' => 'zw'], $harare, null] as $fine) {
+            $pay($fine)->assertStatus(503);
+        }
+
+        // Opening a country is one setting; everything follows it.
+        config(['shipping.deliver_to' => ['ZW', 'ZA']]);
+        $this->assertSame(['Zimbabwe', 'South Africa'], array_column($this->getJson('/api/store/shop-info')->json('policy.deliver_to'), 'name'));
+        $this->postJson('/api/account/addresses', $this->payload(['country' => 'ZA']))->assertSuccessful();
+        $pay($harare + ['country' => 'South Africa'])->assertStatus(503);
+        $pay($harare + ['country' => 'United Kingdom'])->assertStatus(422);
+    }
 }

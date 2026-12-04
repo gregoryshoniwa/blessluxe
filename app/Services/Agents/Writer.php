@@ -57,7 +57,8 @@ class Writer
             // Instagram captions don't link: the address is written so it can be typed, the real link goes in the bio/story.
             'instagram' => trim($item->caption . "\n\n" . $bare . $ai . ($tags ? "\n\n" . $tags : '')),
             'facebook'  => trim(($raw['facebook'] ?? $item->caption) . "\n\n" . $link('facebook') . $ai),
-            'tiktok'    => trim(($raw['tiktok'] ?? Str::limit($item->caption, 150, '…')) . ' ' . implode(' ', array_slice((array) $item->hashtags, 0, 5)) . $ai),
+            // TikTok captions don't link either: the address is written to be read and typed, like Instagram's.
+            'tiktok'    => trim(($raw['tiktok'] ?? Str::limit($item->caption, 150, '…')) . ' ' . implode(' ', array_slice((array) $item->hashtags, 0, 5)) . ($bare !== '' ? "\n\n" . $bare : '') . $ai),
             'whatsapp'  => trim(($raw['whatsapp'] ?? Str::limit($item->caption, 300, '…')) . "\n\n" . $link('whatsapp')),
         ];
         $item->variants = array_intersect_key($all, array_flip(Agents::settings()['platforms']));

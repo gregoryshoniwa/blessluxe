@@ -73,6 +73,13 @@ class PaymentController extends Controller
         ]);
         $email = strtolower(trim((string) ($data['email'] ?? $customer?->email ?? '')));
         if ($email === '') return response()->json(['error' => 'Email is required for checkout.'], 422);
+        // Anyone, anywhere, may buy — but the parcel only goes where we deliver. Checked before any
+        // money moves. (A bag of series sizes sends no address at all, so this never touches it.)
+        if (! \App\Support\Address::deliverable($data['shipping_address'] ?? null)) {
+            $where = \App\Support\Address::deliveryWords();
+
+            return response()->json(['error' => "We deliver within {$where} only for now. Please give a delivery address in {$where} — it can be a friend's or a relative's."], 422);
+        }
 
         $subtotal = (int) $lines->sum(fn ($l) => $l->unit_price * $l->quantity);
 

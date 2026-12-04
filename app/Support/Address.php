@@ -38,6 +38,48 @@ class Address
         'malawi'                   => 'MW',
     ];
 
+    /** What a shopper is shown for each country we could deliver to. */
+    private const COUNTRY_LABELS = [
+        'ZW' => 'Zimbabwe', 'ZA' => 'South Africa', 'BW' => 'Botswana', 'ZM' => 'Zambia', 'MZ' => 'Mozambique',
+        'NA' => 'Namibia', 'MW' => 'Malawi', 'GB' => 'United Kingdom', 'US' => 'United States',
+    ];
+
+    /**
+     * The countries an order may be delivered to, as the shop is set up today
+     * (config `shipping.deliver_to`). Never empty: with nothing set it is the home country.
+     *
+     * @return array<int, array{code: string, name: string}>
+     */
+    public static function deliveryCountries(): array
+    {
+        $codes = (array) config('shipping.deliver_to') ?: [strtoupper((string) config('shipping.domestic_country', 'ZW'))];
+
+        return array_map(fn ($c) => ['code' => $c, 'name' => self::COUNTRY_LABELS[$c] ?? $c], array_values($codes));
+    }
+
+    /**
+     * May an order go to this address? An address with NO country is taken as the
+     * home country (older checkouts sent none); one with a country we can't read,
+     * or one outside the list, is refused — a wrong guess mis-routes a parcel.
+     */
+    public static function deliverable(array|string|null $addr): bool
+    {
+        $raw = is_string($addr) ? json_decode($addr, true) : $addr;
+        $typed = trim((string) ((is_array($raw) ? ($raw['country'] ?? $raw['country_code'] ?? '') : '')));
+        if ($typed === '') return true;
+
+        return in_array(self::countryCode($typed), array_column(self::deliveryCountries(), 'code'), true);
+    }
+
+    /** "Zimbabwe", or "Zimbabwe and South Africa" — for the sentence that says where we deliver. */
+    public static function deliveryWords(): string
+    {
+        $names = array_column(self::deliveryCountries(), 'name');
+        $last = array_pop($names);
+
+        return $names ? implode(', ', $names) . ' and ' . $last : (string) $last;
+    }
+
     /**
      * Fold any of the shapes above into the canonical one.
      *
