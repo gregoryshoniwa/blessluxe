@@ -22,7 +22,7 @@ class SiteLinksTest extends TestCase
         // Only what is both built and launched.
         $this->assertSame(['series'], array_column($links['header'], 'key'));
         // Returns, Contact and Terms are real pages now, so they are offered.
-        $this->assertSame(['faq', 'track', 'returns', 'contact', 'terms'], array_column($links['help'], 'key'));
+        $this->assertSame(['faq', 'track', 'returns', 'contact', 'terms', 'privacy'], array_column($links['help'], 'key'));
         $this->assertSame(['affiliate'], array_column($links['company'], 'key'));
 
         // The ones the SPA has no route for are not offered to anyone.

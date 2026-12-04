@@ -1,0 +1,128 @@
+<script>
+import { api } from '../../lib/api.js';
+
+/**
+ * The privacy policy, written against what this application actually collects
+ * and where it really sends it — the account, orders, a guest's contact
+ * details, WhatsApp, LUXE (Google's model), the Hive, the payment providers.
+ *
+ * NOT legal advice. It is a serious draft for a Zimbabwean shop under the Cyber
+ * and Data Protection Act [Chapter 12:07]; a lawyer should read it before it is
+ * relied on. If the app starts collecting something new (an analytics or
+ * advertising tag, a new channel), this page must say so in the same change.
+ */
+export default {
+    name: 'PrivacyPage',
+    data() {
+        return { info: {} };
+    },
+    computed: {
+        company() { return this.info.company_name || 'BLESSLUXE'; },
+        updated() { return 'December 2026'; },   // a real date: change it when the policy changes
+    },
+    async mounted() {
+        try { this.info = (await api.get('/api/store/shop-info')).info || {}; }
+        catch { /* the page reads the same without the contact details */ }
+    },
+};
+</script>
+
+<template>
+    <div class="max-w-3xl mx-auto px-[5%] py-14">
+        <header class="text-center mb-12">
+            <p class="font-script text-3xl text-gold mb-2">What we know about you, and why</p>
+            <h1 class="font-display text-4xl tracking-widest uppercase">Privacy Policy</h1>
+            <p class="text-xs tracking-widest uppercase text-black/45 mt-4">Last updated {{ updated }}</p>
+        </header>
+
+        <div class="space-y-9 text-sm leading-relaxed text-black/75">
+            <section>
+                <h2 class="font-display text-lg tracking-widest uppercase text-black mb-3">1. Who is responsible</h2>
+                <p>This shop is run by {{ company }} ("we", "us"), trading in Zimbabwe. We decide what personal information is collected here and are responsible for it under Zimbabwe's Cyber and Data Protection Act. This policy covers blessluxe.com, our WhatsApp number and the emails and messages we send.</p>
+            </section>
+
+            <section>
+                <h2 class="font-display text-lg tracking-widest uppercase text-black mb-3">2. What we collect</h2>
+                <ul class="list-disc pl-5 space-y-2">
+                    <li><strong class="text-black">Your account.</strong> Name, email address, phone number, a password (stored only in scrambled form — we cannot read it) and the addresses you save. If you sign in with Google we receive your name and email from Google, nothing else.</li>
+                    <li><strong class="text-black">Your orders.</strong> What you bought, what you paid, where it went, and any return you ask for. If you buy without an account we keep the name, email and phone number you give at checkout, because it is the only way to reach you about that order.</li>
+                    <li><strong class="text-black">Payments.</strong> You pay on a licensed payment provider's system. We receive whether the payment succeeded, the amount, a reference and the method used. We never see or store your card number, PIN or wallet password.</li>
+                    <li><strong class="text-black">Store credit, vouchers and Bees.</strong> The balance and every movement on it, so it can be shown to you and corrected if something goes wrong.</li>
+                    <li><strong class="text-black">Messages.</strong> What you write to us and what we answer — on WhatsApp, in the affiliate inbox and in a series' group chat — including photos you send.</li>
+                    <li><strong class="text-black">LUXE, our shopping assistant.</strong> What you type or say to LUXE and what it answers, and a short memory of your preferences if you are signed in, so it does not ask twice.</li>
+                    <li><strong class="text-black">The Hive.</strong> Your page, the photos, videos, comments and questions you post, who you follow, and — only if you choose to enter them — your sizes and measurements. Measurements are private unless you change that yourself.</li>
+                    <li><strong class="text-black">Ratings, hearts and reviews</strong> you leave on a piece.</li>
+                    <li><strong class="text-black">Technical records.</strong> The cookie that keeps you signed in and remembers your bag, and ordinary server logs (time, address of the page, IP address) kept to keep the site working and safe.</li>
+                </ul>
+            </section>
+
+            <section>
+                <h2 class="font-display text-lg tracking-widest uppercase text-black mb-3">3. What we use it for</h2>
+                <p>To take and deliver your order and tell you how it is going; to run your account, your Bees and any credit you hold; to answer you; to run a series and tell everyone in it when it fills or closes; to show you the community you chose to join; to prevent fraud and abuse; and to keep the records the law asks a business to keep.</p>
+                <p class="mt-3">We send marketing messages only where you agreed — the WhatsApp tick box at checkout is unticked until you tick it. Sending STOP on WhatsApp ends those messages at once, and you can ask us at any time to stop any other marketing message. Messages about an order you placed are not marketing and are always sent.</p>
+            </section>
+
+            <section>
+                <h2 class="font-display text-lg tracking-widest uppercase text-black mb-3">4. Who else handles it</h2>
+                <p>We do not sell your information, and we do not hand it to advertisers. It is handled for us, only as far as each job needs, by:</p>
+                <ul class="list-disc pl-5 space-y-2 mt-3">
+                    <li><strong class="text-black">Payment providers and their banks</strong> — the order reference, the amount and, for mobile money, the phone number you pay from.</li>
+                    <li><strong class="text-black">Couriers</strong> — your name, phone number and delivery address.</li>
+                    <li><strong class="text-black">Our suppliers</strong> — the piece and size ordered. Never your name or contact details.</li>
+                    <li><strong class="text-black">Meta (WhatsApp)</strong> — messages between you and our WhatsApp number travel through WhatsApp's business service.</li>
+                    <li><strong class="text-black">Google</strong> — what you say to LUXE is processed by Google's AI service to produce the answer; and Google sign-in, if you use it.</li>
+                    <li><strong class="text-black">Our hosting and storage providers</strong> — the servers, database, file storage and email delivery this site runs on.</li>
+                </ul>
+                <p class="mt-3">Some of these companies process information outside Zimbabwe. We use established providers that commit to protecting it. We will also disclose information where a law or a court requires it.</p>
+            </section>
+
+            <section>
+                <h2 class="font-display text-lg tracking-widest uppercase text-black mb-3">5. What other people can see</h2>
+                <p>Most of what we hold is seen only by you and our staff. What is public is what you choose to publish: your Hive page and what you post there, and a review, which shows a short form of your name ("Rudo M."). When you take a size in a series, others see two initials — never your name. Measurements stay private unless you open them up, and how many hearts a look received is shown only to its author.</p>
+            </section>
+
+            <section>
+                <h2 class="font-display text-lg tracking-widest uppercase text-black mb-3">6. Our own social media</h2>
+                <p>We publish to our own pages on Facebook, Instagram, TikTok and YouTube using those platforms' official tools. That connection lets us post our content to our accounts; it does not give us information about you or your account on those platforms. If you comment on or message one of our pages, the platform's own privacy policy applies to that.</p>
+                <p class="mt-3">Some of our pictures and videos are made with AI and are labelled as such. They are never made from a customer's photo.</p>
+            </section>
+
+            <section>
+                <h2 class="font-display text-lg tracking-widest uppercase text-black mb-3">7. Cookies</h2>
+                <p>We use the cookies the shop cannot work without: one that keeps you signed in and holds your bag, and one that protects forms from being forged. We do not use advertising or cross-site tracking cookies. A video or post from another platform shown in the Hive loads nothing from that platform until you tap it.</p>
+            </section>
+
+            <section>
+                <h2 class="font-display text-lg tracking-widest uppercase text-black mb-3">8. How long we keep it</h2>
+                <p>Account details for as long as you have the account. Order, payment and credit records for as long as tax and consumer law require a business to keep them, even after an account is closed. Messages and LUXE conversations for as long as they are useful for helping you, after which they are deleted or stripped of your identity. Server logs for a short period.</p>
+            </section>
+
+            <section>
+                <h2 class="font-display text-lg tracking-widest uppercase text-black mb-3">9. Your rights</h2>
+                <p>You can ask us what we hold about you, ask for a copy, have something wrong corrected, withdraw a consent you gave, object to a use, and ask us to delete your account and what we are not required by law to keep. Much of this you can do yourself in your account. For the rest, write to us and we will answer within a reasonable time and at no charge.</p>
+                <p class="mt-3">If you are unhappy with how we handled it, you may complain to Zimbabwe's data protection authority, the Postal and Telecommunications Regulatory Authority of Zimbabwe (POTRAZ).</p>
+            </section>
+
+            <section>
+                <h2 class="font-display text-lg tracking-widest uppercase text-black mb-3">10. Children</h2>
+                <p>This shop is for adults. We sell children's clothing to the adults who buy it; we do not knowingly collect information from anyone under 18, and the Hive is open only to people who confirm they are 18 or over. If you believe a child has given us information, tell us and we will remove it.</p>
+            </section>
+
+            <section>
+                <h2 class="font-display text-lg tracking-widest uppercase text-black mb-3">11. Keeping it safe</h2>
+                <p>The site is served over an encrypted connection, passwords are stored scrambled, payment details stay with the payment providers, and staff access is limited to people who need it. No system is perfectly secure; if something goes wrong that puts your information at risk, we will tell you and the authority as the law requires.</p>
+            </section>
+
+            <section>
+                <h2 class="font-display text-lg tracking-widest uppercase text-black mb-3">12. Changes, and how to reach us</h2>
+                <p>If this policy changes, the date at the top changes with it, and a change that matters will be announced on the site.</p>
+                <p class="mt-3">
+                    Questions or requests about your information:
+                    <template v-if="info.email"> email <a :href="`mailto:${info.email}`" class="text-gold-dark underline">{{ info.email }}</a>, or</template>
+                    use the <router-link to="/contact" class="text-gold-dark underline">Contact page</router-link>.
+                    See also our <router-link to="/terms" class="text-gold-dark underline">Terms &amp; Conditions</router-link>.
+                </p>
+            </section>
+        </div>
+    </div>
+</template>

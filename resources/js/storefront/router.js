@@ -43,6 +43,7 @@ const routes = [
     { path: '/@:handle',      name: 'hive-page',     component: () => import('./pages/HiveProfile.vue'),  meta: { shell: 'hive' } },
     { path: '/help/returns', name: 'returns', component: () => import('./pages/Returns.vue'), meta: { crumbs: [{ label: 'Returns' }] } },
     { path: '/contact', name: 'contact', component: () => import('./pages/Contact.vue'), meta: { crumbs: [{ label: 'Contact' }] } },
+    { path: '/privacy', name: 'privacy', component: () => import('./pages/Privacy.vue'), meta: { crumbs: [{ label: 'Privacy' }] } },
     { path: '/terms', name: 'terms', component: () => import('./pages/Terms.vue'), meta: { crumbs: [{ label: 'Terms' }] } },
     { path: '/faq', name: 'faq', component: () => import('./pages/Faq.vue'), meta: { crumbs: [{ label: 'FAQ' }] } },
     { path: '/track', name: 'track', component: () => import('./pages/Track.vue'), meta: { crumbs: [{ label: 'Track an order' }] } },

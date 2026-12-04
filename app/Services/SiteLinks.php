@@ -39,6 +39,7 @@ class SiteLinks
         'sizing'    => ['Size guide',          '/help/sizing',    'help',    false],
         'contact'   => ['Contact',             '/contact',        'help',    true],
         'terms'     => ['Terms & Conditions',  '/terms',          'help',    true],
+        'privacy'   => ['Privacy',             '/privacy',        'help',    true],
 
         // Footer — company.
         'affiliate' => ['Affiliate programme', '/affiliate',      'company', true],
