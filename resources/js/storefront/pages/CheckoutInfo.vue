@@ -37,10 +37,6 @@ export default {
                 country: draft.shipping_address.country || 'Zimbabwe',
             },
             shipping_method: draft.shipping_method || 'standard',
-            // The ways we deliver. One today; the card is built to hold more.
-            deliveryMethods: [
-                { id: 'standard', label: 'Standard delivery', detail: '3–5 business days', price: 'Free' },
-            ],
             deliverTo: [{ code: 'ZW', name: 'Zimbabwe' }],   // where an order may go (the server's list)
             cart: null,
             savedAddresses: [],
@@ -74,6 +70,13 @@ export default {
                 postal_code: a.postal_code || '',
                 country: a.country || this.addr.country,
             };
+        },
+        // The way it reaches them. One today; the card is built to hold more. An imported piece comes in
+        // on the twice-weekly shipment and its shipping is paid when it is collected — never "free".
+        deliveryMethods() {
+            return [this.cart?.shipping?.needs_shipping
+                ? { id: 'standard', label: 'Imported for you', detail: 'About 7 days — shipments leave twice a week', price: 'Shipping paid on collection' }
+                : { id: 'standard', label: 'Ready in Zimbabwe', detail: 'Already in the country — with you in a day', price: 'Free' }];
         },
         chosenDelivery() {
             return this.deliveryMethods.find((m) => m.id === this.shipping_method) || this.deliveryMethods[0];

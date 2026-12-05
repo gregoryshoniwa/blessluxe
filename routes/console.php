@@ -22,3 +22,7 @@ Schedule::command('agents:run')->dailyAt('06:00')->timezone('Africa/Harare')->wi
 // A series past its deadline closes and pays its buyers back. The series page
 // does the same the moment anyone opens it; this catches the ones nobody opens.
 Schedule::command('series:settle')->hourly()->withoutOverlapping();
+
+// "Tell me when…": new arrivals, back in stock, price drops and reminders shoppers asked LUXE for.
+// Safe to run as often as you like — each alert remembers what it has already told.
+Schedule::command('luxe:alerts')->hourly()->withoutOverlapping();

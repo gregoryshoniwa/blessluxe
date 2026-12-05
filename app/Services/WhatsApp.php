@@ -51,7 +51,7 @@ class WhatsApp
      * anything that needs a bag, a wishlist or a signed-in account is left out —
      * she sends the link and the shopper finishes on the site.
      */
-    public const LUXE_TOOLS = ['search_products', 'view_product', 'check_inventory', 'get_recommendations', 'browse_website', 'check_order_status', 'ask_for_person'];
+    public const LUXE_TOOLS = ['search_products', 'view_product', 'check_inventory', 'get_recommendations', 'browse_website', 'check_order_status', 'set_reminder', 'ask_for_person', 'remember_customer'];
 
     /** After a person replies from the inbox LUXE stays out of that chat this long (or until handed back). */
     public const LUXE_PAUSE_HOURS = 12;
@@ -403,6 +403,7 @@ class WhatsApp
         RateLimiter::hit('wa-luxe:' . $phone, 3600);
 
         self::seen($m['id']);
+        self::catchName($phone, $m['text']);
         try {
             $context = new AgentContext(sessionId: 'wa_' . $phone, extra: [
                 'channel'        => 'whatsapp',
@@ -430,7 +431,25 @@ class WhatsApp
             . "- Always write links in full: a piece is {$base}/shop/{handle}, a series is {$base}/shop/series/{code}, all series are at {$base}/shop/series.\n"
             . "- For an order, ask for the order number. It can only be looked up from the WhatsApp number that was given at checkout; anyone can follow a parcel at {$base}/track.\n"
             . "- If they ask for a person, are upset, or have a payment, refund or delivery problem you cannot settle, call ask_for_person and tell them the team will reply in this chat.\n"
+            . "- You know who you are talking to by their number (see WHO THIS IS): use their name, and don't re-introduce yourself to someone who has written before.\n"
+            . "- MEMORY IS A TOOL CALL, NOT A SENTENCE. The moment they tell you their name, a size, a colour or style they like, an event they are shopping for or a budget, you MUST call remember_customer in that same turn, before you answer. Never write \"I've noted that\" or \"I'll remember\" unless remember_customer has just returned success — otherwise it is simply forgotten.\n"
             . '- They can send STOP to end updates from us; you don\'t need to mention it unless asked.';
+    }
+
+    /**
+     * "My name is Tendai" is kept whether or not LUXE thinks to call
+     * remember_customer: being known by name next time is the one memory that
+     * must not depend on the model choosing a tool. Only the unmistakable
+     * phrasings — "I'm looking for…" is not a name.
+     */
+    public static function catchName(string $phone, string $text): void
+    {
+        if (! preg_match('/\b(?:my name is|my name\'s|my names|call me|this is|zita rangu ndi|ndinonzi|igama lami ngu)\s+([\p{Lu}\p{L}][\p{L}\'\-]{1,24})(?:\s+([\p{Lu}][\p{L}\'\-]{1,24}))?/u', $text, $m)) return;
+        $first = $m[1];
+        if (in_array(Str::lower($first), ['a', 'an', 'the', 'not', 'looking', 'interested', 'here', 'from', 'your', 'my', 'about', 'for'], true)) return;
+        $name = Str::title($first) . (! empty($m[2]) ? ' ' . $m[2] : '');
+        // A name they gave replaces a WhatsApp profile name ("🔥King🔥") — it is what they asked to be called.
+        DB::table('whatsapp_contacts')->where('phone', $phone)->update(['name' => Str::limit($name, 80, ''), 'updated_at' => now()]);
     }
 
     /** The chat so far, as LUXE's history: text only, recent only, not the message being answered. */
@@ -454,7 +473,10 @@ class WhatsApp
         $text = preg_replace('~(?<![\w:/.])(/(?:shop|track|contact|help|gift-voucher|account|faq)\b[\w\-/?=&%.]*)~', $base . '$1', $text);
         $text = trim($text);
 
+        // Pieces she found are added as links ONLY when she wrote no link to a piece or a series herself:
+        // tacked on regardless, three suits once followed an answer about women's wear.
         $links = [];
+        if (preg_match('~/shop/(?!series\b|$)[\w-]+|/shop/series/[\w-]+~', $text)) $products = [];
         foreach (array_slice($products, 0, 3) as $p) {
             $handle = (string) ($p['handle'] ?? '');
             if ($handle === '' || str_contains($text, '/shop/' . $handle)) continue;

@@ -229,7 +229,8 @@ class AgentController extends Controller
                 . "Do not refuse as \"privacy\" for data listed here — it is their session account context.\n\n"
             : "## GUEST\nDo not claim to know their name, email, or account unless they said it in this chat.\n\n";
         return [
-            'system_instruction' => $prelude . AiConfig::LUXE_GEMINI_LIVE_CORE,
+            // The same live facts the text chat gets, so voice answers delivery, payment and refund questions the same way.
+            'system_instruction' => $prelude . AiConfig::LUXE_GEMINI_LIVE_CORE . "\n\n" . \App\Services\AI\ShopKnowledge::block(),
             'tools'              => $this->tools->definitions(),
         ];
     }

@@ -119,7 +119,7 @@ class Brief
             'claimed'     => $c['claimed'] . ' of ' . $c['total'] . ' sizes are claimed and paid',
             'sizes'       => $c['open_sizes'],
             'closes'      => $c['closes_at'],
-            'how'         => 'A series is a group buy: each buyer claims and pays for one size; when every size is paid the whole run is imported together at the series price. If it does not fill, what each buyer paid comes back in full as BLESSLUXE store credit, or a voucher for a buyer without an account. No account needed.',
+            'how'         => 'A series is a group buy: each buyer claims and pays for one size; when every size is paid the whole run is imported together at the series price. If it does not fill, what each buyer paid comes back in full as BLESSLUXE store credit, or a voucher for a buyer without an account. No account needed. Shipping is NOT included in the price: it will be paid on collection — never say delivery is free or included.',
             'department'  => $c['department'],
             'photo'       => $c['photo'],
             'link'        => rtrim((string) config('app.url'), '/') . '/shop/series/' . $c['code'],

@@ -10,7 +10,7 @@ export default {
                 'NEW ARRIVALS EVERY WEEK',
                 'EASY 30-DAY RETURNS',
                 'EXCLUSIVE MEMBER REWARDS',
-                'FREE SHIPPING ON ORDERS OVER $100',
+                'SHIPMENTS LAND TWICE A WEEK',
             ],
         };
     },

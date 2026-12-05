@@ -27,7 +27,9 @@ class Couriers
      */
     public const PROMISE = [
         self::LOCAL  => ['label' => 'In Zimbabwe', 'eta' => 'Available now', 'note' => "Already in the country — delivered same day or the next."],
-        self::IMPORT => ['label' => 'Imported',    'eta' => '3–5 days',       'note' => 'Brought in for you by your chosen courier — about 3 to 5 days.'],
+        // The shop's transporter flies twice a week and a parcel takes about a week door to door (Dec 2026).
+        // Shipping is not in the price: it is paid when the piece is collected — the owner's rule for every import.
+        self::IMPORT => ['label' => 'Imported',    'eta' => 'About 7 days',   'note' => 'Brought in for you — shipments leave twice a week and take about 7 days. Shipping will be paid on collection.'],
     ];
 
     /** @return array{kind:string,label:string,eta:string,note:string} */

@@ -10,7 +10,9 @@ use Illuminate\Support\Facades\DB;
  * Assembles the LUXE system prompt for a given customer + session.
  *
  * Always starts with the canonical LUXE_BASE_PROMPT, then layers:
- *   - CUSTOMER PROFILE (name, email, sizes, last orders) when signed in
+ *   - HOW BLESSLUXE WORKS (ShopKnowledge — delivery, paying, refunds, alerts…, read live from settings)
+ *   - CUSTOMER PROFILE (name, email, sizes, last orders, Bees, credit, affiliate) when signed in
+ *   - WHO THIS IS ON WHATSAPP (the name and notes kept for that phone number) on WhatsApp
  *   - RECENT INTERACTIONS (last 5 searches / views)
  *   - RECALLED MEMORIES (top FULLTEXT matches for the user's current turn)
  */
@@ -18,13 +20,17 @@ class ContextBuilder
 {
     public function build(AgentContext $context, string $userTurn): string
     {
-        $chunks = [AiConfig::LUXE_BASE_PROMPT];
+        $chunks = [AiConfig::LUXE_BASE_PROMPT, ShopKnowledge::block()];
 
         $customer = $context->customer;
+        $waPhone = $context->extra['whatsapp_phone'] ?? null;
         if ($customer) {
             $chunks[] = $this->customerProfileBlock($customer);
+        } elseif ($waPhone) {
+            // Nobody is "signed in" on WhatsApp, but the number is proven by WhatsApp itself: she may know them by it.
+            $chunks[] = $this->whatsappContactBlock((string) $waPhone);
         } else {
-            $chunks[] = "## GUEST\nDo not claim to know their name, email, or account unless they said it in this chat.";
+            $chunks[] = "## GUEST (not signed in)\nDo not claim to know their name, email, or account unless they said it in this chat. If they tell you their name, use it for the rest of this conversation.";
         }
 
         $recent = $this->recentInteractions($context);
@@ -71,14 +77,78 @@ class ContextBuilder
         }
         $prefBlock = $prefLines ? "\nPreferences:\n  - ".implode("\n  - ", $prefLines) : '';
 
-        return "## CUSTOMER PROFILE (BLESSLUXE account)\n" .
+        // What else the account holds — so "how many Bees do I have?" and "am I an affiliate?" have answers.
+        $extras = [];
+        try {
+            $bees = \App\Services\Bees::settings();
+            $points = (int) $c->loyalty_points;
+            if ($bees['enabled']) $extras[] = "Bees: {$points}" . ($points && $bees['per_usd'] ? ' (worth $' . number_format($points / $bees['per_usd'], 2) . ' at checkout)' : '');
+            if (\App\Services\StoreCredit::settings()['enabled']) $extras[] = 'Store credit: $' . number_format(\App\Services\StoreCredit::balance($c->id) / 100, 2);
+            $aff = DB::table('affiliates')->where('customer_id', $c->id)->first(['code', 'status']);
+            if ($aff) $extras[] = $aff->status === 'active' ? "Affiliate: yes, active — share code {$aff->code}, dashboard at /affiliate/{$aff->code}/dashboard" : "Affiliate: applied, status {$aff->status}";
+            $alerts = Alerts::describe($c->id, null);
+            if ($alerts) $extras[] = 'Alerts already set: ' . implode('; ', $alerts);
+        } catch (\Throwable) { /* the profile still stands without them */ }
+
+        return "## CUSTOMER PROFILE (BLESSLUXE account — signed in)\n" .
             "firstName: {$firstName}\n" .
             ($lastName ? "lastName: {$lastName}\n" : '') .
             "email: {$c->email}\n" .
-            "loyalty_tier: {$c->loyalty_tier}\n" .
-            "loyalty_points: " . (int) $c->loyalty_points . "\n" .
+            ($c->phone ? "phone: {$c->phone}\n" : '') .
+            ($extras ? implode("\n", $extras) . "\n" : '') .
             "Recent orders:\n{$orderSummary}" .
-            $prefBlock;
+            $prefBlock .
+            "\nGreet them by first name. They already have an account — never suggest creating one.";
+    }
+
+    /**
+     * Who is on the other end of a WhatsApp chat: the name kept for that number
+     * (their WhatsApp profile name, the name given at checkout, or one they told
+     * her), what she was told before, and the orders placed WITH THAT NUMBER —
+     * the same rule check_order_status keeps. An account that lists the number is
+     * only used for a first name: account details are never opened by a phone match.
+     */
+    private function whatsappContactBlock(string $phone): string
+    {
+        $contact = DB::table('whatsapp_contacts')->where('phone', $phone)->first();
+        $notes = array_values(array_filter((array) json_decode((string) ($contact->notes ?? ''), true), 'is_string'));
+        $name = trim((string) ($contact->name ?? ''));
+
+        // An account whose phone is this number — only when exactly one matches.
+        $account = null;
+        try {
+            $matches = Customer::query()->whereNotNull('phone')->where('phone', '!=', '')->get(['id', 'first_name', 'phone'])
+                ->filter(fn ($c) => \App\Services\WhatsApp::phone($c->phone) === $phone)->values();
+            if ($matches->count() === 1) $account = $matches->first();
+        } catch (\Throwable) { /* no match is a fine answer */ }
+        $first = trim((string) ($account?->first_name ?: explode(' ', $name)[0]));
+
+        // Orders placed with this number (the checkout's contact or delivery phone).
+        $orders = Order::query()->orderByDesc('created_at')->limit(60)->get(['order_number', 'status', 'total', 'created_at', 'metadata', 'shipping_address'])
+            ->filter(fn ($o) => in_array($phone, array_filter([
+                \App\Services\WhatsApp::phone(($o->metadata ?? [])['contact']['phone'] ?? null),
+                \App\Services\WhatsApp::phone(($o->shipping_address ?? [])['phone'] ?? null),
+            ]), true))->take(4);
+
+        $lines = ["## WHO THIS IS (WhatsApp, number +{$phone} — proven by WhatsApp itself)"];
+        $lines[] = $first !== ''
+            ? "Name: {$first}" . ($name !== '' && $name !== $first ? " (full name on record: {$name})" : '') . '. Greet them by first name; you know them from before.'
+            : 'Name: not known yet. If they tell you, call remember_customer with it.';
+        $lines[] = $contact && $contact->created_at && now()->subDay()->gt($contact->created_at)
+            ? 'They have written to BLESSLUXE before (first on ' . \Illuminate\Support\Carbon::parse($contact->created_at)->format('j M Y') . ') — do not introduce yourself as if it were the first time.'
+            : 'This is their first conversation with BLESSLUXE on WhatsApp.';
+        if ($notes) $lines[] = "What they told you before:\n  - " . implode("\n  - ", array_slice($notes, -12));
+        $lines[] = $orders->count()
+            ? "Orders placed with this number:\n" . $orders->map(fn ($o) => "  - {$o->order_number} · {$o->status} · $" . number_format($o->total / 100, 2) . ' · ' . optional($o->created_at)->format('j M Y'))->implode("\n")
+            : 'Orders placed with this number: none yet.';
+        $lines[] = $account
+            ? 'They have a BLESSLUXE account (it lists this number). Nobody is signed in on WhatsApp, so don\'t read out account details — for Bees, credit or saved addresses they sign in on the site. Never suggest creating an account.'
+            : 'No account lists this number: treat them as a guest (see how to mention an account, above).';
+        $alerts = Alerts::describe(null, $phone);
+        if ($alerts) $lines[] = 'Alerts already set for this number: ' . implode('; ', $alerts);
+        $lines[] = 'When they tell you something worth keeping — their name, sizes, a colour or style they like, an event they are shopping for, their budget — CALL remember_customer in that same turn (saying you noted it does nothing; only the tool call keeps it). Never store payment details, passwords or anything sensitive.';
+
+        return implode("\n", $lines);
     }
 
     private function recentInteractions(AgentContext $context): ?string

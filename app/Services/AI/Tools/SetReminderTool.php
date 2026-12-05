@@ -3,27 +3,30 @@
 namespace App\Services\AI\Tools;
 
 use App\Services\AI\AgentContext;
-use Illuminate\Support\Carbon;
-use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Str;
+use App\Services\AI\Alerts;
 
+/**
+ * "Tell me when…" — a promise the shop keeps (App\Services\AI\Alerts, run hourly
+ * by `luxe:alerts`). Only the kinds that are really delivered are offered: this
+ * tool once took eight kinds and wrote them where nothing ever read them.
+ */
 class SetReminderTool extends AiTool
 {
     public function definition(): array
     {
         return [
             'name' => 'set_reminder',
-            'description' => 'Subscribe the customer to price-drop / back-in-stock / sale alerts, or schedule a timed reminder.',
+            'description' => 'Set an alert the shop will really send: new arrivals in a department/category or the whole shop (new single pieces AND new series), a piece back in stock, a price drop on a piece, or a reminder at a time they choose. Or stop their alerts. Sent by email to an account (and on WhatsApp where the shop can). Only say it is set when this returns success.',
             'parameters' => [
                 'type' => 'object',
                 'properties' => [
-                    'type'        => ['type' => 'string', 'enum' => ['price_drop', 'back_in_stock', 'sale_start', 'new_arrival', 'restock_reminder', 'event_reminder', 'wishlist_sale', 'cart_reminder']],
-                    'product_id'  => ['type' => 'string'],
-                    'category'    => ['type' => 'string'],
-                    'target_price'=> ['type' => 'number'],
-                    'channel'     => ['type' => 'string', 'enum' => ['push', 'email', 'sms']],
-                    'message'     => ['type' => 'string'],
-                    'scheduled_for' => ['type' => 'string', 'description' => 'ISO 8601 timestamp for timed reminders.'],
+                    'type'          => ['type' => 'string', 'enum' => ['new_arrival', 'back_in_stock', 'price_drop', 'reminder', 'stop']],
+                    'product_id'    => ['type' => 'string', 'description' => 'For back_in_stock / price_drop: the piece\'s id or handle, from a search or view.'],
+                    'category'      => ['type' => 'string', 'description' => 'For new_arrival: a department or category handle (women, men, children, suits, dresses…), or "all" for the whole shop.'],
+                    'target_price'  => ['type' => 'number', 'description' => 'For price_drop: tell them only at or below this price in dollars (optional).'],
+                    'message'       => ['type' => 'string', 'description' => 'For reminder: what to remind them of.'],
+                    'scheduled_for' => ['type' => 'string', 'description' => 'For reminder: ISO 8601 date and time, in the future.'],
+                    'stop_kind'     => ['type' => 'string', 'enum' => ['new_arrival', 'back_in_stock', 'price_drop', 'reminder'], 'description' => 'For stop: which kind to stop; leave out to stop them all.'],
                 ],
                 'required' => ['type'],
             ],
@@ -32,48 +35,19 @@ class SetReminderTool extends AiTool
 
     public function execute(array $params, AgentContext $context): array
     {
-        if (! $context->isAuthenticated()) return $this->fail('Sign in so I can save reminders to your account.');
+        $customerId = $context->customer?->id;
+        $phone = $customerId ? null : ($context->extra['whatsapp_phone'] ?? null);
         $type = (string) ($params['type'] ?? '');
-        $channel = (string) ($params['channel'] ?? 'push');
-        $customerId = $context->customer->id;
 
-        // event_reminder + restock_reminder + plain timed → ai_reminders table.
-        if (in_array($type, ['event_reminder', 'cart_reminder', 'restock_reminder', 'wishlist_sale'], true) && ! empty($params['scheduled_for'])) {
-            DB::table('ai_reminders')->insert([
-                'id'            => 'rem_' . Str::random(20),
-                'customer_id'   => $customerId,
-                'message'       => $params['message'] ?? "Don't forget — LUXE",
-                'context'       => json_encode($params),
-                'scheduled_for' => Carbon::parse($params['scheduled_for'])->toDateTimeString(),
-                'channel'       => $channel,
-                'status'        => 'pending',
-                'created_at'    => now(),
-                'updated_at'    => now(),
-            ]);
-            return $this->ok(['scheduled' => true]);
+        if ($type === 'stop') {
+            if (! $customerId && ! $phone) return $this->fail('There are no alerts to stop: nobody is signed in.');
+
+            return $this->ok(['stopped' => Alerts::stop($customerId, $phone, $params['stop_kind'] ?? null)]);
         }
+        if (! $customerId && ! $phone) return $this->fail('Alerts are sent by email, so they need a free account: /account/signup. Offer it once; if they would rather not, tell them they can ask you again any time.');
 
-        // Everything else is an event subscription.
-        $targetId = (string) ($params['product_id'] ?? $params['category'] ?? '');
-        $targetType = ! empty($params['product_id']) ? 'product' : 'category';
-        if ($targetId === '') return $this->fail('Need a product or category to watch.');
+        $r = Alerts::subscribe($customerId, $phone, $type, $params);
 
-        DB::table('ai_event_subscriptions')->updateOrInsert(
-            [
-                'customer_id' => $customerId,
-                'event_type'  => $type,
-                'target_id'   => $targetId,
-                'target_type' => $targetType,
-            ],
-            [
-                'id'         => 'evt_' . Str::random(20),
-                'conditions' => json_encode($params),
-                'channel'    => $channel,
-                'active'     => true,
-                'updated_at' => now(),
-                'created_at' => now(),
-            ],
-        );
-        return $this->ok(['subscribed' => true, 'type' => $type, 'target_id' => $targetId]);
+        return $r['ok'] ? $this->ok(['set' => true, 'say' => $r['say']]) : $this->fail($r['say']);
     }
 }

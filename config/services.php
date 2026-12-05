@@ -123,6 +123,9 @@ return [
         'templates'       => [
             'order_paid'    => env('WHATSAPP_TEMPLATE_ORDER_PAID', 'order_confirmed'),
             'series_filled' => env('WHATSAPP_TEMPLATE_SERIES_FILLED', 'series_filled'),
+            // LUXE's alerts (new arrivals, back in stock, price drops, reminders) outside the 24-hour window.
+            // One blank — {{1}} is the whole message. Empty = no approved template yet, so alerts go by email only.
+            'alert'         => env('WHATSAPP_TEMPLATE_ALERT'),
         ],
     ],
 ];

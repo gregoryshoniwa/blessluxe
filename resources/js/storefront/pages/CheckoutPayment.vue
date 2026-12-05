@@ -514,7 +514,9 @@ export default {
                             </div>
                             <div class="flex justify-between">
                                 <span class="text-black/60">Shipping</span>
-                                <span class="text-emerald-600">Free</span>
+                                <!-- An imported piece's shipping is paid when it is collected; a piece already here has none. -->
+                                <span v-if="cart?.shipping?.needs_shipping" class="text-black/70">Paid on collection</span>
+                                <span v-else class="text-emerald-600">Free</span>
                             </div>
                             <div v-if="discountCents > 0" class="flex justify-between text-emerald-600">
                                 <span>Bees ({{ beesPreview.bees }})</span>

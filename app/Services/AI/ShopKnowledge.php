@@ -1,0 +1,180 @@
+<?php
+
+namespace App\Services\AI;
+
+use App\Services\Bees;
+use App\Services\Couriers;
+use App\Services\Payments\Payments;
+use App\Services\ShopInfo;
+use App\Services\SiteLinks;
+use App\Services\StoreCredit;
+use App\Services\WhatsApp;
+use App\Support\Address;
+
+/**
+ * What LUXE knows about how the shop works — delivery, paying, refunds, credit
+ * and vouchers, Bees, tracking, alerts, accounts, affiliates, who to contact.
+ *
+ * READ FROM THE SHOP, NEVER WRITTEN INTO THE PROMPT. Every line here is built
+ * from the same settings and constants the code enforces (the delivery
+ * countries, the gateways staff switched on, the return window, the Bees
+ * rate, whether store credit is on, whether WhatsApp alerts can be sent), so
+ * she cannot quote a rule the shop doesn't keep, and changing a setting changes
+ * what she says the same minute. When a feature is OFF its section says so —
+ * silence would leave her to guess. If you add a rule a shopper might ask
+ * about, add it here from its source, not as a sentence in AiConfig.
+ */
+class ShopKnowledge
+{
+    public static function block(): string
+    {
+        try {
+            return implode("\n\n", array_filter([
+                "## HOW BLESSLUXE WORKS — the shop's own rules, read live from its settings.\nAnswer sales and support questions from this. If something isn't covered here or by a tool, say you'll check and (on WhatsApp) call ask_for_person, or point them to the contact details below. Never invent a policy, a fee, a date or a phone number.",
+                self::buying(), self::delivery(), self::paying(), self::refunds(), self::credit(), self::bees(),
+                self::tracking(), self::alerts(), self::accounts(), self::affiliates(), self::contact(),
+            ]));
+        } catch (\Throwable $e) {
+            // A settings read must never take the assistant down with it.
+            \Illuminate\Support\Facades\Log::warning('[luxe] shop knowledge could not be built', ['error' => $e->getMessage()]);
+
+            return '';
+        }
+    }
+
+    private static function buying(): string
+    {
+        return "### Two ways to buy\n"
+            . "- A SINGLE PIECE: add to bag, checkout, pay. Its page is /shop/{handle}.\n"
+            . "- A SERIES (group buy): claim ONE size on the series' page /shop/series/{code} and pay; when every size is paid the run is ordered together at the lower series price. No account is needed, and no address is asked for — only a name, email and phone.\n"
+            . "- Some pieces are offered both ways: singly now at a higher price, or in a series for less. Say so when the search shows both.\n"
+            . '- Prices are in US dollars and are the full price of the piece — nothing is added for tax at checkout.';
+    }
+
+    private static function delivery(): string
+    {
+        $where = Address::deliveryWords();
+        $import = Couriers::PROMISE[Couriers::IMPORT];
+        $local = Couriers::PROMISE[Couriers::LOCAL];
+
+        return "### Delivery, shipping and collection\n"
+            . "- We deliver within {$where} only for now. Anyone anywhere can browse and pay, but the delivery address must be in {$where} — someone abroad gives the address of the person receiving it there.\n"
+            . "- Every piece says which kind it is. \"{$local['label']}\": {$local['note']}\n"
+            . "- \"{$import['label']}\" ({$import['eta']}): {$import['note']}\n"
+            . "- SHIPPING IS NOT IN THE PRICE of an imported piece or a series size: shipping will be paid on collection. Do not quote a shipping amount (it depends on the parcel) and never say shipping or delivery is free or included for them. A piece already in Zimbabwe has no shipping to pay.\n"
+            . '- A series is ordered only once every size is paid; from then it travels like any import. Everyone in it is told the moment it fills.';
+    }
+
+    private static function paying(): string
+    {
+        $options = Payments::checkoutOptions();
+        $ways = [];
+        $fees = [];
+        foreach ($options as $o) {
+            $ways[] = $o['method'] === null ? "{$o['label']} (" . implode(', ', array_map(fn ($m) => \App\Services\Payments\Method::label($m), $o['methods'])) . ')' : $o['label'];
+            if (! empty($o['surcharge']['percent'])) $fees[] = "{$o['label']}: the provider adds about {$o['surcharge']['percent']}% of its own — the checkout shows the exact total before they approve";
+        }
+
+        return "### Paying\n"
+            . ($ways ? '- Ways to pay at checkout right now: ' . implode('; ', array_unique($ways)) . ".\n" : "- No payment method is switched on at the moment — say payment is being set up and offer to take their details for the team.\n")
+            . ($fees ? '- ' . implode('. ', array_unique($fees)) . ". That charge is the provider's, not ours.\n" : '')
+            . "- Payment happens on the provider's secure page or by a prompt on their phone. We never see or store card numbers, PINs or wallet passwords — never ask for them, and never take payment details in chat.\n"
+            . "- An order exists only once the payment completes. If a payment fails nothing is charged and anything they used (Bees, credit, a voucher) is put back.\n"
+            . '- You cannot take a payment or mark something paid. If they say they paid and the order doesn\'t show it, get the order number and, on WhatsApp, call ask_for_person.';
+    }
+
+    private static function refunds(): string
+    {
+        $days = (int) (ShopInfo::policy()['return_window_days'] ?? 30);
+
+        return "### Returns and refunds\n"
+            . "- An ordinary order can be returned within {$days} days of being paid, unworn and with its tags. They start it themselves from their account → Returns (/account?tab=returns); the team reviews it and they are told the outcome. A full refund marks the order refunded.\n"
+            . "- A SERIES that doesn't fill by its deadline, or is cancelled, pays everyone back by itself: into BLESSLUXE store credit for an account holder, or as a voucher code sent by email to a buyer with no account. It does NOT go back to the card or wallet — never promise that.\n"
+            . "- Before a series is full, a buyer can give a paid size back from the series page, on the same terms (credit or a voucher). Once it is full it can no longer be given back that way.\n"
+            . '- Bees, credit or a voucher that were used on an order go back the way they came when it is refunded.';
+    }
+
+    private static function credit(): string
+    {
+        $s = StoreCredit::settings();
+        $voucher = "- A VOUCHER CODE looks like BL-XXXX-XXXX-XXXX. It is typed at checkout (no account needed) and pays first; whatever it doesn't cover stays on the same code for next time. It has no expiry. You cannot look up, create or check a code — they check it at checkout.";
+        if (! $s['enabled']) {
+            return "### Store credit and vouchers\n"
+                . "- Store credit accounts are not switched on yet, so a refund from a series arrives as a voucher code by email.\n{$voucher}";
+        }
+
+        return "### Store credit and vouchers\n"
+            . "- STORE CREDIT is money an account holder holds with the shop and spends at this checkout: it comes from series refunds, or from topping up under Account → Store credit (/account?tab=credit). It can pay part or all of an order.\n"
+            . "- It cannot be sent to another person and cannot be withdrawn as cash. To pay for someone else, the way is a gift voucher" . ($s['vouchers'] ? ', bought at /gift-voucher.' : '.') . "\n"
+            . "{$voucher}\n"
+            . '- A voucher can also be redeemed into the holder\'s own store credit from their account.';
+    }
+
+    private static function bees(): string
+    {
+        $b = Bees::settings();
+        if (! $b['enabled']) return "### Bees (loyalty points)\n- The Bees programme is switched off at the moment — don't offer or promise Bees.";
+
+        return "### Bees (loyalty points — always called \"Bees\")\n"
+            . "- Account holders earn Bees when an order is paid (about {$b['earn_per_usd']} per dollar), and a few for rating, hearting or reviewing a piece. Guests earn and spend none.\n"
+            . "- {$b['per_usd']} Bees are worth \$1 at checkout, up to {$b['max_discount_percent']}% of an order. They are spent at checkout only.\n"
+            . '- Bees cannot be bought, sent as money or cashed out. If an order is refunded the Bees spent on it come back.';
+    }
+
+    private static function tracking(): string
+    {
+        return "### Following an order\n"
+            . "- Anyone with a tracking code can follow a parcel at /track, and you can look one up with check_order_status (pass tracking_code).\n"
+            . "- A signed-in customer sees every order under Account → Orders; give you the order number and you can read its status with check_order_status.\n"
+            . '- On WhatsApp an order opens only for the phone number that was given at checkout — the order number alone is not enough. That is a safeguard; say so kindly if it doesn\'t match.';
+    }
+
+    private static function alerts(): string
+    {
+        $wa = Alerts::whatsappReady();
+
+        return "### What we send people, and alerts you can set\n"
+            . "- Sent automatically: an email receipt when an order is paid; a message to everyone in a series the moment it fills; a refund notice (with the voucher code, for a buyer without an account); updates when a return is decided" . (WhatsApp::configured() ? '; and, for people who ticked "updates on WhatsApp" at checkout or sent START, the same order and series news on WhatsApp' : '') . ".\n"
+            . "- With set_reminder you can really set: new arrivals (the whole shop, a department or a category — new single pieces AND new series), a piece coming back in stock, a price drop on a piece, or a reminder at a time they choose. They are checked every hour.\n"
+            . '- Alerts go by EMAIL to an account. ' . ($wa
+                ? 'They can also go on WhatsApp to someone who opted in, including a WhatsApp number with no account.'
+                : 'WhatsApp alerts are NOT switched on yet: on WhatsApp, a person without an account cannot be alerted — say so honestly and offer the account, or tell them to message again any time and you will look for them.') . "\n"
+            . '- Only say an alert is set after set_reminder succeeded. Sending STOP on WhatsApp ends every WhatsApp update.';
+    }
+
+    private static function accounts(): string
+    {
+        return "### Accounts — and how to mention one to a guest\n"
+            . "- A free account (/account/signup, or sign in at /account/login) gives: Bees on every order, one place for all orders and tracking, saved addresses and a wishlist, returns started in two taps, series refunds straight into store credit, alerts by email, and you remembering their sizes and taste.\n"
+            . "- Nothing REQUIRES an account: a guest can buy a single piece or join a series.\n"
+            . "- TO A GUEST: mention the account ONCE, lightly, when it would genuinely help with what they just asked (they want to be alerted, to track several orders, to earn Bees, to be remembered). Give the one benefit that fits, with the link. If they don't take it up, do not bring it up again in this conversation, and never make help conditional on signing up.";
+    }
+
+    private static function affiliates(): string
+    {
+        if (! SiteLinks::shows('affiliate')) return '';
+
+        return "### Affiliates\n"
+            . "- Anyone can apply to sell BLESSLUXE pieces through their own link: the programme is at /affiliate and the form at /affiliate/apply (they need an account). The team reviews applications.\n"
+            . "- An approved affiliate gets a share code and link, a dashboard of their sales and payouts, a direct chat with the team, and can pick and price their own line and design their own shop.\n"
+            . "- The commission rate is agreed personally with each affiliate — NEVER quote a percentage. An affiliate sees their own rate on their dashboard.\n"
+            . '- To an affiliate asking about a payout or a sale: their dashboard has it; anything beyond that is for the team.';
+    }
+
+    private static function contact(): string
+    {
+        $i = ShopInfo::all();
+        $lines = array_filter([
+            ! empty($i['whatsapp']) ? "WhatsApp {$i['whatsapp']}" : null,
+            ! empty($i['email']) ? "email {$i['email']}" : null,
+            ! empty($i['phone']) ? "phone {$i['phone']}" : null,
+            ! empty($i['address']) ? "collection address: {$i['address']}" : null,
+            ! empty($i['hours']) ? "hours: {$i['hours']}" : null,
+        ]);
+
+        return "### Reaching a person\n"
+            . ($lines ? '- ' . implode(' · ', $lines) . ".\n" : "- No contact details have been published yet; the Contact page is /contact.\n")
+            . (! empty($i['response']) ? "- {$i['response']}\n" : '')
+            . '- Help pages: /faq, /help/returns, /contact, /terms, /privacy. Give ONLY the details above — never a number or address that isn\'t listed here.';
+    }
+}

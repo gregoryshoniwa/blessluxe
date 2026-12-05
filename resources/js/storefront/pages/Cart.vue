@@ -313,7 +313,7 @@ export default {
                         <div class="mt-6 pt-6 border-t border-gold/20">
                             <div class="flex flex-wrap items-center justify-center gap-4 text-[10px] tracking-widest uppercase text-black/55">
                                 <span class="inline-flex items-center gap-1"><Lock class="w-3 h-3" /> Secure</span>
-                                <span class="inline-flex items-center gap-1"><Truck class="w-3 h-3" /> Free Shipping</span>
+                                <span class="inline-flex items-center gap-1"><Truck class="w-3 h-3" /> Shipments twice a week</span>
                                 <span class="inline-flex items-center gap-1"><RotateCw class="w-3 h-3" /> Easy Returns</span>
                             </div>
                         </div>

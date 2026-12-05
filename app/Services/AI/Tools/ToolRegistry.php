@@ -24,13 +24,14 @@ class ToolRegistry
         $this->register(new SendEmailTool());
         $this->register(new SetReminderTool());
         $this->register(new AskForPersonTool());
+        $this->register(new RememberCustomerTool());
     }
 
     /**
      * Tools that exist for one channel and are never offered to the website
      * widget or the voice session: they appear only when a channel names them.
      */
-    public const CHANNEL_ONLY = ['ask_for_person'];
+    public const CHANNEL_ONLY = ['ask_for_person', 'remember_customer'];
 
     public function register(AiTool $tool): void
     {

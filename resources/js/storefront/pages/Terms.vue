@@ -69,7 +69,7 @@ export default {
 
             <section>
                 <h2 class="font-display text-lg tracking-widest uppercase text-black mb-3">4. Delivery</h2>
-                <p>Every piece says whether it is already in Zimbabwe or has to be imported. Pieces held here are usually with you within a day; imported pieces are brought in by the courier you choose at checkout and typically take three to five days.</p>
+                <p>Every piece says whether it is already in Zimbabwe or has to be imported. Pieces held here are usually with you within a day; imported pieces are brought in for you — shipments leave twice a week and a piece typically takes about seven days. Shipping for an imported piece is not included in its price: it is paid when you collect it.</p>
                 <p class="mt-3">Those are estimates in good faith, not promises — customs and couriers are not ours to command. We will keep you told, and you can follow an order from your account at any time.</p>
                 <p class="mt-3">Risk in a piece passes to you when it is delivered to you or collected by you.</p>
             </section>
