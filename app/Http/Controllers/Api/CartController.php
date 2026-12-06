@@ -224,6 +224,8 @@ class CartController extends Controller
                 'needs_shipping' => ($product?->sourcing ?? 'local') === Couriers::IMPORT,
                 // Shipping already in this line's price (it was listed with a weight)? Otherwise it is paid on collection.
                 'shipping_included' => (bool) \App\Services\QuickSeries::shippingShare($product),
+                // How much of this line's price is shipping (already in unit_price — shown, never added again).
+                'shipping_in_price' => (int) (\App\Services\QuickSeries::shippingShare($product) ?? 0) * (int) $line->quantity,
             ];
         });
 
@@ -247,6 +249,8 @@ class CartController extends Controller
                 // Any imported line (or series size) whose shipping is NOT in its price: that part is paid on collection.
                 'on_collection'   => $items->contains(fn ($i) => ($i['needs_shipping'] || ! empty($i['series'])) && ! $i['shipping_included']),
                 'included'        => $items->contains(fn ($i) => $i['shipping_included']),
+                // The shipping inside the bag's prices, in cents — for "Shipping (included)" at checkout.
+                'included_total'  => (int) $items->sum('shipping_in_price'),
                 'import_count'    => $importCount,
                 'local_count'     => (int) $items->where('needs_shipping', false)->sum('quantity'),
                 'courier_options' => Couriers::optionsFor($importCount),

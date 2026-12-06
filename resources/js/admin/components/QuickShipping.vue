@@ -58,12 +58,21 @@ export default {
             const live = this.ready.filter((r) => r.open_series > 0 || (r.kind === 'single' && r.status === 'published')).length;
             if (!(await confirmDialog({ title: `Add shipping to ${n} piece${n === 1 ? '' : 's'}?`, body: `Their prices go up by the shipping shown, for the next buyer${live ? ` — ${live} of them ${live === 1 ? 'is' : 'are'} on sale right now` : ''}. Anyone who has already paid keeps the price they paid.`, confirmLabel: 'Add shipping' }))) return;
             this.applying = true; this.error = '';
+            // In batches of 50: the server takes a limited number per request. A batch that fails
+            // stops the rest; the ones already done stay done and leave the list.
+            const items = this.ready.map((r) => ({ id: r.id, weight: this.kg(r) }));
+            let done = 0;
             try {
-                const d = await api.post('/api/admin/quick/shipping/apply', { ship_rate: this.rate, items: this.ready.map((r) => ({ id: r.id, weight: this.kg(r) })) });
-                toast(`Shipping added to ${d.updated.length} piece${d.updated.length === 1 ? '' : 's'}`);
-                this.rows = d.rows;
-            } catch (e) { this.error = e?.payload?.error || Object.values(e?.payload?.errors || {})[0]?.[0] || 'Could not apply that.'; }
-            finally { this.applying = false; }
+                for (let i = 0; i < items.length; i += 50) {
+                    const d = await api.post('/api/admin/quick/shipping/apply', { ship_rate: this.rate, items: items.slice(i, i + 50) });
+                    done += d.updated.length;
+                    this.rows = d.rows;
+                }
+                toast(`Shipping added to ${done} piece${done === 1 ? '' : 's'}`);
+            } catch (e) {
+                const why = e?.payload?.error || Object.values(e?.payload?.errors || {})[0]?.[0] || 'Could not apply that.';
+                this.error = done ? `${done} done, then it stopped: ${why} Press Add shipping again for the rest.` : why;
+            } finally { this.applying = false; }
         },
     },
 };

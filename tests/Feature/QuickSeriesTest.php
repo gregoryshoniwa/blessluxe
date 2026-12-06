@@ -669,4 +669,18 @@ class QuickSeriesTest extends TestCase
         $this->postJson('/api/admin/quick/prices', ['ids' => [], 'margin' => 5])->assertStatus(422);
         $this->postJson('/api/admin/quick/prices', ['ids' => [$b['product_id']], 'margin' => 900])->assertStatus(422);
     }
+
+    #[Test]
+    public function the_bag_says_how_much_of_its_prices_is_shipping_without_adding_it_again(): void
+    {
+        $r = $this->publish(['margin' => '0', 'fixed' => '5', 'weight' => '1.5', 'ship_rate' => '15', 'single_too' => '1'])->assertOk()->json();
+        $twin = DB::table('product_variants')->where('product_id', $r['single']['product_id'])->value('id');
+        \Illuminate\Support\Facades\Auth::guard('web')->logout();
+
+        $this->postJson('/api/store/cart/line-items', ['variant_id' => $twin, 'quantity' => 2])->assertSuccessful();
+        $cart = $this->getJson('/api/store/cart')->assertOk()->json('cart');
+        $this->assertSame(2 * (9000 + 2250), $cart['subtotal']);              // the price already holds it…
+        $this->assertSame(4500, $cart['shipping']['included_total']);        // …and the bag says how much of it is shipping
+        $this->assertFalse($cart['shipping']['on_collection']);
+    }
 }

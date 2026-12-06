@@ -49,12 +49,22 @@ export default {
             const up = this.chosen.filter((r) => this.next(r) > r.price).length;
             if (!(await confirmDialog({ title: `Change the price of ${n} piece${n === 1 ? '' : 's'}?`, body: `${up} go up and ${down} come down, for the next buyer. Anyone who has already paid keeps the price they paid.`, confirmLabel: 'Change prices' }))) return;
             this.applying = true; this.error = '';
+            // In batches of 50, so any number of ticked pieces goes in one press.
+            const ids = this.chosen.map((r) => r.id);
+            let done = 0; let skipped = 0;
             try {
-                const d = await api.post('/api/admin/quick/prices', { ids: this.chosen.map((r) => r.id), margin: Number(this.margin) || 0, fixed: parseFloat(this.fixed) || 0 });
-                toast(`${d.updated.length} price${d.updated.length === 1 ? '' : 's'} changed${d.skipped ? ` · ${d.skipped} skipped (no cost on record)` : ''}`);
-                this.rows = d.rows; this.ticked = {};
-            } catch (e) { this.error = e?.payload?.error || Object.values(e?.payload?.errors || {})[0]?.[0] || 'Could not change those.'; }
-            finally { this.applying = false; }
+                for (let i = 0; i < ids.length; i += 50) {
+                    const batch = ids.slice(i, i + 50);
+                    const d = await api.post('/api/admin/quick/prices', { ids: batch, margin: Number(this.margin) || 0, fixed: parseFloat(this.fixed) || 0 });
+                    done += d.updated.length; skipped += d.skipped;
+                    for (const id of batch) delete this.ticked[id];
+                    this.rows = d.rows;
+                }
+                toast(`${done} price${done === 1 ? '' : 's'} changed${skipped ? ` · ${skipped} skipped (no cost on record)` : ''}`);
+            } catch (e) {
+                const why = e?.payload?.error || Object.values(e?.payload?.errors || {})[0]?.[0] || 'Could not change those.';
+                this.error = done ? `${done} changed, then it stopped: ${why} The rest are still ticked — press the button again.` : why;
+            } finally { this.applying = false; }
         },
     },
 };

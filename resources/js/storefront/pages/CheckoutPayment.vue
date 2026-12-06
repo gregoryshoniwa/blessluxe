@@ -523,10 +523,14 @@ export default {
                             <div class="flex justify-between">
                                 <span class="text-black/60">Shipping</span>
                                 <!-- An imported piece's shipping is paid when it is collected; a piece already here has none. -->
-                                <span v-if="cart?.shipping?.on_collection" class="text-black/70">Paid on collection</span>
-                                <span v-else-if="cart?.shipping?.included" class="text-black/70">Included in the price</span>
+                                <span v-if="cart?.shipping?.included_total && !cart?.shipping?.on_collection" class="text-black/70">{{ money(cart.shipping.included_total) }} · included</span>
+                                <span v-else-if="cart?.shipping?.on_collection" class="text-black/70">Paid on collection</span>
                                 <span v-else class="text-emerald-600">Free</span>
                             </div>
+                            <!-- Shipping is already inside the piece prices: shown so they know, never added a second time. -->
+                            <p v-if="cart?.shipping?.included_total" class="text-xs text-black/50 -mt-1">
+                                {{ money(cart.shipping.included_total) }} of your subtotal is shipping{{ cart.shipping.on_collection ? ' on some pieces; the rest is paid on collection' : '' }} — already in the prices above, not added again.
+                            </p>
                             <div v-if="delivery" class="flex justify-between gap-3">
                                 <span class="text-black/60">{{ delivery.id === 'other' ? `Delivery to ${draft.delivery_town || 'your town'}` : delivery.label }}</span>
                                 <span :class="delivery.fee ? '' : 'text-black/70'">{{ delivery.fee ? money(delivery.fee) : delivery.id === 'other' ? 'We\'ll call you' : 'Free' }}</span>
