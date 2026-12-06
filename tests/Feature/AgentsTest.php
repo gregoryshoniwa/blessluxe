@@ -561,8 +561,10 @@ class AgentsTest extends TestCase
         $this->assertSame('ready', $done['video_status']);
         $this->assertTrue(Media::isUnder($done['video_url'], 'agents/reels'));
         $this->assertSame('MP4-BYTES', Media::get($done['video_url']));
+        // The clip, priced from Google's tokens — plus a fraction of a cent for the text call that wrote the reel's plan.
         $cost = 46336 / 1e6 * \App\Services\AI\GeminiService::VIDEO_OUT_PER_M + 1000 / 1e6 * \App\Services\AI\GeminiService::OMNI_IN_PER_M;
-        $this->assertEqualsWithDelta($cost, $done['cost'], 0.0001);
+        $this->assertGreaterThan($cost, $done['cost']);
+        $this->assertEqualsWithDelta($cost, $done['cost'], 0.005);
         // Asked again once it is ready: nothing more is fetched or charged.
         $calls = count($this->videoCalls);
         $this->getJson("/api/admin/agents/items/{$item->id}/reel")->assertOk();
@@ -657,5 +659,165 @@ class AgentsTest extends TestCase
         $this->putJson('/api/admin/agents', ['platforms' => ['myspace']])->assertStatus(422);
         $r = $this->putJson('/api/admin/agents', ['enabled' => true, 'monthly_cap' => 5000, 'platforms' => ['instagram'], 'voice' => '<b>Calm</b> and warm.'])->assertOk()->json('settings');
         $this->assertSame([true, 5000, ['instagram'], 'Calm and warm.'], [$r['enabled'], $r['monthly_cap'], $r['platforms'], $r['voice']]);
+    }
+
+    #[Test]
+    public function approved_drafts_can_wait_for_set_times_and_are_posted_when_their_time_comes(): void
+    {
+        $this->fakeMeta();
+        Agents::setConfig(['enabled' => true, 'auto_post' => ['facebook'], 'post_mode' => 'schedule', 'post_times' => ['18:30', '9:00', 'nonsense', '09:00']]);
+        $this->assertSame(['09:00', '18:30'], Agents::settings()['post_times']);          // tidied, sorted, repeats and rubbish dropped
+        $this->assertSame(12, Agents::LIMITS['posts_per_day'][1]);
+        $this->staff();
+        $this->travelTo(\Illuminate\Support\Carbon::parse('2026-12-07 08:00', 'Africa/Harare'));
+
+        // Approving no longer posts: each draft takes the next free time, one per time.
+        $a = $this->approved('1', 'review');
+        $b = $this->approved('2', 'review');
+        $ra = $this->postJson("/api/admin/agents/items/{$a->id}/decide", ['decision' => 'approve'])->assertOk()->json();
+        $rb = $this->postJson("/api/admin/agents/items/{$b->id}/decide", ['decision' => 'approve'])->assertOk()->json();
+        $this->assertSame([], $ra['to_post']);
+        $harare = fn ($iso) => \Illuminate\Support\Carbon::parse($iso)->timezone('Africa/Harare')->format('D H:i');
+        $this->assertSame(['Mon 09:00', 'Mon 18:30'], [$harare($ra['item']['scheduled_for']), $harare($rb['item']['scheduled_for'])]);
+        $this->assertSame(0, DB::table('content_posts')->count());
+
+        // Nothing is due yet.
+        $this->artisan('agents:publish-due')->assertSuccessful();
+        $this->assertSame(0, DB::table('content_posts')->count());
+
+        // At nine the first goes up, and only the first.
+        $this->travelTo(\Illuminate\Support\Carbon::parse('2026-12-07 09:05', 'Africa/Harare'));
+        $this->assertSame(['posted' => 1, 'waiting' => 0, 'failed' => 0], Agents::publishDue());
+        $this->assertSame('posted', DB::table('content_posts')->where('content_item_id', $a->id)->where('platform', 'facebook')->value('status'));
+        $this->assertNull(ContentItem::find($a->id)->scheduled_for);
+        $this->assertSame(0, DB::table('content_posts')->where('content_item_id', $b->id)->count());
+
+        // "Post now" takes the second off the schedule and answers with where to post; "Unschedule" just takes it off.
+        $now = $this->postJson("/api/admin/agents/items/{$b->id}/schedule", ['action' => 'now'])->assertOk()->json();
+        $this->assertSame([['facebook'], null], [$now['to_post'], $now['item']['scheduled_for']]);
+        $this->postJson("/api/admin/agents/items/{$b->id}/schedule", ['action' => 'next'])->assertOk()->assertJsonPath('item.scheduled_for', fn ($v) => $v !== null);
+        $this->postJson("/api/admin/agents/items/{$b->id}/schedule", ['action' => 'cancel'])->assertOk()->assertJsonPath('item.scheduled_for', null);
+
+        // Turning one down takes it off the schedule too.
+        $this->postJson("/api/admin/agents/items/{$b->id}/schedule", ['action' => 'next'])->assertOk();
+        $this->postJson("/api/admin/agents/items/{$b->id}/decide", ['decision' => 'reject'])->assertOk();
+        $this->assertNull(ContentItem::find($b->id)->scheduled_for);
+    }
+
+    #[Test]
+    public function a_reel_is_a_try_on_with_the_product_photo_and_says_the_checked_line(): void
+    {
+        $this->fakeAi([]);
+        Agents::setConfig(['enabled' => true]);
+        $item = $this->approved();
+        $product = Media::put('products', 'png', base64_decode(self::PNG));
+        $item->forceFill(['image_ai' => true, 'source_image_url' => $product, 'reel_script' => 'Sharp tailoring for your next big day, ninety dollars at BLESSLUXE.'])->save();
+
+        \App\Services\Agents\Video::start($item->fresh());
+        $sent = collect(Http::recorded())->map(fn ($p) => $p[0])->first(fn (Sent $r) => str_contains($r->url(), '/interactions'))->data();
+        $this->assertCount(3, $sent['input']);                                   // the opening frame, the product photo, the words
+        $prompt = $sent['input'][2]['text'];
+        $this->assertStringContainsString('try-on', $prompt);
+        $this->assertStringContainsString('The SECOND image is the product photograph', $prompt);
+        $this->assertStringContainsString('says clearly, once', $prompt);
+        $this->assertStringContainsString('ninety dollars at BLESSLUXE', $prompt);
+
+        // With the voice switched off: music only.
+        Agents::setConfig(['reel_voice' => false]);
+        $this->assertStringContainsString('No dialogue, no voice-over', \App\Services\Agents\Video::prompt($item->fresh(), 2));
+
+        // The spoken line is checked like the written ones: a wrong price is flagged.
+        $item->forceFill(['reel_script' => 'Yours today for $50.'])->save();
+        $this->assertNotEmpty(array_filter(\App\Services\Agents\Guard::rules($item->fresh()), fn ($i) => str_contains($i, '$50')));
+
+        // Staff can change the line.
+        $this->staff()->putJson("/api/admin/agents/items/{$item->id}", ['variants' => ['facebook' => $item->variants['facebook']], 'reel_script' => 'A suit for the wedding season.'])->assertOk()->assertJsonPath('item.reel_script', 'A suit for the wedding season.');
+    }
+
+    #[Test]
+    public function a_long_reel_follows_a_trend_led_plan_and_is_made_in_two_parts(): void
+    {
+        $plan = ['concept' => 'A golden-hour rooftop walk', 'music' => 'amapiano-inspired, warm and light', 'shots' => [
+            ['from' => 0, 'to' => 6, 'shot' => 'She walks towards the camera on a slow dolly-in.'],
+            ['from' => 6, 'to' => 15, 'shot' => 'She turns to show the back; close-up on the fabric.'],
+            ['from' => 15, 'to' => 22, 'shot' => 'A final confident pose with a smile, the city behind.'],
+        ]];
+        $this->fakeAi([$plan]);
+        \Illuminate\Support\Facades\DB::table('settings')->insert(['key' => \App\Services\Agents\Trends::KEY, 'value' => json_encode(['date' => now('Africa/Harare')->toDateString(), 'notes' => ['Golden-hour rooftop walks are everywhere this week']]), 'updated_at' => now()]);
+        Agents::setConfig(['enabled' => true, 'reel_seconds' => 22]);
+        $item = $this->approved();
+        $item->forceFill(['image_ai' => true, 'source_image_url' => Media::put('products', 'png', base64_decode(self::PNG)), 'reel_script' => 'For your next big day.'])->save();
+
+        \App\Services\Agents\Video::start($item->fresh());
+        $calls = collect(Http::recorded())->map(fn ($p) => $p[0]);
+        $planAsk = $calls->first(fn (Sent $r) => str_contains($r->url(), 'generateContent'))->body();
+        $this->assertStringContainsString('Golden-hour rooftop walks', $planAsk);                     // today's trend went into the plan
+        $first = $calls->first(fn (Sent $r) => str_contains($r->url(), '/interactions') && $r->method() === 'POST')->data();
+        $this->assertSame('15s', $first['response_format']['duration']);                             // part one: 15 seconds
+        $this->assertStringContainsString('[0-6s] She walks towards the camera', $first['input'][2]['text']);
+        $this->assertStringContainsString('amapiano-inspired', $first['input'][2]['text']);
+        $this->assertStringNotContainsString('A final confident pose', $first['input'][2]['text']);   // that shot belongs to part two
+
+        // Part one comes back: it is kept, and part two is asked for as a continuation of it.
+        $item = \App\Services\Agents\Video::collect($item->fresh());
+        $this->assertSame('making', $item->video_status);
+        $this->assertNotNull($item->video_url);
+        $ext = collect(Http::recorded())->map(fn ($p) => $p[0])->filter(fn (Sent $r) => str_contains($r->url(), '/interactions') && $r->method() === 'POST')->values()[1]->data();
+        $this->assertSame(['job_1', '7s'], [$ext['previous_interaction_id'], $ext['response_format']['duration']]);
+        $this->assertStringContainsString('[0-7s] A final confident pose', end($ext['input'])['text']);
+        $this->assertSame(2, $item->reel_plan['stage']);
+
+        // Part two comes back: the reel is ready, the whole longer clip replacing the first part.
+        $item = \App\Services\Agents\Video::collect($item->fresh());
+        $this->assertSame(['ready', null], [$item->video_status, $item->video_error]);
+
+        // Made again, the same idea is used — no new plan is written — until someone asks for a new one.
+        $before = collect(Http::recorded())->filter(fn ($p) => str_contains($p[0]->url(), 'generateContent'))->count();
+        \App\Services\Agents\Video::discard($item->fresh());
+        \App\Services\Agents\Video::start($item->fresh());
+        $this->assertSame($before, collect(Http::recorded())->filter(fn ($p) => str_contains($p[0]->url(), 'generateContent'))->count());
+        $this->assertSame('A golden-hour rooftop walk', $item->fresh()->reel_plan['concept']);
+    }
+
+    #[Test]
+    public function an_influencer_reel_tries_it_on_first_then_she_talks_to_her_phone_and_never_vouches_for_it(): void
+    {
+        $plan = ['concept' => 'Mirror reveal, then a chat to camera', 'music' => 'light amapiano', 'shots' => [
+            ['from' => 0, 'to' => 6, 'shot' => 'A mirror reveal of the outfit, phone in hand.'],
+            ['from' => 6, 'to' => 14, 'shot' => 'She talks to her front camera.'],
+        ]];
+        $this->fakeAi([$plan]);
+        Agents::setConfig(['enabled' => true, 'reel_seconds' => 8]);
+        $item = $this->approved();
+        $item->forceFill(['image_ai' => true, 'source_image_url' => Media::put('products', 'png', base64_decode(self::PNG)), 'reel_script' => 'For your next big day.', 'reel_talk' => null])->save();
+
+        // No line for her to say: refused before anything is paid for.
+        $this->staff()->postJson("/api/admin/agents/items/{$item->id}/reel", ['mode' => 'influencer'])->assertStatus(422);
+        $talk = "Hi, I'm Tari, BLESSLUXE's AI stylist — this suit is sharp for a wedding. Claim your size on blessluxe dot com.";
+        $item->forceFill(['reel_talk' => $talk])->save();
+        $this->postJson("/api/admin/agents/items/{$item->id}/reel", ['mode' => 'influencer'])->assertOk()->assertJsonPath('item.reel_plan.mode', 'influencer');
+
+        // Part one is the try-on — 6s, music only, nobody speaks.
+        $posts = fn () => collect(Http::recorded())->map(fn ($p) => $p[0])->filter(fn (Sent $r) => str_contains($r->url(), '/interactions') && $r->method() === 'POST')->values();
+        $first = $posts()[0]->data();
+        $this->assertSame('6s', $first['response_format']['duration']);
+        $this->assertStringContainsString('Nobody speaks', end($first['input'])['text']);
+        $this->assertStringNotContainsString($talk, end($first['input'])['text']);
+
+        // Part two continues it: 8s of her talking to the front camera, saying the checked line.
+        \App\Services\Agents\Video::collect($item->fresh());
+        $ext = $posts()[1]->data();
+        $this->assertSame(['job_1', '8s'], [$ext['previous_interaction_id'], $ext['response_format']['duration']]);
+        $this->assertStringContainsString('front camera', end($ext['input'])['text']);
+        $this->assertStringContainsString($talk, end($ext['input'])['text']);
+
+        // An AI person never gives a testimonial.
+        $item->forceFill(['reel_talk' => 'I bought this last week and honestly the process was so easy!'])->save();
+        $this->assertNotEmpty(array_filter(\App\Services\Agents\Guard::rules($item->fresh()), fn ($i) => str_contains($i, 'testimonial')));
+        $item->forceFill(['reel_talk' => $talk])->save();
+        $this->assertEmpty(array_filter(\App\Services\Agents\Guard::rules($item->fresh()), fn ($i) => str_contains($i, 'testimonial')));
+
+        // Staff can change what she says.
+        $this->putJson("/api/admin/agents/items/{$item->id}", ['variants' => ['facebook' => $item->variants['facebook']], 'reel_talk' => 'Hi, I\'m Tari, the AI stylist.'])->assertOk()->assertJsonPath('item.reel_talk', 'Hi, I\'m Tari, the AI stylist.');
     }
 }

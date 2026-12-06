@@ -87,7 +87,7 @@ A portrait photograph of an INVENTED {$who} for a fashion brand's social media â
 
 Who: {$p->look}
 
-An adult, clearly over 25. Three-quarter length, standing, facing the camera with a relaxed, confident expression, in plain simple clothes (a white t-shirt and well-cut trousers) so the face, hair, skin tone and build are easy to see. Even, soft daylight against a plain warm-grey studio wall. Photographic realism, natural skin texture, as if shot on a 50mm lens.
+An adult, clearly over 25. Three-quarter length, standing, facing the camera with a relaxed, confident expression, in plain simple clothes (a white t-shirt and well-cut trousers) so the face, hair, skin tone and build are easy to see. A 100% photorealistic studio portrait, as if shot on a Phase One IQ4 with an 80mm lens at f/4: soft key light through a large octabox, a gentle fill, a plain warm-grey seamless background. Real skin texture and pores, natural hair, realistic hands â€” no airbrushing, no doll-like features.
 
 No text, no logos, no watermarks, no jewellery that draws the eye.
 TXT;

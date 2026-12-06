@@ -230,7 +230,7 @@ class AgentController extends Controller
             : "## GUEST\nDo not claim to know their name, email, or account unless they said it in this chat.\n\n";
         return [
             // The same live facts the text chat gets, so voice answers delivery, payment and refund questions the same way.
-            'system_instruction' => $prelude . AiConfig::LUXE_GEMINI_LIVE_CORE . "\n\n" . \App\Services\AI\ShopKnowledge::block(),
+            'system_instruction' => $prelude . AiConfig::LUXE_GEMINI_LIVE_CORE . "\n\n## SAYING OUR NAME\n" . AiConfig::SAY_NAME . "\n\n" . \App\Services\AI\ShopKnowledge::block(),
             'tools'              => $this->tools->definitions(),
         ];
     }

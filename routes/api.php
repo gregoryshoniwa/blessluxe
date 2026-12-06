@@ -522,6 +522,14 @@ Route::middleware('web')->prefix('admin')->group(function () {
         Route::post  ('/hive/challenges/{id}/award',   [AdminHiveController::class, 'award']);
         Route::get   ('/affiliate-inbox/unread',     [AdminAffiliateController::class, 'inboxUnread']);
 
+        // Tutorial adverts: scripts explaining the shop, made into portrait and landscape videos on request.
+        Route::get   ('/tutorials',                    [\App\Http\Controllers\Api\Admin\AdminTutorialsController::class, 'index']);
+        Route::put   ('/tutorials/{id}',               [\App\Http\Controllers\Api\Admin\AdminTutorialsController::class, 'update']);
+        Route::post  ('/tutorials/{id}/reset',         [\App\Http\Controllers\Api\Admin\AdminTutorialsController::class, 'reset']);
+        Route::post  ('/tutorials/{id}/videos',        [\App\Http\Controllers\Api\Admin\AdminTutorialsController::class, 'create'])->middleware('throttle:10,1');
+        Route::get   ('/tutorials/videos/{videoId}',   [\App\Http\Controllers\Api\Admin\AdminTutorialsController::class, 'video']);
+        Route::delete('/tutorials/videos/{videoId}',   [\App\Http\Controllers\Api\Admin\AdminTutorialsController::class, 'destroy']);
+
         // The marketing agents: the switch, the budget and the drafts waiting for a person.
         Route::get ('/agents',                     [\App\Http\Controllers\Api\Admin\AdminAgentsController::class, 'show']);
         Route::put ('/agents',                     [\App\Http\Controllers\Api\Admin\AdminAgentsController::class, 'update']);
@@ -531,6 +539,8 @@ Route::middleware('web')->prefix('admin')->group(function () {
         Route::post('/agents/items/{id}/produce',  [\App\Http\Controllers\Api\Admin\AdminAgentsController::class, 'produce'])->middleware('throttle:30,1');
         Route::post('/agents/items/{id}/redo',     [\App\Http\Controllers\Api\Admin\AdminAgentsController::class, 'redo'])->middleware('throttle:20,1');
         Route::post('/agents/items/{id}/decide',   [\App\Http\Controllers\Api\Admin\AdminAgentsController::class, 'decide']);
+        Route::post('/agents/items/{id}/reel-idea', [\App\Http\Controllers\Api\Admin\AdminAgentsController::class, 'newReelIdea']);
+        Route::post('/agents/items/{id}/schedule', [\App\Http\Controllers\Api\Admin\AdminAgentsController::class, 'schedule']);
         Route::post('/agents/items/{id}/publish',  [\App\Http\Controllers\Api\Admin\AdminAgentsController::class, 'publish'])->middleware('throttle:20,1');
         Route::get ('/agents/connections',         [\App\Http\Controllers\Api\Admin\AdminAgentsController::class, 'connections']);
         // TikTok: a person signs the shop's account in, and makes TikTok's required choices for every post.

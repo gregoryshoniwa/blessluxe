@@ -32,6 +32,10 @@ class Writer
         $item->caption = $caption;
         $item->hashtags = self::hashtags((array) ($a['hashtags'] ?? []));
         $item->image_brief = self::clean($a['image_brief'] ?? '', 400) ?: null;
+        // What a reel's voice-over says. Checked by the Guard with the rest; staff can change it.
+        $item->reel_script = self::clean($a['reel_line'] ?? '', 220) ?: null;
+        // What the stylist says to her phone in an influencer-style reel. Checked by the Guard (never "I bought it").
+        $item->reel_talk = self::clean($a['talk_line'] ?? '', 260) ?: null;
         // Held raw until the picture exists; assemble() turns them into the finished versions.
         $item->variants = ['_raw' => [
             'tiktok'   => self::clean($a['tiktok'] ?? '', 300) ?: Str::limit($caption, 150, '…'),
@@ -93,7 +97,9 @@ WHAT TO RETURN — JSON only
   "tiktok": "one or two lines, under 150 characters, for a TikTok caption",
   "whatsapp": "two or three lines for a WhatsApp status or channel post",
   "hashtags": ["8 to 10 hashtags, without spaces, a mix of fashion, Zimbabwe/Harare and the kind of piece"],
-  "image_brief": "ONE sentence describing the SETTING and MOOD for a photograph of someone wearing this piece (place, light, moment). Do not describe the garment."
+  "image_brief": "ONE sentence describing the SETTING and MOOD for a photograph of someone wearing this piece (place, light, moment). Do not describe the garment.",
+  "reel_line": "ONE line a warm voice-over says over a short video of someone wearing it — 12 to 20 words, spoken English, no emoji, no hashtags, no web address. Open with a hook (a question or a call-out like 'Wedding this month?'). Say what it is and the feeling or the moment it is for, and you may say the price exactly as given. For a series, say it is a group buy.",
+  "talk_line": "What the shop's AI stylist says LOOKING INTO HER PHONE'S CAMERA after trying it on, like a creator — 18 to 24 words, natural spoken English with energy, no emoji, no hashtags. Start by introducing herself as BLESSLUXE's AI stylist (use her name if you were given one). Talk about the PIECE (what it is, how it looks and moves, the moment it is for) and HOW TO GET IT (a series: claim your size; or: on blessluxe dot com). She is an AI: NEVER say or imply she bought it, ordered it, owns it, has worn it before, tested it, or that 'the process was great' — no personal experience, no review, no rating."
 }
 THE OWNER'S NOTES ON THE BRAND: {$voice}
 TXT;

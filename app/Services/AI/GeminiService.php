@@ -400,6 +400,30 @@ class GeminiService
      *
      * @return array{status: string, bytes?: string, mime?: string, cost?: float, error?: string}
      */
+    /**
+     * Make a clip LONGER: continue a clip this service made (by its interaction id) by
+     * 3–10 seconds. Google returns the whole, longer clip. Background like startVideo.
+     */
+    public function extendVideo(string $previousId, string $prompt, int $seconds, array $images = [], string $resolution = '720p', string $aspectRatio = '9:16'): string
+    {
+        $this->requireKey();
+        $input = array_map(fn ($i) => ['type' => 'image', 'data' => $i['base64'], 'mime_type' => $i['mime']], $images);
+        $input[] = ['type' => 'text', 'text' => $prompt];
+        $res = $this->http(120)->post(self::API_BASE . '/interactions', [
+            'model' => env('GEMINI_VIDEO_MODEL', 'gemini-omni-1.2-flash'),
+            'previous_interaction_id' => $previousId,
+            'input' => $input,
+            'response_format' => ['type' => 'video', 'aspect_ratio' => $aspectRatio, 'resolution' => $resolution, 'duration' => max(3, min(10, $seconds)) . 's'],
+            'background' => true, 'store' => true,
+        ]);
+        if (! $res->ok() || ! $res->json('id')) {
+            Log::warning('[gemini video extend] ' . $res->status() . ' ' . Str::limit($res->body(), 500));
+            throw new RuntimeException((string) ($res->json('error.message') ?: 'The longer part could not be started (' . $res->status() . ').'));
+        }
+
+        return (string) $res->json('id');
+    }
+
     public function videoStatus(string $jobId): array
     {
         $this->requireKey();

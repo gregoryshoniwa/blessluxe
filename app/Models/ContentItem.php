@@ -21,5 +21,7 @@ class ContentItem extends Model
         'cost'        => 'float',
         'reviewed_at' => 'datetime',
         'posted_at'   => 'datetime',
+        'scheduled_for' => 'datetime',
+        'reel_plan'   => 'array',
     ];
 }

@@ -1,0 +1,180 @@
+<?php
+
+namespace App\Services\Agents;
+
+use App\Services\AI\GeminiService;
+use App\Services\Media;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
+
+/**
+ * Makes a tutorial into a video: portrait (9:16, Reels/TikTok/Shorts) or
+ * landscape (16:9, YouTube), in one of three styles —
+ *
+ *   presenter  a real-looking presenter (the shop's approved stylist when there
+ *              is one) shows and gestures while a NARRATOR speaks the script;
+ *              they don't lip-sync, which the video model can't do reliably.
+ *   cartoon    a bright, friendly 2D/3D animated explainer, same narration.
+ *   website    the shop's OWN screenshots (staff upload them) shown on a phone
+ *              or laptop, scrolled and tapped, same narration. The model can blur
+ *              or redraw small text, so the page says to check it.
+ *
+ * Paid like a reel (about 7 cents a second, made in the background, ≤25 s:
+ * over 15 s in two parts) and budgeted against the agents' monthly cap. Never
+ * made by surprise: only when a person presses Create.
+ */
+class TutorialVideos
+{
+    public const FOLDER = 'agents/tutorials';
+    public const FORMATS = ['portrait' => '9:16', 'landscape' => '16:9'];
+    public const STYLES = ['presenter', 'cartoon', 'website'];
+    public const MAX_SECONDS = 25;
+
+    public static function estimate(array $tutorial): float
+    {
+        return GeminiService::videoEstimate(self::seconds($tutorial));
+    }
+
+    public static function seconds(array $tutorial): int
+    {
+        $end = (int) collect($tutorial['scenes'] ?? [])->max('to');
+
+        return max(4, min(self::MAX_SECONDS, $end ?: 15));
+    }
+
+    /**
+     * Begin one video. $screenshots are our own stored image addresses (website style).
+     *
+     * @return string the new video's id
+     */
+    public static function start(array $tutorial, string $format, string $style, array $screenshots = []): string
+    {
+        if (! isset(self::FORMATS[$format]) || ! in_array($style, self::STYLES, true)) throw new \RuntimeException('Choose a format and a style.');
+        if ($style === 'website' && ! $screenshots) throw new \RuntimeException('The website style is made from screenshots of the shop — add at least one.');
+        $seconds = self::seconds($tutorial);
+        Agents::requireBudget(GeminiService::videoEstimate($seconds) + 0.05);
+
+        $refs = [];
+        foreach (array_slice($screenshots, 0, 4) as $url) if ($r = Media::asReference($url)) $refs[] = $r;
+        if ($style === 'presenter') {
+            $p = Personas::active()->sortBy(fn ($x) => $x->last_used_at?->timestamp ?? 0)->first();
+            if ($p && ($face = Media::asReference($p->portrait_url))) { $refs[] = $face; $presenter = $p; }
+        }
+        $first = min(15, $seconds);
+
+        GeminiService::$usageContext = ['surface' => Agents::SURFACE];
+        try {
+            $job = (new GeminiService())->startVideo($refs, self::prompt($tutorial, $format, $style, 0, $first, count($refs), $presenter ?? null), $first, self::FORMATS[$format]);
+        } finally {
+            GeminiService::$usageContext = [];
+        }
+        $id = (string) Str::ulid();
+        DB::table('tutorial_videos')->insert([
+            'id' => $id, 'tutorial_id' => $tutorial['id'], 'format' => $format, 'style' => $style, 'status' => 'making', 'job' => $job,
+            'stage' => 1, 'seconds' => $seconds, 'screenshots' => $screenshots ? json_encode(array_values($screenshots)) : null,
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+
+        return $id;
+    }
+
+    /** Ask after a video being made; keep it when it is there; start its second part when it needs one. */
+    public static function collect(string $videoId): ?object
+    {
+        $v = DB::table('tutorial_videos')->where('id', $videoId)->first();
+        if (! $v || $v->status !== 'making' || ! $v->job) return $v;
+        $lock = Cache::lock('tutorial-video-' . $videoId, 170);
+        if (! $lock->get()) return $v;
+        $save = fn (array $patch) => DB::table('tutorial_videos')->where('id', $videoId)->update($patch + ['updated_at' => now()]);
+        try {
+            $v = DB::table('tutorial_videos')->where('id', $videoId)->first();
+            if ($v->status !== 'making' || ! $v->job) return $v;
+            GeminiService::$usageContext = ['surface' => Agents::SURFACE];
+            $r = (new GeminiService())->videoStatus($v->job);
+            $tutorial = Tutorials::find((string) $v->tutorial_id);
+            $first = min(15, (int) $v->seconds);
+            $more = (int) $v->seconds > 15 ? min(10, (int) $v->seconds - 15) : 0;
+
+            if ($r['status'] === 'ready') {
+                if ($v->url) Media::delete($v->url);
+                $url = Media::put(self::FOLDER, 'mp4', $r['bytes']);
+                $cost = (float) $v->cost + (float) $r['cost'];
+                if ((int) $v->stage === 1 && $more > 0 && $tutorial) {
+                    // The first part is kept now, so a failed second part still leaves a video.
+                    try {
+                        Agents::requireBudget(GeminiService::videoEstimate($more) + 0.02);
+                        $next = (new GeminiService())->extendVideo($v->job, self::prompt($tutorial, $v->format, $v->style, $first, (int) $v->seconds, 0, null, true), $more, [], '720p', self::FORMATS[$v->format]);
+                        $save(['url' => $url, 'cost' => $cost, 'job' => $next, 'stage' => 2]);
+                    } catch (\Throwable $e) {
+                        $save(['url' => $url, 'cost' => $cost, 'job' => null, 'status' => 'ready', 'error' => 'The first ' . $first . ' seconds were made; the rest could not be: ' . Str::limit($e->getMessage(), 150)]);
+                    }
+                } else {
+                    $save(['url' => $url, 'cost' => $cost, 'job' => null, 'status' => 'ready', 'error' => null]);
+                }
+            } elseif ($r['status'] === 'failed') {
+                $v->url
+                    ? $save(['job' => null, 'status' => 'ready', 'error' => 'The rest could not be made, so the video is the first ' . $first . ' seconds.'])
+                    : $save(['job' => null, 'status' => 'failed', 'error' => Str::limit((string) ($r['error'] ?? 'The video could not be made.'), 300)]);
+            } elseif (\Illuminate\Support\Carbon::parse($v->updated_at)->lt(now()->subMinutes(15))) {
+                $save(['job' => null, 'status' => $v->url ? 'ready' : 'failed', 'error' => 'It took too long and was given up on.']);
+            }
+        } catch (\Throwable $e) {
+            Log::warning('[tutorials] could not collect a video', ['video' => $videoId, 'error' => $e->getMessage()]);
+        } finally {
+            GeminiService::$usageContext = [];
+            $lock->release();
+        }
+
+        return DB::table('tutorial_videos')->where('id', $videoId)->first();
+    }
+
+    public static function delete(string $videoId): void
+    {
+        $v = DB::table('tutorial_videos')->where('id', $videoId)->first();
+        if (! $v) return;
+        if ($v->url) Media::delete($v->url);
+        foreach ((array) json_decode((string) $v->screenshots, true) as $s) {
+            // A screenshot is only ours to delete when no other video of the tutorial uses it.
+            if (! DB::table('tutorial_videos')->where('id', '!=', $videoId)->where('screenshots', 'like', '%' . $s . '%')->exists()) Media::delete($s);
+        }
+        DB::table('tutorial_videos')->where('id', $videoId)->delete();
+    }
+
+    /**
+     * The words the video model is given. Scenes between $from and $to seconds, shown with
+     * timecodes relative to this part; the narration is the scenes' voice lines, in order.
+     */
+    public static function prompt(array $t, string $format, string $style, int $from, int $to, int $images = 0, $presenter = null, bool $continuing = false): string
+    {
+        $scenes = array_values(array_filter((array) $t['scenes'], fn ($s) => (int) $s['to'] > $from && (int) $s['from'] < $to));
+        $lines = implode("\n", array_map(fn ($s) => '[' . max(0, (int) $s['from'] - $from) . '-' . (min($to, (int) $s['to']) - $from) . 's] ' . trim($s['visual']), $scenes));
+        $voice = trim(implode(' ', array_map(fn ($s) => trim((string) $s['voice']), $scenes)));
+        $shape = $format === 'portrait' ? 'Vertical 9:16, framed for a phone screen (Reels, TikTok, Shorts).' : 'Landscape 16:9, framed for YouTube, with room on both sides.';
+        $look = match ($style) {
+            'cartoon' => 'A bright, friendly, premium 2D/3D animated explainer in a clean modern style — rounded shapes, soft shadows, smooth motion — in the brand colours gold, cream and black, with warm Zimbabwean characters (adults only). Playful, clear and easy to follow.',
+            'website' => 'A clean, modern product-demo look: the reference screenshots are the BLESSLUXE website, shown on a phone screen held in a hand (portrait) or a laptop on a tidy desk (landscape) in soft daylight. Scroll and tap through them smoothly, zooming gently into the part being explained. Keep the screenshots exactly as they are — do not invent new screens, buttons or words.',
+            default => 'A 100% photorealistic, warm, premium brand film: a friendly, stylish Zimbabwean presenter' . ($presenter ? ' — the person in the reference portrait, the same face throughout —' : '') . ' in a bright, elegant boutique or studio, explaining with natural gestures, holding a phone, pointing, smiling at the camera. Soft cinematic light, smooth camera moves, shallow depth of field. The presenter does NOT speak on camera — their lips do not move; the voice is a narrator.',
+        };
+        $sound = $voice !== ''
+            ? "SOUND: a warm, clear, friendly narrator with a soft Southern African English accent says, at an easy pace: \"{$voice}\" " . \App\Services\AI\AiConfig::SAY_NAME . " Under it, light, upbeat, modern instrumental music at a low level. No other voices, no singing."
+            : 'SOUND: the same light, upbeat instrumental music continues. No voices.';
+        $open = $continuing
+            ? 'Continue this video seamlessly from its last frame, in exactly the same style, setting and look.'
+            : 'A short, high-quality tutorial advert for BLESSLUXE, a fashion shop in Zimbabwe, that explains one thing clearly. ' . ($t['hook'] ? 'It opens with a strong hook in the first two seconds.' : '');
+
+        return <<<TXT
+{$open} {$shape}
+
+STYLE: {$look}
+
+THE SCENES:
+{$lines}
+
+{$sound}
+
+No on-screen text, captions, subtitles, logos or watermarks are drawn by you (captions are added afterwards). No children. Smooth, clean transitions between scenes.
+TXT;
+    }
+}

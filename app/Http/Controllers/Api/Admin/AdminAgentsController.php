@@ -49,7 +49,12 @@ class AdminAgentsController extends Controller
             'reel_seconds'  => ['sometimes', 'integer', 'min:' . Agents::LIMITS['reel_seconds'][0], 'max:' . Agents::LIMITS['reel_seconds'][1]],
             'auto_post'     => ['sometimes', 'array'],
             'auto_post.*'   => [Rule::in(Publisher::PLATFORMS)],
-        ]);
+            'reel_voice'    => ['sometimes', 'boolean'],
+            'reel_trends'   => ['sometimes', 'boolean'],
+            'post_mode'     => ['sometimes', Rule::in(['now', 'schedule'])],
+            'post_times'    => ['sometimes', 'array', 'min:1', 'max:' . Agents::MAX_POST_TIMES],
+            'post_times.*'  => ['string', 'regex:/^([01]?\d|2[0-3]):[0-5]\d$/'],
+        ], ['post_times.*.regex' => 'Each posting time is a time of day, like 09:00 or 18:30.']);
         if (array_key_exists('voice', $data)) $data['voice'] = (string) $data['voice'];
         Agents::setConfig($data);
 
@@ -112,7 +117,9 @@ class AdminAgentsController extends Controller
     {
         $item = ContentItem::findOrFail($id);
         if (! in_array($item->status, ['review', 'flagged', 'approved'], true)) return response()->json(['error' => 'This draft can\'t be edited now.'], 422);
-        $data = $request->validate(['variants' => ['required', 'array'], 'variants.*' => ['nullable', 'string', 'max:2200']]);
+        $data = $request->validate(['variants' => ['required', 'array'], 'variants.*' => ['nullable', 'string', 'max:2200'], 'reel_script' => ['sometimes', 'nullable', 'string', 'max:300'], 'reel_talk' => ['sometimes', 'nullable', 'string', 'max:300']]);
+        if (array_key_exists('reel_script', $data)) $item->reel_script = trim((string) $data['reel_script']) ?: null;
+        if (array_key_exists('reel_talk', $data)) $item->reel_talk = trim((string) $data['reel_talk']) ?: null;
 
         $variants = (array) $item->variants;
         foreach ($data['variants'] as $where => $text) {
@@ -190,9 +197,31 @@ class AdminAgentsController extends Controller
 
         // "Post when I approve": the approval just given is the person. This answers at once with WHERE it
         // should now go; the page posts to each in its own request (a reel takes too long for one).
+        // "Post at set times": it waits for the next free posting time instead, and agents:publish-due posts it.
         $toPost = $data['decision'] === 'approve' ? Publisher::dueOnApproval($item) : [];
+        if ($toPost && Agents::settings()['post_mode'] === 'schedule') {
+            $item->forceFill(['scheduled_for' => Agents::nextSlot()])->save();
+            $toPost = [];
+        }
+        if (in_array($data['decision'], ['reject', 'reopen', 'posted'], true) && $item->scheduled_for) $item->forceFill(['scheduled_for' => null])->save();
 
         return ['item' => self::shape($item->fresh()), 'to_post' => $toPost];
+    }
+
+    /**
+     * POST /api/admin/agents/items/{id}/schedule { action: now | cancel | next }
+     * now = take it off the schedule and post it at once (answers with where to post, like approving);
+     * cancel = take it off the schedule (it stays under "Ready to post"); next = give it the next free time.
+     */
+    public function schedule(Request $request, string $id)
+    {
+        $item = ContentItem::findOrFail($id);
+        $action = $request->validate(['action' => ['required', Rule::in(['now', 'cancel', 'next'])]])['action'];
+        if ($item->status !== 'approved') return response()->json(['error' => 'Only a draft that is ready to post can be scheduled.'], 422);
+
+        $item->forceFill(['scheduled_for' => $action === 'next' ? Agents::nextSlot() : null])->save();
+
+        return ['item' => self::shape($item->fresh()), 'to_post' => $action === 'now' ? Publisher::dueOnApproval($item) : []];
     }
 
     /** POST /api/admin/agents/items/{id}/publish { platform } — put an approved draft on Facebook or Instagram now. */
@@ -208,11 +237,12 @@ class AdminAgentsController extends Controller
     // ─── Reels ─────────────────────────────────────────────────────
 
     /** POST /api/admin/agents/items/{id}/reel — start a reel from this draft's picture. Paid; the page then asks after it. */
-    public function startReel(string $id)
+    public function startReel(Request $request, string $id)
     {
         $item = ContentItem::findOrFail($id);
+        $mode = $request->validate(['mode' => ['sometimes', Rule::in(Video::MODES)]])['mode'] ?? 'voiceover';
         try {
-            Video::start($item);
+            Video::start($item, $mode);
         } catch (OutOfBudget $e) {
             return response()->json(['error' => $e->getMessage() . ' Raise the cap or wait for next month.'], 422);
         } catch (\Throwable $e) {
@@ -228,6 +258,16 @@ class AdminAgentsController extends Controller
         $item = Video::collect(ContentItem::findOrFail($id));
 
         return ['item' => self::shape($item)] + ($item->video_status === 'making' ? [] : self::state());
+    }
+
+    /** POST /api/admin/agents/items/{id}/reel-idea — throw away the reel's plan; the next "Make a reel" writes a new one. */
+    public function newReelIdea(string $id)
+    {
+        $item = ContentItem::findOrFail($id);
+        if ($item->video_status === 'making') return response()->json(['error' => 'Wait for the reel being made first.'], 422);
+        $item->forceFill(['reel_plan' => null])->save();
+
+        return ['item' => self::shape($item->fresh())];
     }
 
     /** DELETE /api/admin/agents/items/{id}/reel — post the picture after all. */
@@ -343,9 +383,12 @@ class AdminAgentsController extends Controller
             'all_platforms' => Agents::PLATFORMS,
             'connections' => Publisher::connections(),
             'tiktok' => \App\Services\Agents\TikTok::connection(),
+            // What the reels are following today (read from the cache; never searched for on a page load).
+            'trends' => \App\Services\Agents\Trends::cached(),
             'personas' => Persona::where('status', '!=', 'retired')->orderBy('created_at')->get()->map(fn ($p) => self::personaShape($p))->all(),
             'max_personas' => Personas::MAX,
             'reel_estimate' => Video::estimate(),
+            'influencer_estimate' => Video::estimate('influencer'),
             'ai_ready' => (new GeminiService())->isConfigured(),
             'spent' => round(Agents::spent(), 4),
             'left' => round(Agents::left(), 4),
@@ -369,6 +412,8 @@ class AdminAgentsController extends Controller
             'video_url' => $i->video_url, 'video_status' => $i->video_status, 'video_error' => $i->video_error,
             'issues' => (array) $i->issues, 'cost' => round((float) $i->cost, 4), 'error' => $i->error, 'reject_reason' => $i->reject_reason,
             'created_at' => $i->created_at?->toIso8601String(), 'reviewed_at' => $i->reviewed_at?->toIso8601String(), 'posted_at' => $i->posted_at?->toIso8601String(),
+            'scheduled_for' => $i->scheduled_for?->toIso8601String(), 'reel_script' => $i->reel_script, 'reel_talk' => $i->reel_talk,
+            'reel_plan' => $i->reel_plan ? array_intersect_key($i->reel_plan, array_flip(['concept', 'music', 'shots', 'seconds', 'stage', 'mode'])) : null,
         ];
     }
 }

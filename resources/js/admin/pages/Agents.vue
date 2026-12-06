@@ -70,7 +70,7 @@ export default {
         adopt(r, refill = false) {
             if (!r?.settings) return;
             this.state = r;
-            if (!this.form || refill) this.form = { ...r.settings, platforms: [...r.settings.platforms], auto_post: [...(r.settings.auto_post || [])] };
+            if (!this.form || refill) this.form = { ...r.settings, platforms: [...r.settings.platforms], auto_post: [...(r.settings.auto_post || [])], post_times: [...(r.settings.post_times || [])] };
             else this.form.enabled = r.settings.enabled;
         },
         async loadState() { try { this.adopt(await api.get('/api/admin/agents')); } catch { this.error = 'Could not load the agents.'; } },
@@ -85,10 +85,10 @@ export default {
         },
         // ─── Reels ──────────────────────────────────────────────
         /** Start a reel from a draft's picture (paid), then ask after it until it is there. */
-        async makeReel(item) {
+        async makeReel(item, mode = 'voiceover') {
             this.error = '';
             try {
-                const r = await api.post(`/api/admin/agents/items/${item.id}/reel`);
+                const r = await api.post(`/api/admin/agents/items/${item.id}/reel`, { mode });
                 this.adopt(r); this.replace(r.item); this.watchReel(r.item);
             } catch (e) { this.fail(e, 'The reel could not be started.'); }
         },
@@ -271,10 +271,27 @@ export default {
         async saveEdits(item) {
             this.view[item.id].busy = 'Saving…';
             try {
-                const r = await api.put(`/api/admin/agents/items/${item.id}`, { variants: item.variants });
+                const r = await api.put(`/api/admin/agents/items/${item.id}`, { variants: item.variants, reel_script: item.reel_script ?? '', reel_talk: item.reel_talk ?? '' });
                 this.replace(r.item); this.view[item.id].dirty = false;
             } catch (e) { this.fail(e, 'Could not save your changes.'); } finally { this.view[item.id].busy = ''; }
         },
+        /** now = post it at once · cancel = keep it under "Ready to post" · next = give it the next free time. */
+        async scheduleAction(item, action) {
+            this.error = '';
+            try {
+                const r = await api.post(`/api/admin/agents/items/${item.id}/schedule`, { action });
+                this.replace(r.item);
+                if (r.to_post?.length) this.autoPost(item, r.to_post);
+                else if (action === 'next') this.note = `${item.title} will be posted ${this.when(r.item.scheduled_for)}.`;
+            } catch (e) { this.fail(e, 'Could not change that.'); }
+        },
+        /** Throw away a draft's reel idea; the next "Make a reel" writes a fresh one. */
+        async newReelIdea(item) {
+            try { this.replace((await api.post(`/api/admin/agents/items/${item.id}/reel-idea`)).item); }
+            catch (e) { this.fail(e, 'Could not do that.'); }
+        },
+        addTime() { if (this.form.post_times.length < 8) this.form.post_times.push('20:00'); },
+        removeTime(k) { if (this.form.post_times.length > 1) this.form.post_times.splice(k, 1); },
         async decide(item, decision) {
             const v = this.view[item.id];
             if (v.dirty) await this.saveEdits(item);
@@ -283,6 +300,8 @@ export default {
                 const done = await api.post(`/api/admin/agents/items/${item.id}/decide`, { decision, reason: v.reason });
                 // "Post when I approve": the approval is saved; now post, one platform per request.
                 if (done.to_post?.length) this.autoPost(item, done.to_post);
+                // "Post at set times": it waits for its time.
+                else if (done.item?.scheduled_for) this.note = `${item.title} is approved and will be posted ${this.when(done.item.scheduled_for)}.`;
                 this.items = this.items.filter((x) => x.id !== item.id);
                 v.rejecting = false; v.reason = '';
                 const r = await api.get(`/api/admin/agents/items?status=${this.tab}&page=${this.page}&per=${this.per}`);
@@ -388,9 +407,33 @@ export default {
                     <label class="flex items-start gap-2 text-xs text-zinc-700 cursor-pointer">
                         <input v-model="form.reels" type="checkbox" class="mt-0.5 w-4 h-4" />
                         <span>Make a reel for every morning's drafts too
-                            <span class="block text-zinc-500">A reel is a {{ form.reel_seconds }}-second video made from the draft's picture, about {{ money(state.reel_estimate) }} each. Left off, you make one with a button on the drafts you like.</span>
+                            <span class="block text-zinc-500">A reel is a {{ form.reel_seconds }}-second try-on video made from the draft's picture, about {{ money(state.reel_estimate) }} each. Left off, you make one with a button on the drafts you like.</span>
                         </span>
                     </label>
+                    <div class="flex flex-wrap items-end gap-4">
+                        <label class="flex items-start gap-2 text-xs text-zinc-700 cursor-pointer">
+                            <input v-model="form.reel_voice" type="checkbox" class="mt-0.5 w-4 h-4" />
+                            <span>A voice-over says each draft's reel line
+                                <span class="block text-zinc-500">Over soft music. Off = music only. Listen before you approve — nothing checks the sound for you.</span>
+                            </span>
+                        </label>
+                        <label class="text-xs text-zinc-600">Reel length
+                            <span class="flex items-center gap-1 mt-1"><input v-model.number="form.reel_seconds" type="number" :min="state.limits.reel_seconds[0]" :max="state.limits.reel_seconds[1]" class="w-20 border border-zinc-300 px-3 py-2 text-sm" /> seconds</span>
+                            <span class="block text-zinc-500 mt-0.5">Up to {{ state.limits.reel_seconds[1] }}. Over 15 is made in two parts (about two minutes).</span>
+                        </label>
+                        <label class="flex items-start gap-2 text-xs text-zinc-700 cursor-pointer">
+                            <input v-model="form.reel_trends" type="checkbox" class="mt-0.5 w-4 h-4" />
+                            <span>Follow what's trending in Zimbabwe
+                                <span class="block text-zinc-500">One Google search a day (about 2 cents) shapes each reel's idea, moves and music.</span>
+                            </span>
+                        </label>
+                    </div>
+                    <details v-if="state.trends?.notes?.length" class="text-xs text-zinc-600">
+                        <summary class="cursor-pointer">What the reels are following{{ state.trends.date ? ` (${state.trends.date})` : '' }}</summary>
+                        <ul class="mt-1 space-y-0.5 pl-4 list-disc">
+                            <li v-for="(n, k) in state.trends.notes" :key="k">{{ n }}</li>
+                        </ul>
+                    </details>
                     <div>
                         <p class="text-xs text-zinc-600 mb-1">Write each post for</p>
                         <div class="flex flex-wrap gap-2">
@@ -415,6 +458,20 @@ export default {
                             </div>
                         </div>
                         <button class="text-xs text-zinc-600 underline mt-1.5" :disabled="checking" @click="recheck">{{ checking ? 'Asking Meta…' : 'Check the connection again' }}</button>
+                        <!-- When an approved draft goes to the platforms ticked above: at once, or at set times through the day. -->
+                        <div v-if="form.auto_post.length" class="border border-zinc-200 px-3 py-2 text-sm mt-2 space-y-2">
+                            <p class="font-medium">When to post approved drafts</p>
+                            <label class="flex items-center gap-2 text-xs cursor-pointer"><input v-model="form.post_mode" type="radio" value="now" class="w-4 h-4" /> The moment I approve</label>
+                            <label class="flex items-center gap-2 text-xs cursor-pointer"><input v-model="form.post_mode" type="radio" value="schedule" class="w-4 h-4" /> At set times through the day (Harare time) — one draft per time</label>
+                            <div v-if="form.post_mode === 'schedule'" class="flex flex-wrap items-center gap-2 pl-6">
+                                <span v-for="(t, k) in form.post_times" :key="k" class="flex items-center gap-1">
+                                    <input v-model="form.post_times[k]" type="time" :aria-label="`Posting time ${k + 1}`" class="border border-zinc-300 px-2 py-1.5 text-sm" />
+                                    <button v-if="form.post_times.length > 1" type="button" class="text-zinc-400 hover:text-red-700 px-1" :aria-label="`Remove ${t}`" @click="removeTime(k)">×</button>
+                                </span>
+                                <button v-if="form.post_times.length < 8" type="button" class="text-xs underline text-zinc-600" @click="addTime">Add a time</button>
+                            </div>
+                            <p class="text-xs text-zinc-500">{{ form.post_mode === 'schedule' ? 'Each approved draft takes the next free time. You still approve every one — this only chooses when. Save settings to keep the times.' : 'Each draft goes up as soon as you press Approve.' }} TikTok is always posted by hand.</p>
+                        </div>
                         <!-- TikTok: a person signs the shop's account in. It never posts by itself — TikTok requires choices for every post. -->
                         <div v-if="state.tiktok" class="border border-zinc-200 px-3 py-2 text-sm mt-2">
                             <div class="flex flex-wrap items-center justify-between gap-2">
@@ -554,19 +611,39 @@ export default {
                     </div>
                     <!-- The reel: made on request, about a minute, shown here beside its picture. -->
                     <div v-if="['review', 'flagged', 'approved'].includes(i.status) && i.image_url" class="mt-2 text-xs">
-                        <p v-if="i.video_status === 'making'" class="flex items-center gap-1.5 text-zinc-700"><RefreshCw class="w-3.5 h-3.5 animate-spin" /> Making the reel — about a minute. You can carry on.</p>
-                        <div v-else-if="i.video_status === 'ready'" class="flex flex-wrap gap-2">
+                        <p v-if="i.video_status === 'making'" class="flex items-center gap-1.5 text-zinc-700"><RefreshCw class="w-3.5 h-3.5 animate-spin" /> {{ i.reel_plan?.stage === 2 ? 'Making the longer part' : 'Making the reel' }} — {{ (i.reel_plan?.seconds || 8) > 15 ? 'about two minutes' : 'about a minute' }}. You can carry on.</p>
+                        <!-- The plan the reel follows: written from the piece and today's trends, kept until a new idea is asked for. -->
+                        <div v-if="i.reel_plan?.shots?.length" class="mb-2 border border-zinc-200 bg-zinc-50 p-2">
+                            <p class="font-medium text-zinc-700">{{ i.reel_plan.concept || 'The reel' }} <span class="font-normal text-zinc-500">· {{ i.reel_plan.mode === 'influencer' ? 'she talks to camera' : 'voice-over' }} · {{ i.reel_plan.seconds }}s · {{ i.reel_plan.music }}</span></p>
+                            <ol class="mt-1 space-y-0.5 text-zinc-600">
+                                <li v-for="(sh, k) in i.reel_plan.shots" :key="k"><span class="tabular-nums text-zinc-400">{{ sh.from }}–{{ sh.to }}s</span> {{ sh.shot }}</li>
+                            </ol>
+                            <button v-if="i.video_status !== 'making'" class="mt-1 underline text-zinc-600" @click="newReelIdea(i)">New idea next time</button>
+                        </div>
+                        <div v-if="i.video_status === 'ready'" class="flex flex-wrap gap-2">
                             <button class="border border-zinc-300 px-2.5 py-1.5 hover:bg-zinc-50" @click="view[i.id].showReel = !view[i.id].showReel">{{ view[i.id]?.showReel ? 'Show the picture' : 'Show the reel' }}</button>
                             <a :href="i.video_url" :download="`blessluxe-${i.id}.mp4`" target="_blank" rel="noopener" class="border border-zinc-300 px-2.5 py-1.5 hover:bg-zinc-50 flex items-center gap-1"><Download class="w-3.5 h-3.5" /> Reel</a>
                             <button class="text-zinc-500 underline hover:text-red-700" @click="removeReel(i)">Remove the reel</button>
                         </div>
-                        <template v-else>
+                        <template v-else-if="i.video_status !== 'making'">
+                            <label v-if="state?.settings.reel_voice" class="block mb-2 text-zinc-600">What the voice-over says
+                                <textarea v-model="i.reel_script" rows="2" maxlength="220" class="mt-1 w-full border border-zinc-300 px-2 py-1.5 text-xs" placeholder="Written by the agents — change it if you like" @input="view[i.id].dirty = true"></textarea>
+                            </label>
+                            <label class="block mb-2 text-zinc-600">What she says to camera <span class="text-zinc-400">(influencer try-on)</span>
+                                <textarea v-model="i.reel_talk" rows="2" maxlength="260" class="mt-1 w-full border border-zinc-300 px-2 py-1.5 text-xs" placeholder="She introduces herself as BLESSLUXE's AI stylist and talks about the piece" @input="view[i.id].dirty = true"></textarea>
+                                <span class="block text-[11px] text-zinc-400 mt-0.5">She is AI, so she presents the piece — never "I bought it" or "the process was great". The checker flags lines like that.</span>
+                            </label>
                             <p v-if="i.video_status === 'failed'" class="text-red-700 mb-1">{{ i.video_error || 'The reel could not be made.' }}</p>
-                            <button class="border border-zinc-300 px-2.5 py-1.5 hover:bg-zinc-50 flex items-center gap-1.5 disabled:opacity-40" :disabled="!state?.settings.enabled" @click="makeReel(i)">
-                                <Clapperboard class="w-3.5 h-3.5" /> {{ i.video_status === 'failed' ? 'Try the reel again' : 'Make a reel' }} · about {{ money(state?.reel_estimate) }}
-                            </button>
+                            <div class="flex flex-wrap gap-2">
+                                <button class="border border-zinc-300 px-2.5 py-1.5 hover:bg-zinc-50 flex items-center gap-1.5 disabled:opacity-40" :disabled="!state?.settings.enabled" @click="view[i.id].dirty ? saveEdits(i).then(() => makeReel(i, 'voiceover')) : makeReel(i, 'voiceover')">
+                                    <Clapperboard class="w-3.5 h-3.5" /> Voice-over try-on · about {{ money(state?.reel_estimate) }}
+                                </button>
+                                <button class="border border-zinc-300 px-2.5 py-1.5 hover:bg-zinc-50 flex items-center gap-1.5 disabled:opacity-40" :disabled="!state?.settings.enabled || !(i.reel_talk || '').trim()" @click="view[i.id].dirty ? saveEdits(i).then(() => makeReel(i, 'influencer')) : makeReel(i, 'influencer')">
+                                    <Clapperboard class="w-3.5 h-3.5" /> Influencer try-on · about {{ money(state?.influencer_estimate) }}
+                                </button>
+                            </div>
                         </template>
-                        <p v-if="i.video_status === 'ready'" class="text-[11px] text-zinc-500 mt-1.5">Watch it through before approving: nothing checks a video for you. With a reel, "Post" sends the reel, not the picture.</p>
+                        <p v-if="i.video_status === 'ready'" class="text-[11px] text-zinc-500 mt-1.5">Watch and LISTEN to it through before approving: nothing checks a video or its sound for you. With a reel, "Post" sends the reel, not the picture.</p>
                     </div>
                     <p v-if="i.image_ai && ['approved', 'review', 'flagged'].includes(i.status)" class="text-[11px] text-zinc-500 mt-2">When you post this, switch on the platform's own "AI-generated" label as well.</p>
                 </div>
@@ -641,6 +718,10 @@ export default {
                                     <Send class="w-4 h-4" /> {{ i.posts[p]?.status === 'failed' ? `Try ${PLATFORM_NAMES[p]} again` : i.posts[p]?.status === 'posting' ? `Finish posting to ${PLATFORM_NAMES[p]}` : `Post ${i.video_status === 'ready' ? 'the reel ' : ''}to ${PLATFORM_NAMES[p]}` }}
                                 </button>
                             </template>
+                            <span v-if="i.scheduled_for" class="text-sm bg-blue-50 border border-blue-200 text-blue-800 px-3 py-2">Posting {{ when(i.scheduled_for) }}</span>
+                            <button v-if="i.scheduled_for" class="border border-zinc-300 px-3 py-2 text-sm hover:bg-zinc-50" @click="scheduleAction(i, 'now')">Post now</button>
+                            <button v-if="i.scheduled_for" class="text-sm text-zinc-600 underline px-2" @click="scheduleAction(i, 'cancel')">Unschedule</button>
+                            <button v-else-if="state?.settings.post_mode === 'schedule' && state?.settings.auto_post?.length" class="border border-zinc-300 px-3 py-2 text-sm hover:bg-zinc-50" @click="scheduleAction(i, 'next')">Schedule it</button>
                             <button class="border border-zinc-300 px-3 py-2 text-sm hover:bg-zinc-50 flex items-center gap-1.5" @click="decide(i, 'posted')"><Check class="w-4 h-4" /> I've posted it myself</button>
                             <button class="border border-zinc-300 px-3 py-2 text-sm hover:bg-zinc-50" @click="decide(i, 'reopen')">Back to review</button>
                         </template>

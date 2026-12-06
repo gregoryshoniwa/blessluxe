@@ -25,6 +25,16 @@ class AiConfig
      */
     public const DEFAULT_MODEL = 'gemini-3.5-flash-lite';
 
+    /**
+     * How the shop's name is SAID, everywhere a voice says it: LUXE's live voice, reel
+     * voice-overs, the stylist talking to camera, tutorial narrators. The owner chose this
+     * by ear (6 Dec 2026) from recordings of the live voice: the name is SPOKEN as
+     * "Blessluxure" and still WRITTEN BLESSLUXE — the widget puts the spelling back in
+     * the transcript. Change it only after listening; phonetic spellings and IPA were tried
+     * and the voice ignored them.
+     */
+    public const SAY_NAME = 'PRONUNCIATION — very important. Whenever you say the shop\'s name, do not read the letters "BLESSLUXE". Say it exactly as if it were written "Blessluxure".';
+
     public static function model(): string
     {
         // Google retires models for NEW keys first: a fresh key answered 404

@@ -50,10 +50,20 @@ class Agents
         'auto_post'     => [],       // platforms posted to the moment a person approves (see Publisher)
         'reels'         => false,    // make a reel for every DAILY draft too (each is about 7 cents a second)
         'reel_seconds'  => 8,
+        'reel_voice'    => true,     // a voice-over speaks the draft's reel line (and music under it); off = music only
+        'reel_trends'   => true,     // each reel's plan follows what is trending in Zimbabwe (one Google search a day, ~2 cents)
+        // How an approved draft reaches the platforms ticked in `auto_post`: at once ("now"), or at the
+        // next free posting time ("schedule"), Harare time. Either way a person approved it first.
+        'post_mode'     => 'now',
+        'post_times'    => ['09:00', '13:00', '18:30'],
     ];
 
+    public const TIMEZONE = 'Africa/Harare';
+    public const MAX_POST_TIMES = 8;
+
     /** What staff can type. A cap of 0 is a legitimate "spend nothing". */
-    public const LIMITS = ['monthly_cap' => [0, 200000], 'posts_per_day' => [1, 6], 'reel_seconds' => [4, 12]];
+    // A reel over 15 s is made in two parts: up to 15 s, then extended by the rest (at most 10 s more).
+    public const LIMITS = ['monthly_cap' => [0, 200000], 'posts_per_day' => [1, 12], 'reel_seconds' => [4, 25]];
 
     /** Held back before a call so the cap is never overshot by the call that crosses it. */
     public const RESERVE_TEXT = 0.01;
@@ -77,8 +87,70 @@ class Agents
         $s['platforms'] = array_values(array_intersect(self::PLATFORMS, (array) $s['platforms'])) ?: self::PLATFORMS;
         $s['voice'] = Str::limit(trim(strip_tags((string) $s['voice'])), 600, '');
         $s['auto_post'] = array_values(array_intersect(Publisher::PLATFORMS, (array) $s['auto_post']));
+        $s['reel_voice'] = (bool) $s['reel_voice'];
+        $s['reel_trends'] = (bool) $s['reel_trends'];
+        $s['post_mode'] = $s['post_mode'] === 'schedule' ? 'schedule' : 'now';
+        // "9:5", " 18:30 " and repeats are tidied; anything that isn't a time of day is dropped.
+        $times = [];
+        foreach ((array) $s['post_times'] as $t) {
+            if (preg_match('/^\s*([01]?\d|2[0-3]):([0-5]\d)\s*$/', (string) $t, $m)) $times[sprintf('%02d:%02d', $m[1], $m[2])] = true;
+        }
+        $times = array_keys($times);
+        sort($times);
+        $s['post_times'] = array_slice($times, 0, self::MAX_POST_TIMES) ?: self::DEFAULTS['post_times'];
 
         return $s;
+    }
+
+    // ─── Posting at set times ──────────────────────────────────────
+
+    /**
+     * The next posting time nobody has taken, at least five minutes from now,
+     * Harare time. One draft per time, so the feed is spread across the day
+     * rather than five posts landing at once.
+     */
+    public static function nextSlot(): \Illuminate\Support\Carbon
+    {
+        $times = self::settings()['post_times'];
+        $taken = ContentItem::whereNotNull('scheduled_for')->where('scheduled_for', '>', now())->pluck('scheduled_for')
+            ->map(fn ($t) => \Illuminate\Support\Carbon::parse($t)->timezone(self::TIMEZONE)->format('Y-m-d H:i'))->flip();
+        $day = now(self::TIMEZONE)->startOfDay();
+        for ($d = 0; $d < 60; $d++, $day = $day->copy()->addDay()) {
+            foreach ($times as $t) {
+                [$h, $m] = array_map('intval', explode(':', $t));
+                $at = $day->copy()->setTime($h, $m);
+                if ($at->lt(now()->addMinutes(5)) || isset($taken[$at->format('Y-m-d H:i')])) continue;
+
+                return $at->utc();
+            }
+        }
+
+        return now()->addHour();
+    }
+
+    /**
+     * Post every scheduled draft whose time has come, to the platforms the owner
+     * ticked. A reel Instagram is still preparing keeps its time and is carried on
+     * next run; anything else is done with (a refusal is kept on the draft, under
+     * "Ready to post", to try again by hand).
+     *
+     * @return array{posted: int, waiting: int, failed: int}
+     */
+    public static function publishDue(): array
+    {
+        $out = ['posted' => 0, 'waiting' => 0, 'failed' => 0];
+        $platforms = self::settings()['auto_post'];
+        foreach (ContentItem::where('status', 'approved')->whereNotNull('scheduled_for')->where('scheduled_for', '<=', now())->orderBy('scheduled_for')->limit(10)->get() as $item) {
+            $still = false;
+            foreach (array_intersect($platforms, array_keys((array) $item->variants)) as $platform) {
+                $r = Publisher::publish($item->fresh(), $platform, null);
+                $r['status'] === 'posting' ? $still = true : ($r['status'] === 'posted' ? $out['posted']++ : $out['failed']++);
+            }
+            if ($still) { $out['waiting']++; continue; }
+            ContentItem::where('id', $item->id)->update(['scheduled_for' => null]);
+        }
+
+        return $out;
     }
 
     public static function setConfig(array $patch): array

@@ -155,7 +155,8 @@ export class GeminiLiveClient {
             this.callbacks.onTranscript?.(sc.inputTranscription.text, false);
         }
         if (sc?.outputTranscription?.text) {
-            this.callbacks.onResponseText?.(sc.outputTranscription.text);
+            // The name is SPOKEN "Blessluxure" (AiConfig::SAY_NAME) but always WRITTEN BLESSLUXE.
+            this.callbacks.onResponseText?.(sc.outputTranscription.text.replace(/bless[\s-]*luxure/gi, 'BLESSLUXE'));
         }
         if (sc?.turnComplete) {
             const u = this.pendingUserTranscript.trim();

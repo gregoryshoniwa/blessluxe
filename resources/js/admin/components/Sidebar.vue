@@ -79,6 +79,7 @@ export default {
                     items: [
                         { to: '/admin/reports',  label: 'Reports & Exports' },
                         { to: '/admin/agents',   label: 'Marketing agents' },
+                        { to: '/admin/tutorials', label: 'Tutorial adverts' },
                         { to: '/admin/ai',       label: 'AI Studio' },
                         { to: '/admin/ai-usage', label: 'AI Usage & Costs' },
                     ],

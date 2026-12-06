@@ -72,7 +72,8 @@ class Guard
     public static function rules(ContentItem $item): array
     {
         $issues = [];
-        $text = $item->caption . "\n" . implode("\n", array_map('strval', array_values((array) $item->variants)));
+        // The reel's spoken line too: a wrong price said out loud is as wrong as one written down.
+        $text = $item->caption . "\n" . implode("\n", array_map('strval', array_values((array) $item->variants))) . "\n" . (string) $item->reel_script . "\n" . (string) $item->reel_talk;
         $lower = Str::lower($text);
 
         // The live record, not the snapshot the Writer saw: prices and stock move.
@@ -98,6 +99,10 @@ class Guard
             if (isset($item->variants[$where]) && $item->link && ! str_contains((string) $item->variants[$where], (string) $item->link)) $issues[] = "The {$where} version has lost its link.";
         }
         if (! $item->image_url) $issues[] = 'There is no picture for this post.';
+        // An AI person never gives a testimonial: no claim of buying, owning, wearing or reviewing it.
+        if (preg_match('/\b(i|we)\s+(just\s+)?(bought|ordered|purchased|got mine|received mine|have been wearing|wore|tested|tried it last|love mine)\b|\bmy (order|purchase|delivery)\b|\bthe (whole )?process was\b|\b(i|i\'d|i would) (highly )?recommend\b/i', (string) $item->reel_talk)) {
+            $issues[] = 'The influencer line sounds like a personal testimonial (buying, owning, wearing or recommending it). The stylist is AI — she can present the piece, not vouch for it from experience.';
+        }
 
         return $issues;
     }

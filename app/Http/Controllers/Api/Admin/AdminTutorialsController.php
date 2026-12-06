@@ -1,0 +1,114 @@
+<?php
+
+namespace App\Http\Controllers\Api\Admin;
+
+use App\Http\Controllers\Controller;
+use App\Services\Agents\Agents;
+use App\Services\Agents\OutOfBudget;
+use App\Services\Agents\TutorialVideos;
+use App\Services\Agents\Tutorials;
+use App\Services\Media;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
+
+/** Tutorial adverts: the scripts, and the videos made from them. */
+class AdminTutorialsController extends Controller
+{
+    /** GET /api/admin/tutorials */
+    public function index()
+    {
+        return ['tutorials' => array_map(fn ($t) => self::shape($t), Tutorials::all()), 'enabled' => Agents::settings()['enabled'], 'left' => round(Agents::left(), 2)];
+    }
+
+    /** PUT /api/admin/tutorials/{id} — staff edit a script. */
+    public function update(Request $request, string $id)
+    {
+        $data = $request->validate([
+            'title'           => ['sometimes', 'string', 'min:3', 'max:160'],
+            'hook'            => ['sometimes', 'string', 'min:3', 'max:300'],
+            'cta'             => ['sometimes', 'string', 'min:3', 'max:300'],
+            'caption'         => ['sometimes', 'nullable', 'string', 'max:2200'],
+            'scenes'          => ['sometimes', 'array', 'min:1', 'max:8'],
+            'scenes.*.from'   => ['required_with:scenes', 'integer', 'min:0', 'max:' . TutorialVideos::MAX_SECONDS],
+            'scenes.*.to'     => ['required_with:scenes', 'integer', 'min:1', 'max:' . TutorialVideos::MAX_SECONDS],
+            'scenes.*.voice'  => ['nullable', 'string', 'max:400'],
+            'scenes.*.visual' => ['required_with:scenes', 'string', 'max:600'],
+        ]);
+        $t = Tutorials::update($id, $data);
+        if (! $t) abort(404);
+
+        return ['tutorial' => self::shape($t)];
+    }
+
+    /** POST /api/admin/tutorials/{id}/reset — back to the built-in script. */
+    public function reset(string $id)
+    {
+        $t = Tutorials::reset($id);
+        if (! $t) abort(404);
+
+        return ['tutorial' => self::shape($t)];
+    }
+
+    /** POST /api/admin/tutorials/{id}/videos { formats[], style, screenshots[] (files) } */
+    public function create(Request $request, string $id)
+    {
+        $t = Tutorials::find($id);
+        if (! $t) abort(404);
+        $data = $request->validate([
+            'formats'       => ['required', 'array', 'min:1', 'max:2'],
+            'formats.*'     => [Rule::in(array_keys(TutorialVideos::FORMATS))],
+            'style'         => ['required', Rule::in(TutorialVideos::STYLES)],
+            'screenshots'   => ['nullable', 'array', 'max:4'],
+            'screenshots.*' => ['file', 'image', 'mimes:jpg,jpeg,png,webp', 'max:8192'],
+        ]);
+        if (! Agents::settings()['enabled']) return response()->json(['error' => 'Switch the marketing agents on first — tutorials are paid from their budget.'], 422);
+        $shots = [];
+        foreach ((array) $request->file('screenshots', []) as $f) $shots[] = Media::upload($f, 'agents/tutorials/screens');
+
+        $made = [];
+        try {
+            foreach (array_unique($data['formats']) as $format) $made[] = TutorialVideos::start($t, $format, $data['style'], $shots);
+        } catch (OutOfBudget $e) {
+            if (! $made) foreach ($shots as $s) Media::delete($s);
+            return response()->json(['error' => $e->getMessage() . ' Raise the cap on the Marketing agents page.'] + ['tutorial' => self::shape(Tutorials::find($id))], 422);
+        } catch (\Throwable $e) {
+            if (! $made) foreach ($shots as $s) Media::delete($s);
+            return response()->json(['error' => $e->getMessage(), 'tutorial' => self::shape(Tutorials::find($id))], 422);
+        }
+
+        return ['tutorial' => self::shape(Tutorials::find($id))];
+    }
+
+    /** GET /api/admin/tutorials/videos/{videoId} — how a video being made is getting on. */
+    public function video(string $videoId)
+    {
+        $v = TutorialVideos::collect($videoId);
+        if (! $v) abort(404);
+
+        return ['video' => self::videoShape($v)];
+    }
+
+    /** DELETE /api/admin/tutorials/videos/{videoId} */
+    public function destroy(string $videoId)
+    {
+        TutorialVideos::delete($videoId);
+
+        return ['ok' => true];
+    }
+
+    private static function shape(array $t): array
+    {
+        return $t + [
+            'seconds'  => TutorialVideos::seconds($t),
+            'estimate' => TutorialVideos::estimate($t),
+            'videos'   => DB::table('tutorial_videos')->where('tutorial_id', $t['id'])->orderByDesc('created_at')->get()->map(fn ($v) => self::videoShape($v))->all(),
+        ];
+    }
+
+    private static function videoShape(object $v): array
+    {
+        return ['id' => $v->id, 'format' => $v->format, 'style' => $v->style, 'status' => $v->status, 'stage' => (int) $v->stage, 'seconds' => (int) $v->seconds,
+            'url' => $v->url, 'error' => $v->error, 'cost' => round((float) $v->cost, 3), 'made_at' => \Illuminate\Support\Carbon::parse($v->created_at)->toIso8601String()];
+    }
+}

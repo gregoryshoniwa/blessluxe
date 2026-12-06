@@ -26,3 +26,7 @@ Schedule::command('series:settle')->hourly()->withoutOverlapping();
 // "Tell me when…": new arrivals, back in stock, price drops and reminders shoppers asked LUXE for.
 // Safe to run as often as you like — each alert remembers what it has already told.
 Schedule::command('luxe:alerts')->hourly()->withoutOverlapping();
+
+// Approved drafts waiting for their posting time ("post at set times" on /admin/agents). A person approved
+// each one; this only chooses WHEN. Safe to run often — a draft is posted once per platform (content_posts).
+Schedule::command('agents:publish-due')->everyTenMinutes()->withoutOverlapping();
