@@ -99,8 +99,19 @@ class AdminTutorialsController extends Controller
 
     private static function shape(array $t): array
     {
+        $wa = \App\Services\ShopInfo::whatsappLink();
+        if ($wa && ! str_contains((string) $t['caption'], 'wa.me/')) {
+            // The caption to copy ends with the WhatsApp link, before the hashtags.
+            $c = (string) $t['caption'];
+            $at = preg_match('/\n\n(#\S+(?:\s+#\S+)*)\s*$/u', $c, $m, PREG_OFFSET_CAPTURE) ? $m[0][1] : strlen($c);
+            $t['caption'] = rtrim(substr($c, 0, $at)) . "\n\n💬 Questions? WhatsApp us: " . preg_replace('~^https://~', '', $wa) . substr($c, $at);
+        }
+
         return $t + [
             'seconds'  => TutorialVideos::seconds($t),
+            // Whether every line will be said in time; the page shows it and won't start a video that would be cut off.
+            'timing_problem' => TutorialVideos::timingProblem($t),
+            'scene_rooms' => array_map(fn ($s) => [\App\Services\Agents\Speech::words((string) ($s['voice'] ?? '')), (int) floor(((int) $s['to'] - (int) $s['from']) * \App\Services\Agents\Speech::WORDS_PER_SECOND) + 1], array_values((array) $t['scenes'])),
             'estimate' => TutorialVideos::estimate($t),
             'videos'   => DB::table('tutorial_videos')->where('tutorial_id', $t['id'])->orderByDesc('created_at')->get()->map(fn ($v) => self::videoShape($v))->all(),
         ];

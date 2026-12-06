@@ -1,5 +1,6 @@
 <script>
 import { api } from '../../lib/api.js';
+import { spokenWords } from '../../lib/speech.js';
 import { Check, ChevronDown, Clapperboard, Copy, Download, ImagePlus, PenLine, Play, RefreshCw, Send, UserPlus, X } from 'lucide-vue-next';
 import QuickPager from '../components/QuickPager.vue';
 import TikTokPost from '../components/TikTokPost.vue';
@@ -342,6 +343,10 @@ export default {
             this.view[item.id].copied = what; setTimeout(() => { this.view[item.id].copied = ''; }, 1800);
         },
         money(n) { return `$${Number(n || 0).toFixed(2)}`; },
+        spokenWords,
+        // Too many words to be said before the clip ends (the server refuses these before paying).
+        lineOver(i) { return !!this.state?.settings.reel_voice && spokenWords(i.reel_script) > (this.state?.speech?.line_room ?? 99); },
+        talkOver(i) { return spokenWords(i.reel_talk) > (this.state?.speech?.talk_room ?? 99); },
         when(iso) { return iso ? new Date(iso).toLocaleString([], { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : ''; },
         statusLabel(s) { return { planned: 'Planned', review: 'Ready for you', flagged: 'Check this', approved: 'Ready to post', posted: 'Posted', rejected: 'Turned down', failed: 'Could not be made' }[s] || s; },
         statusClass(s) {
@@ -628,18 +633,20 @@ export default {
                         <template v-else-if="i.video_status !== 'making'">
                             <label v-if="state?.settings.reel_voice" class="block mb-2 text-zinc-600">What the voice-over says
                                 <textarea v-model="i.reel_script" rows="2" maxlength="220" class="mt-1 w-full border border-zinc-300 px-2 py-1.5 text-xs" placeholder="Written by the agents — change it if you like" @input="view[i.id].dirty = true"></textarea>
+                                <span :class="['block text-[11px] mt-0.5', lineOver(i) ? 'text-red-700' : 'text-zinc-400']">{{ spokenWords(i.reel_script) }} / {{ state?.speech?.line_room }} words{{ lineOver(i) ? ' — too long to be said before the clip ends; shorten it' : ' — fits' }}</span>
                             </label>
                             <label class="block mb-2 text-zinc-600">What she says to camera <span class="text-zinc-400">(influencer try-on)</span>
                                 <textarea v-model="i.reel_talk" rows="2" maxlength="260" class="mt-1 w-full border border-zinc-300 px-2 py-1.5 text-xs" placeholder="She introduces herself as BLESSLUXE's AI stylist and talks about the piece" @input="view[i.id].dirty = true"></textarea>
+                                <span :class="['block text-[11px] mt-0.5', talkOver(i) ? 'text-red-700' : 'text-zinc-400']">{{ spokenWords(i.reel_talk) }} / {{ state?.speech?.talk_room }} words{{ talkOver(i) ? ' — too long: her part is at most 10 seconds; shorten it' : ' — fits' }}</span>
                                 <span class="block text-[11px] text-zinc-400 mt-0.5">She is AI, so she presents the piece — never "I bought it" or "the process was great". The checker flags lines like that.</span>
                             </label>
                             <p v-if="i.video_status === 'failed'" class="text-red-700 mb-1">{{ i.video_error || 'The reel could not be made.' }}</p>
                             <div class="flex flex-wrap gap-2">
-                                <button class="border border-zinc-300 px-2.5 py-1.5 hover:bg-zinc-50 flex items-center gap-1.5 disabled:opacity-40" :disabled="!state?.settings.enabled" @click="view[i.id].dirty ? saveEdits(i).then(() => makeReel(i, 'voiceover')) : makeReel(i, 'voiceover')">
+                                <button class="border border-zinc-300 px-2.5 py-1.5 hover:bg-zinc-50 flex items-center gap-1.5 disabled:opacity-40" :disabled="!state?.settings.enabled || lineOver(i)" @click="view[i.id].dirty ? saveEdits(i).then(() => makeReel(i, 'voiceover')) : makeReel(i, 'voiceover')">
                                     <Clapperboard class="w-3.5 h-3.5" /> Voice-over try-on · about {{ money(state?.reel_estimate) }}
                                 </button>
-                                <button class="border border-zinc-300 px-2.5 py-1.5 hover:bg-zinc-50 flex items-center gap-1.5 disabled:opacity-40" :disabled="!state?.settings.enabled || !(i.reel_talk || '').trim()" @click="view[i.id].dirty ? saveEdits(i).then(() => makeReel(i, 'influencer')) : makeReel(i, 'influencer')">
-                                    <Clapperboard class="w-3.5 h-3.5" /> Influencer try-on · about {{ money(state?.influencer_estimate) }}
+                                <button class="border border-zinc-300 px-2.5 py-1.5 hover:bg-zinc-50 flex items-center gap-1.5 disabled:opacity-40" :disabled="!state?.settings.enabled || !(i.reel_talk || '').trim() || talkOver(i)" @click="view[i.id].dirty ? saveEdits(i).then(() => makeReel(i, 'influencer')) : makeReel(i, 'influencer')">
+                                    <Clapperboard class="w-3.5 h-3.5" /> Influencer try-on · about {{ money(i.influencer_estimate ?? state?.influencer_estimate) }}
                                 </button>
                             </div>
                         </template>

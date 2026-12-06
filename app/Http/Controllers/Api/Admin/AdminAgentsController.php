@@ -389,6 +389,8 @@ class AdminAgentsController extends Controller
             'max_personas' => Personas::MAX,
             'reel_estimate' => Video::estimate(),
             'influencer_estimate' => Video::estimate('influencer'),
+            // How many words each spoken line may have, and the pace they're measured at (the page counts as staff type).
+            'speech' => ['line_room' => \App\Services\Agents\Writer::lineRoom(), 'talk_room' => \App\Services\Agents\Writer::talkRoom(), 'wps' => \App\Services\Agents\Speech::WORDS_PER_SECOND],
             'ai_ready' => (new GeminiService())->isConfigured(),
             'spent' => round(Agents::spent(), 4),
             'left' => round(Agents::left(), 4),
@@ -413,6 +415,7 @@ class AdminAgentsController extends Controller
             'issues' => (array) $i->issues, 'cost' => round((float) $i->cost, 4), 'error' => $i->error, 'reject_reason' => $i->reject_reason,
             'created_at' => $i->created_at?->toIso8601String(), 'reviewed_at' => $i->reviewed_at?->toIso8601String(), 'posted_at' => $i->posted_at?->toIso8601String(),
             'scheduled_for' => $i->scheduled_for?->toIso8601String(), 'reel_script' => $i->reel_script, 'reel_talk' => $i->reel_talk,
+            'influencer_estimate' => \App\Services\Agents\Video::estimate('influencer', $i),
             'reel_plan' => $i->reel_plan ? array_intersect_key($i->reel_plan, array_flip(['concept', 'music', 'shots', 'seconds', 'stage', 'mode'])) : null,
         ];
     }

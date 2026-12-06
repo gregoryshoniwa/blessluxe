@@ -47,6 +47,19 @@ class ShopInfo
         return $out;
     }
 
+    /**
+     * A wa.me link to the shop's WhatsApp, from the number staff set at /admin/content —
+     * null when there is none (a link to nowhere is worse than no link). $text pre-fills
+     * the shopper's first message.
+     */
+    public static function whatsappLink(?string $text = null): ?string
+    {
+        $digits = preg_replace('/\D+/', '', self::all()['whatsapp']);
+        if (strlen($digits) < 8) return null;
+
+        return 'https://wa.me/' . $digits . ($text ? '?text=' . rawurlencode($text) : '');
+    }
+
     /** Everything staff can edit, with its label and hint. */
     public static function forAdmin(): array
     {

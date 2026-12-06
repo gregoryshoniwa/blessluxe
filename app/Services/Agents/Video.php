@@ -29,17 +29,39 @@ class Video
 {
     public const FOLDER = 'agents/reels';
 
-    public static function estimate(string $mode = 'voiceover'): float
+    public static function estimate(string $mode = 'voiceover', ?ContentItem $item = null): float
     {
-        return GeminiService::videoEstimate(self::seconds($mode));
+        return GeminiService::videoEstimate(self::seconds($mode, $item));
     }
 
-    /** How long a reel of this kind runs: an influencer reel is the try-on plus ~8s of her talking. */
-    public static function seconds(string $mode = 'voiceover'): int
+    /**
+     * Why this draft's spoken line would NOT be said in time, or null when it fits.
+     * Checked before anything is paid for: a line cut off mid-sentence is a wasted reel.
+     */
+    public static function timingProblem(ContentItem $item, string $mode): ?string
+    {
+        if ($mode === 'influencer') {
+            $talk = trim((string) $item->reel_talk);
+            $room = Speech::room(10);
+
+            return Speech::words($talk) > $room ? Speech::tooLong('What she says to camera', $talk, $room, 'her part (at most 10 seconds, the longest Google adds)') : null;
+        }
+        $line = trim((string) $item->reel_script);
+        if (! Agents::settings()['reel_voice'] || $line === '') return null;
+        $first = min(15, Agents::settings()['reel_seconds']);
+        $room = Speech::room($first);
+
+        return Speech::words($line) > $room ? Speech::tooLong('The voice-over', $line, $room, "a {$first}-second clip" . ($first < 15 ? ' (or make reels longer in the settings)' : '')) : null;
+    }
+
+    /** How long a reel of this kind runs: an influencer reel is the try-on plus her talking (as long as her line needs, ≤ 10 s). */
+    public static function seconds(string $mode = 'voiceover', ?ContentItem $item = null): int
     {
         $s = Agents::settings()['reel_seconds'];
+        if ($mode !== 'influencer') return $s;
+        $talk = $item && trim((string) $item->reel_talk) !== '' ? Speech::needs((string) $item->reel_talk, 4, 10) : 8;
 
-        return $mode === 'influencer' ? max(6, min(15, $s - 8)) + 8 : $s;
+        return max(6, min(15, $s - $talk)) + $talk;
     }
 
     public const MODES = ['voiceover', 'influencer'];
@@ -57,6 +79,7 @@ class Video
         if ($item->video_status === 'making') return;
         if (! in_array($mode, self::MODES, true)) $mode = 'voiceover';
         if ($mode === 'influencer' && trim((string) $item->reel_talk) === '') throw new \RuntimeException('This draft has no line for her to say — write one under "What she says to camera" first.');
+        if ($why = self::timingProblem($item, $mode)) throw new \RuntimeException($why);
         $department = Str::lower((string) ($item->facts['department'] ?? ''));
         if (Str::contains($department, ['child', 'kid', 'girl', 'boy', 'baby'])) throw new \RuntimeException('Reels aren\'t made for children\'s pieces.');
         $picture = Media::asReference($item->image_url);
@@ -68,7 +91,7 @@ class Video
         $persona = Personas::of($item);
         if ($persona?->portrait_url && ($face = Media::asReference($persona->portrait_url))) $refs[] = $face;
 
-        Agents::requireBudget(self::estimate() + 0.05);
+        Agents::requireBudget(self::estimate($mode, $item) + 0.05);
         GeminiService::$usageContext = ['surface' => Agents::SURFACE];
         try {
             // The shot-by-shot plan first (one text call, and the day's trends), then the first part of the clip.
@@ -96,8 +119,8 @@ class Video
     {
         $seconds = Agents::settings()['reel_seconds'];
         if ($mode === 'influencer') {
-            // The talking part is always the continuation: about 8 seconds for a 20-word line.
-            $more = 8;
+            // The talking part is the continuation, as long as her line takes to say (4–10 s).
+            $more = Speech::needs((string) $item->reel_talk, 4, 10);
             $first = max(6, min(15, $seconds - $more));
         } else {
             $first = min(15, $seconds);
@@ -227,7 +250,7 @@ Write a plan for a {$total}-second vertical video: 3 to 5 shots covering 0 to {$
         $music = trim((string) ($plan['music'] ?? '')) ?: 'soft, modern, upbeat instrumental';
         $influencer = ($plan['mode'] ?? 'voiceover') === 'influencer';
         $sound = ! $influencer && Agents::settings()['reel_voice'] && $line !== ''
-            ? "SOUND: a warm, confident, natural-sounding {$voiceOf} voice-over with a soft Southern African English accent — a narrator, not the person on screen, whose lips do not move — says clearly, once, at an unhurried pace, early in the video: \"{$line}\" " . \App\Services\AI\AiConfig::SAY_NAME . " Under it, {$music} instrumental music at a low level. No other voices, no singing, no sound effects."
+            ? "SOUND: a warm, confident, natural-sounding {$voiceOf} voice-over with a soft Southern African English accent — a narrator, not the person on screen, whose lips do not move — says clearly, once: \"{$line}\" " . Speech::pacing($line, $first) . ' ' . \App\Services\AI\AiConfig::SAY_NAME . " Under it, {$music} instrumental music at a low level. No other voices, no singing, no sound effects."
             : "SOUND: {$music} instrumental music only. No dialogue, no voice-over, no singing.";
         $action = $shots
             ? 'THE IDEA: ' . ($plan['concept'] ?? 'a confident try-on') . "\n\nTHE SHOTS (a real try-on, so the viewer can judge the cut, the fit and how the fabric moves):\n" . implode("\n", array_map(fn ($sh) => '[' . (int) $sh['from'] . '-' . min($first, (int) $sh['to']) . 's] ' . $sh['shot'], $shots))
@@ -271,6 +294,7 @@ TXT;
             $persona = Personas::of($item);
             $voice = $persona?->gender === 'man' ? 'his' : 'her';
             $sayName = \App\Services\AI\AiConfig::SAY_NAME;
+            $pacing = Speech::pacing($talk, $more, 0.3);
 
             return <<<TXT
 Continue this video seamlessly from its last frame, for {$more} more seconds: the same person, wearing the same garment, in the same place and light. The reference image is the product photograph — the garment must stay EXACTLY as it is.
@@ -278,6 +302,7 @@ Continue this video seamlessly from its last frame, for {$more} more seconds: th
 [0-{$more}s] One shot, filmed as a selfie video on an iPhone's front camera held at arm's length: the person looks straight into the camera and talks to followers with natural, warm energy — smiling, small gestures, glancing down at the garment and back up. {$voice} lips move in perfect sync with the words. Photorealistic, natural skin, natural light.
 
 SPEECH: the person on screen says, clearly and naturally, in a warm Southern African English accent, exactly: "{$talk}"
+{$pacing}
 {$sayName}
 Under it, the same {$music} music, very low. No other voices.
 

@@ -94,6 +94,7 @@ class Brief
             'title'       => (string) $p->title,
             'price'       => '$' . number_format($price / 100, 2),
             'price_cents' => (int) $price,
+            'shipping_cents' => \App\Services\QuickSeries::shippingShare($p),
             'sizes'       => self::sizes($inStock->pluck('title')),
             'delivery'    => $promise['note'],
             'about'       => Str::limit(trim(preg_replace('/\s+/', ' ', strip_tags((string) $p->description))), 500, '…') ?: null,
@@ -116,6 +117,7 @@ class Brief
             'title'       => $c['title'],
             'price'       => $c['price_label'],
             'price_cents' => $c['price'],
+            'shipping_cents' => $c['shipping_cents'] ?? null,
             'claimed'     => $c['claimed'] . ' of ' . $c['total'] . ' sizes are claimed and paid',
             'sizes'       => $c['open_sizes'],
             'closes'      => $c['closes_at'],
@@ -167,6 +169,7 @@ class Brief
                 'closes_in_hours' => $c->expires_at ? max(0, (int) now()->diffInHours($c->expires_at, false)) : null,
                 'department' => $product?->catalogues->map(fn ($x) => $x->heading)->filter()->first(fn ($h) => ! $h->is_sale)?->name,
                 'photo' => $product?->thumbnail,
+                'shipping_cents' => \App\Services\QuickSeries::shippingShare($product),
                 'shipping' => ($share = \App\Services\QuickSeries::shippingShare($product)) ? 'Shipping is NOT in this price: $' . number_format($share / 100, 2) . ' is added at checkout — each buyer\'s equal share of bringing the run in. Never call the price "all in".' : null,
             ];
         }

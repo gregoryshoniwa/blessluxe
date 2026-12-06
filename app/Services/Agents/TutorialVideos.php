@@ -37,6 +37,51 @@ class TutorialVideos
         return GeminiService::videoEstimate(self::seconds($tutorial));
     }
 
+    /**
+     * Where the video is joined: [first, more]. Google makes up to 15 s and adds up to 10,
+     * so a video over 15 s is cut at a SCENE BOUNDARY between (length − 10) and 15 s —
+     * a line split across the join would be said twice or cut off. Null when no scene
+     * ends in that window.
+     */
+    public static function split(array $tutorial): ?array
+    {
+        $total = self::seconds($tutorial);
+        if ($total <= 15) return [$total, 0];
+        $cuts = collect($tutorial['scenes'] ?? [])->pluck('to')->map(fn ($x) => (int) $x)->filter(fn ($b) => $b <= 15 && $b >= 4 && $total - $b <= 10);
+
+        return $cuts->isEmpty() ? null : [$cuts->max(), $total - $cuts->max()];
+    }
+
+    /** Why this script's narration would NOT be said in time — null when every line fits. */
+    public static function timingProblem(array $tutorial): ?string
+    {
+        $split = self::split($tutorial);
+        $total = self::seconds($tutorial);
+        if (! $split) return 'The video is made in two parts joined between ' . max(4, $total - 10) . ' and 15 seconds, and no scene ends there. Make one scene end in that range, so no line is split across the join.';
+        [$first, $more] = $split;
+        foreach (array_values((array) $tutorial['scenes']) as $n => $s) {
+            $words = Speech::words((string) ($s['voice'] ?? ''));
+            $room = (int) floor(((int) $s['to'] - (int) $s['from']) * Speech::WORDS_PER_SECOND) + 1;
+            if ($words > $room) return 'Scene ' . ($n + 1) . " ({$s['from']}–{$s['to']}s) says {$words} words, but it has room for about {$room}. Shorten it or give the scene more seconds.";
+        }
+        foreach ([[0, $first, Speech::LEAD], [$first, $total, 0.3]] as [$from, $to, $lead]) {
+            if ($to <= $from) continue;
+            $voice = self::voiceOf($tutorial, $from, $to);
+            $room = Speech::room($to - $from, $lead);
+            if (Speech::words($voice) > $room) return "The narration from {$from} to {$to} seconds is " . Speech::words($voice) . " words, but that part has room for {$room}. Shorten a line in it.";
+        }
+
+        return null;
+    }
+
+    /** The narration of the scenes that START inside this part, in order. */
+    private static function voiceOf(array $tutorial, int $from, int $to): string
+    {
+        $scenes = array_filter((array) $tutorial['scenes'], fn ($s) => (int) $s['from'] >= $from && (int) $s['from'] < $to);
+
+        return trim(implode(' ', array_map(fn ($s) => trim((string) ($s['voice'] ?? '')), $scenes)));
+    }
+
     public static function seconds(array $tutorial): int
     {
         $end = (int) collect($tutorial['scenes'] ?? [])->max('to');
@@ -53,6 +98,7 @@ class TutorialVideos
     {
         if (! isset(self::FORMATS[$format]) || ! in_array($style, self::STYLES, true)) throw new \RuntimeException('Choose a format and a style.');
         if ($style === 'website' && ! $screenshots) throw new \RuntimeException('The website style is made from screenshots of the shop — add at least one.');
+        if ($why = self::timingProblem($tutorial)) throw new \RuntimeException($why . ' Nothing has been paid for.');
         $seconds = self::seconds($tutorial);
         Agents::requireBudget(GeminiService::videoEstimate($seconds) + 0.05);
 
@@ -62,7 +108,7 @@ class TutorialVideos
             $p = Personas::active()->sortBy(fn ($x) => $x->last_used_at?->timestamp ?? 0)->first();
             if ($p && ($face = Media::asReference($p->portrait_url))) { $refs[] = $face; $presenter = $p; }
         }
-        $first = min(15, $seconds);
+        [$first] = self::split($tutorial);
 
         GeminiService::$usageContext = ['surface' => Agents::SURFACE];
         try {
@@ -73,7 +119,7 @@ class TutorialVideos
         $id = (string) Str::ulid();
         DB::table('tutorial_videos')->insert([
             'id' => $id, 'tutorial_id' => $tutorial['id'], 'format' => $format, 'style' => $style, 'status' => 'making', 'job' => $job,
-            'stage' => 1, 'seconds' => $seconds, 'screenshots' => $screenshots ? json_encode(array_values($screenshots)) : null,
+            'stage' => 1, 'seconds' => $seconds, 'first' => $first, 'screenshots' => $screenshots ? json_encode(array_values($screenshots)) : null,
             'created_at' => now(), 'updated_at' => now(),
         ]);
 
@@ -94,8 +140,8 @@ class TutorialVideos
             GeminiService::$usageContext = ['surface' => Agents::SURFACE];
             $r = (new GeminiService())->videoStatus($v->job);
             $tutorial = Tutorials::find((string) $v->tutorial_id);
-            $first = min(15, (int) $v->seconds);
-            $more = (int) $v->seconds > 15 ? min(10, (int) $v->seconds - 15) : 0;
+            $first = (int) ($v->first ?? min(15, (int) $v->seconds));
+            $more = max(0, min(10, (int) $v->seconds - $first));
 
             if ($r['status'] === 'ready') {
                 if ($v->url) Media::delete($v->url);
@@ -149,8 +195,10 @@ class TutorialVideos
     public static function prompt(array $t, string $format, string $style, int $from, int $to, int $images = 0, $presenter = null, bool $continuing = false): string
     {
         $scenes = array_values(array_filter((array) $t['scenes'], fn ($s) => (int) $s['to'] > $from && (int) $s['from'] < $to));
-        $lines = implode("\n", array_map(fn ($s) => '[' . max(0, (int) $s['from'] - $from) . '-' . (min($to, (int) $s['to']) - $from) . 's] ' . trim($s['visual']), $scenes));
-        $voice = trim(implode(' ', array_map(fn ($s) => trim((string) $s['voice']), $scenes)));
+        $lines = implode("\n", array_map(fn ($s) => '[' . max(0, (int) $s['from'] - $from) . '-' . (min($to, (int) $s['to']) - $from) . 's] ' . trim($s['visual']) . (trim((string) ($s['voice'] ?? '')) !== '' && (int) $s['from'] >= $from ? ' (narration: "' . trim($s['voice']) . '")' : ''), $scenes));
+        // Only lines whose scene STARTS in this part are said here, so nothing is said twice.
+        $voice = self::voiceOf($t, $from, $to);
+        $pacing = $voice !== '' ? ' ' . Speech::pacing($voice, $to - $from, $continuing ? 0.3 : Speech::LEAD) . ' Each line is said during its own scene.' : '';
         $shape = $format === 'portrait' ? 'Vertical 9:16, framed for a phone screen (Reels, TikTok, Shorts).' : 'Landscape 16:9, framed for YouTube, with room on both sides.';
         $look = match ($style) {
             'cartoon' => 'A bright, friendly, premium 2D/3D animated explainer in a clean modern style — rounded shapes, soft shadows, smooth motion — in the brand colours gold, cream and black, with warm Zimbabwean characters (adults only). Playful, clear and easy to follow.',
@@ -158,7 +206,7 @@ class TutorialVideos
             default => 'A 100% photorealistic, warm, premium brand film: a friendly, stylish Zimbabwean presenter' . ($presenter ? ' — the person in the reference portrait, the same face throughout —' : '') . ' in a bright, elegant boutique or studio, explaining with natural gestures, holding a phone, pointing, smiling at the camera. Soft cinematic light, smooth camera moves, shallow depth of field. The presenter does NOT speak on camera — their lips do not move; the voice is a narrator.',
         };
         $sound = $voice !== ''
-            ? "SOUND: a warm, clear, friendly narrator with a soft Southern African English accent says, at an easy pace: \"{$voice}\" " . \App\Services\AI\AiConfig::SAY_NAME . " Under it, light, upbeat, modern instrumental music at a low level. No other voices, no singing."
+            ? "SOUND: a warm, clear, friendly narrator with a soft Southern African English accent says: \"{$voice}\"{$pacing} " . \App\Services\AI\AiConfig::SAY_NAME . " Under it, light, upbeat, modern instrumental music at a low level. No other voices, no singing."
             : 'SOUND: the same light, upbeat instrumental music continues. No voices.';
         $open = $continuing
             ? 'Continue this video seamlessly from its last frame, in exactly the same style, setting and look.'

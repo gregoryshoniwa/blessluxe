@@ -149,7 +149,7 @@ export default {
                                     <tbody class="divide-y divide-zinc-100 align-top">
                                         <tr v-for="(s, k) in t.scenes" :key="k">
                                             <td class="py-1.5 pr-2 tabular-nums text-zinc-500 whitespace-nowrap">{{ s.from }}–{{ s.to }}s</td>
-                                            <td class="py-1.5 pr-2">{{ s.voice || '—' }}</td>
+                                            <td class="py-1.5 pr-2">{{ s.voice || '—' }} <span v-if="t.scene_rooms?.[k]" :class="['block text-[11px]', t.scene_rooms[k][0] > t.scene_rooms[k][1] ? 'text-red-700' : 'text-zinc-400']">{{ t.scene_rooms[k][0] }} / {{ t.scene_rooms[k][1] }} words</span></td>
                                             <td class="py-1.5 text-zinc-600">{{ s.visual }}</td>
                                         </tr>
                                     </tbody>
@@ -177,7 +177,7 @@ export default {
                         </div>
                         <label class="block text-xs text-zinc-600">Call to action <input v-model="editing[t.id].cta" class="mt-1 w-full border border-zinc-300 px-2 py-1.5 text-sm" /></label>
                         <label class="block text-xs text-zinc-600">Caption <textarea v-model="editing[t.id].caption" rows="4" class="mt-1 w-full border border-zinc-300 px-2 py-1.5 text-sm"></textarea></label>
-                        <p class="text-xs text-zinc-500">Keep it to about 2½ spoken words a second — a 20-second video holds about 50 words. Say only what the shop really does.</p>
+                        <p class="text-xs text-zinc-500">About 2 spoken words a second, or the line is cut off when the clip ends — a 5-second scene holds about 11 words. The video is joined at a scene's end between 5 and 15 seconds (keep one there). Say only what the shop really does.</p>
                         <div class="flex gap-2">
                             <button class="bg-black text-white px-3 py-1.5 text-sm" :disabled="!!busy[t.id]" @click="saveEdit(t)">{{ busy[t.id] || 'Save' }}</button>
                             <button class="border border-zinc-300 px-3 py-1.5 text-sm" @click="delete editing[t.id]">Cancel</button>
@@ -202,8 +202,9 @@ export default {
                             <input type="file" multiple accept="image/jpeg,image/png,image/webp" class="mt-1 block text-sm" @change="choose[t.id].files = [...($event.target.files || [])].slice(0, 4)" />
                             <span class="block text-zinc-500 mt-0.5">The video shows these on a phone or laptop. Small text can come out blurred or changed — watch it before posting.</span>
                         </label>
+                        <p v-if="t.timing_problem" class="text-xs text-red-700">{{ t.timing_problem }}</p>
                         <div class="flex flex-wrap items-center gap-3">
-                            <button class="bg-gold text-white px-4 py-2 text-xs font-semibold tracking-widest uppercase disabled:opacity-40 inline-flex items-center gap-2" :disabled="!enabled || !!busy[t.id] || !choose[t.id].formats.length" @click="create(t)">
+                            <button class="bg-gold text-white px-4 py-2 text-xs font-semibold tracking-widest uppercase disabled:opacity-40 inline-flex items-center gap-2" :disabled="!enabled || !!busy[t.id] || !choose[t.id].formats.length || !!t.timing_problem" @click="create(t)">
                                 <Clapperboard class="w-4 h-4" /> {{ busy[t.id] || 'Create' }}
                             </button>
                             <span class="text-xs text-zinc-500">{{ t.seconds }} seconds · about {{ money(cost(t)) }}{{ t.seconds > 15 ? ' · made in two parts, about three minutes' : ' · about a minute' }}</span>

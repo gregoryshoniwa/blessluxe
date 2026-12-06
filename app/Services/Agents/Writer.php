@@ -21,7 +21,7 @@ class Writer
     /** Writes caption, hashtags and the picture brief onto the item. Returns what it cost. */
     public static function write(ContentItem $item): float
     {
-        $facts = collect($item->facts)->except(['photo', 'price_cents'])->all();
+        $facts = collect($item->facts)->except(['photo', 'price_cents', 'shipping_cents'])->all();
         $persona = Personas::of($item);
         $as = $persona ? "\n\nWHO IS SHOWING IT: {$persona->name}, BLESSLUXE's AI stylist, is pictured wearing it. You may mention her by first name, once, as the one styling it (\"{$persona->name} wears it with…\"). She is an AI model: never write as if she bought it, owns it, reviewed it or felt the fabric, and never write in her voice as \"I\". You have NOT seen the picture: do not say what she is holding, doing, standing on or wearing with it." . ($persona->voice ? " Her style: {$persona->voice}" : '') : '';
         [$a, $cost] = Agents::ask(self::system(), "THE ANGLE (from the director): {$item->angle}{$as}\n\nTHE FACTS (the only things you may state):\n" . json_encode($facts, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
@@ -33,9 +33,9 @@ class Writer
         $item->hashtags = self::hashtags((array) ($a['hashtags'] ?? []));
         $item->image_brief = self::clean($a['image_brief'] ?? '', 400) ?: null;
         // What a reel's voice-over says. Checked by the Guard with the rest; staff can change it.
-        $item->reel_script = self::clean($a['reel_line'] ?? '', 220) ?: null;
+        $item->reel_script = Speech::fit(self::clean($a['reel_line'] ?? '', 220), self::lineRoom()) ?: null;
         // What the stylist says to her phone in an influencer-style reel. Checked by the Guard (never "I bought it").
-        $item->reel_talk = self::clean($a['talk_line'] ?? '', 260) ?: null;
+        $item->reel_talk = Speech::fit(self::clean($a['talk_line'] ?? '', 260), self::talkRoom()) ?: null;
         // Held raw until the picture exists; assemble() turns them into the finished versions.
         $item->variants = ['_raw' => [
             'tiktok'   => self::clean($a['tiktok'] ?? '', 300) ?: Str::limit($caption, 150, '…'),
@@ -56,21 +56,43 @@ class Writer
         $ai = $item->image_ai ? "\n\n" . ($persona ? Personas::line($persona) : self::AI_LINE) : '';
         $link = fn (string $where) => $item->link . '?utm_source=' . $where . '&utm_medium=agents&utm_campaign=' . $item->id;
         $bare = preg_replace('~^https?://~', '', (string) $item->link);
+        // Every post ends with the shop's WhatsApp, so a shopper can ask before buying. Facebook and
+        // WhatsApp get a link that opens a chat already saying which piece; Instagram and TikTok
+        // can't link in a caption, so they get the short address to read and type.
+        $wa = \App\Services\ShopInfo::whatsappLink();
+        $waAsk = $wa ? \App\Services\ShopInfo::whatsappLink('Hi BLESSLUXE, I\'m interested in: ' . ($item->facts['title'] ?? 'this piece')) : null;
+        $waShort = $wa ? "\n\n💬 Questions? WhatsApp us: " . preg_replace('~^https://~', '', $wa) : '';
+        $waLink = $waAsk ? "\n\n💬 Questions? WhatsApp us: " . $waAsk : '';
 
         $all = [
             // Instagram captions don't link: the address is written so it can be typed, the real link goes in the bio/story.
-            'instagram' => trim($item->caption . "\n\n" . $bare . $ai . ($tags ? "\n\n" . $tags : '')),
-            'facebook'  => trim(($raw['facebook'] ?? $item->caption) . "\n\n" . $link('facebook') . $ai),
+            'instagram' => trim($item->caption . "\n\n" . $bare . $waShort . $ai . ($tags ? "\n\n" . $tags : '')),
+            'facebook'  => trim(($raw['facebook'] ?? $item->caption) . "\n\n" . $link('facebook') . $waLink . $ai),
             // TikTok captions don't link either: the address is written to be read and typed, like Instagram's.
-            'tiktok'    => trim(($raw['tiktok'] ?? Str::limit($item->caption, 150, '…')) . ' ' . implode(' ', array_slice((array) $item->hashtags, 0, 5)) . ($bare !== '' ? "\n\n" . $bare : '') . $ai),
-            'whatsapp'  => trim(($raw['whatsapp'] ?? Str::limit($item->caption, 300, '…')) . "\n\n" . $link('whatsapp')),
+            'tiktok'    => trim(($raw['tiktok'] ?? Str::limit($item->caption, 150, '…')) . ' ' . implode(' ', array_slice((array) $item->hashtags, 0, 5)) . ($bare !== '' ? "\n\n" . $bare : '') . $waShort . $ai),
+            'whatsapp'  => trim(($raw['whatsapp'] ?? Str::limit($item->caption, 300, '…')) . "\n\n" . $link('whatsapp') . $waLink),
         ];
         $item->variants = array_intersect_key($all, array_flip(Agents::settings()['platforms']));
+    }
+
+    /** The most words a reel's voice-over may have: it is said inside the first part (≤ 15 s). */
+    public static function lineRoom(): int
+    {
+        return Speech::room(min(15, Agents::settings()['reel_seconds']));
+    }
+
+    /** The most words she may say to camera: her part is at most 10 s, the longest Google adds. */
+    public static function talkRoom(): int
+    {
+        return Speech::room(10);
     }
 
     private static function system(): string
     {
         $voice = Agents::settings()['voice'];
+        $line = self::lineRoom();
+        $lineMin = max(5, min(12, $line - 4));
+        $talk = self::talkRoom() - 2;                 // a little slack: she speaks with feeling
 
         return <<<TXT
 You write social media posts for BLESSLUXE, a luxury fashion shop in Zimbabwe that sells online. Your reader is a stylish Zimbabwean shopper on her phone.
@@ -98,8 +120,8 @@ WHAT TO RETURN — JSON only
   "whatsapp": "two or three lines for a WhatsApp status or channel post",
   "hashtags": ["8 to 10 hashtags, without spaces, a mix of fashion, Zimbabwe/Harare and the kind of piece"],
   "image_brief": "ONE sentence describing the SETTING and MOOD for a photograph of someone wearing this piece (place, light, moment). Do not describe the garment.",
-  "reel_line": "ONE line a warm voice-over says over a short video of someone wearing it — 12 to 20 words, spoken English, no emoji, no hashtags, no web address. Open with a hook (a question or a call-out like 'Wedding this month?'). Say what it is and the feeling or the moment it is for, and you may say the price exactly as given. For a series, say it is a group buy.",
-  "talk_line": "What the shop's AI stylist says LOOKING INTO HER PHONE'S CAMERA after trying it on, like a creator — 18 to 24 words, natural spoken English with energy, no emoji, no hashtags. Start by introducing herself as BLESSLUXE's AI stylist (use her name if you were given one). Talk about the PIECE (what it is, how it looks and moves, the moment it is for) and HOW TO GET IT (a series: claim your size; or: on blessluxe dot com). She is an AI: NEVER say or imply she bought it, ordered it, owns it, has worn it before, tested it, or that 'the process was great' — no personal experience, no review, no rating."
+  "reel_line": "ONE line a warm voice-over says over a short video of someone wearing it — {$lineMin} to {$line} words — NEVER more, it must be said in time — spoken English, no emoji, no hashtags, no web address. Open with a hook (a question or a call-out like 'Wedding this month?'). Say what it is and the feeling or the moment it is for, and you may say the price exactly as given. For a series, say it is a group buy.",
+  "talk_line": "What the shop's AI stylist says LOOKING INTO HER PHONE'S CAMERA after trying it on, like a creator — 10 to {$talk} words — NEVER more, she has under ten seconds — natural spoken English with energy, no emoji, no hashtags. Start by introducing herself as BLESSLUXE's AI stylist (use her name if you were given one). Talk about the PIECE (what it is, how it looks and moves, the moment it is for) and HOW TO GET IT (a series: claim your size; or: on blessluxe dot com). She is an AI: NEVER say or imply she bought it, ordered it, owns it, has worn it before, tested it, or that 'the process was great' — no personal experience, no review, no rating."
 }
 THE OWNER'S NOTES ON THE BRAND: {$voice}
 TXT;

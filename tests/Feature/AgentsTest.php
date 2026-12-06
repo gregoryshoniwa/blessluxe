@@ -793,7 +793,12 @@ class AgentsTest extends TestCase
 
         // No line for her to say: refused before anything is paid for.
         $this->staff()->postJson("/api/admin/agents/items/{$item->id}/reel", ['mode' => 'influencer'])->assertStatus(422);
-        $talk = "Hi, I'm Tari, BLESSLUXE's AI stylist — this suit is sharp for a wedding. Claim your size on blessluxe dot com.";
+        // Too many words to say in her ten seconds: refused with the reason, before anything is paid for.
+        $item->forceFill(['reel_talk' => "Hi, I'm Tari, BLESSLUXE's AI stylist, and this three-piece suit is sharp, sleek and made for every wedding you have coming up this season. Claim your size on blessluxe dot com today."])->save();
+        $this->postJson("/api/admin/agents/items/{$item->id}/reel", ['mode' => 'influencer'])->assertStatus(422)->assertJsonFragment(['error' => \App\Services\Agents\Speech::tooLong('What she says to camera', $item->reel_talk, 18, 'her part (at most 10 seconds, the longest Google adds)')]);
+        $this->assertEmpty(collect(Http::recorded())->filter(fn ($p) => str_contains($p[0]->url(), '/interactions')));
+
+        $talk = "Hi, I'm Tari, BLESSLUXE's AI stylist. This suit is sharp. Claim your size today.";   // 15 spoken words → 6.8 s + breaths = 9 s
         $item->forceFill(['reel_talk' => $talk])->save();
         $this->postJson("/api/admin/agents/items/{$item->id}/reel", ['mode' => 'influencer'])->assertOk()->assertJsonPath('item.reel_plan.mode', 'influencer');
 
@@ -807,9 +812,14 @@ class AgentsTest extends TestCase
         // Part two continues it: 8s of her talking to the front camera, saying the checked line.
         \App\Services\Agents\Video::collect($item->fresh());
         $ext = $posts()[1]->data();
-        $this->assertSame(['job_1', '8s'], [$ext['previous_interaction_id'], $ext['response_format']['duration']]);
+        $this->assertSame(['job_1', '9s'], [$ext['previous_interaction_id'], $ext['response_format']['duration']]);   // as long as her line needs
         $this->assertStringContainsString('front camera', end($ext['input'])['text']);
         $this->assertStringContainsString($talk, end($ext['input'])['text']);
+        $this->assertStringContainsString('finish the LAST word by 8 seconds', end($ext['input'])['text']);   // told when to stop
+
+        // A shorter line gets a shorter talking part — paid for by the second, so no dead air.
+        $item->forceFill(['reel_talk' => "Hi, I'm Tari. Sharp, isn't it?"])->save();
+        $this->assertSame(5, \App\Services\Agents\Speech::needs($item->reel_talk, 4, 10));
 
         // An AI person never gives a testimonial.
         $item->forceFill(['reel_talk' => 'I bought this last week and honestly the process was so easy!'])->save();
@@ -819,5 +829,36 @@ class AgentsTest extends TestCase
 
         // Staff can change what she says.
         $this->putJson("/api/admin/agents/items/{$item->id}", ['variants' => ['facebook' => $item->variants['facebook']], 'reel_talk' => 'Hi, I\'m Tari, the AI stylist.'])->assertOk()->assertJsonPath('item.reel_talk', 'Hi, I\'m Tari, the AI stylist.');
+    }
+
+    #[Test]
+    public function a_post_may_name_its_real_shipping_and_the_delivery_fee_but_no_other_figure(): void
+    {
+        $item = $this->approved();
+        DB::table('products')->where('id', 'prod_1')->update(['metadata' => json_encode(['quick' => ['shipping' => 2475]])]);
+        $issues = fn (string $text) => \App\Services\Agents\Guard::rules(tap($item->fresh())->forceFill(['caption' => $text, 'variants' => []]));
+
+        // The price, its own shipping (added at checkout), the two together and the Harare delivery fee are all true.
+        $this->assertSame([], $issues('The price is $90.00. Shipping is $24.75 at checkout — $114.75 in all. Harare delivery $5.'));
+        // Anything else is not: the screenshots' "Says $24.75, but the price is $68.00" was this rule refusing true shipping.
+        $this->assertSame(['Says $30, but the price is $90.00.'], $issues('Only $30 shipping!'));
+    }
+
+    #[Test]
+    public function every_post_ends_with_the_shops_whatsapp_when_a_number_is_set(): void
+    {
+        $item = $this->approved();
+        $item->forceFill(['facts' => ['title' => 'Linen Dress', 'link' => $item->link], 'variants' => ['_raw' => ['facebook' => 'For slow Sundays.', 'whatsapp' => 'New in.', 'tiktok' => 'Slow Sundays.']]]);
+        \App\Services\Agents\Writer::assemble($item);
+        $this->assertStringNotContainsString('wa.me', implode("\n", $item->variants));      // no number: no link to nowhere
+
+        \App\Services\ShopInfo::setConfig(['whatsapp' => '+263 78 666 4412']);
+        $item->forceFill(['variants' => ['_raw' => ['facebook' => 'For slow Sundays.', 'whatsapp' => 'New in.', 'tiktok' => 'Slow Sundays.']]]);
+        \App\Services\Agents\Writer::assemble($item);
+        // Facebook and WhatsApp open a chat already naming the piece; Instagram and TikTok can't link, so they get the short address.
+        $this->assertStringContainsString('https://wa.me/263786664412?text=Hi%20BLESSLUXE%2C%20I%27m%20interested%20in%3A%20Linen%20Dress', $item->variants['facebook']);
+        $this->assertStringContainsString('https://wa.me/263786664412?text=', $item->variants['whatsapp']);
+        $this->assertStringContainsString('WhatsApp us: wa.me/263786664412', $item->variants['instagram']);
+        $this->assertStringContainsString('WhatsApp us: wa.me/263786664412', $item->variants['tiktok']);
     }
 }

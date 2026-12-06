@@ -46,7 +46,7 @@ class Guard
                 else $issues[] = 'The AI picture could not be compared with the product photo — look at the two side by side before approving.';
             }
             [$a, $cost] = Agents::ask(self::system((bool) $images),
-                "THE FACTS:\n" . json_encode(collect($item->facts)->except(['photo', 'price_cents', 'link'])->all(), JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE)
+                "THE FACTS:\n" . json_encode(collect($item->facts)->except(['photo', 'price_cents', 'shipping_cents', 'link'])->all(), JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE)
                 . "\n\nTHE POST:\n" . $item->caption . "\n\n" . implode("\n\n", array_values((array) $item->variants)),
                 ['temperature' => 0.1, 'images' => $images]);
 
@@ -82,10 +82,14 @@ class Guard
             $issues[] = $item->subject_type === 'series' ? 'This series is no longer open.' : 'This piece is no longer on sale or is out of stock.';
         } else {
             $price = (int) $live['price_cents'];
+            // Besides the price, a post may rightly name the piece's own shipping (added at checkout),
+            // the price with that shipping, and the Harare delivery fee — all read live, none typed by the model.
+            $shipping = (int) ($live['shipping_cents'] ?? 0);
+            $allowed = array_filter([$price, $shipping ?: null, $shipping ? $price + $shipping : null, \App\Services\Delivery::harareFee() ?: null]);
             preg_match_all('/\$\s?(\d[\d,]*(?:\.\d{1,2})?)/', $text, $m);
             foreach (array_unique($m[1]) as $shown) {
                 $cents = (int) round(((float) str_replace(',', '', $shown)) * 100);
-                if ($cents !== $price) $issues[] = "Says \${$shown}, but the price is \$" . number_format($price / 100, 2) . '.';
+                if (! in_array($cents, $allowed, true)) $issues[] = "Says \${$shown}, but the price is \$" . number_format($price / 100, 2) . '.';
             }
         }
 

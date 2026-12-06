@@ -73,6 +73,23 @@ class TutorialsTest extends TestCase
         DB::table('tutorials')->where('id', $id)->update(['scenes' => json_encode([
             ['from' => 0, 'to' => 10, 'voice' => 'Ever joined a group buy that never arrived?', 'visual' => 'A woman frowns at a group chat.'],
             ['from' => 10, 'to' => 22, 'voice' => 'On BLESSLUXE you pay the shop, not a person.', 'visual' => 'She smiles at the BLESSLUXE series page.'],
+        ]), 'edited' => true]);
+        // No scene ends where the two parts can be joined (12–15 s for a 22 s video): refused, nothing paid.
+        $this->postJson("/api/admin/tutorials/$id/videos", ['formats' => ['portrait'], 'style' => 'cartoon'])->assertStatus(422)->assertJsonFragment(['tutorial' => $this->getJson('/api/admin/tutorials')->json('tutorials.0')]);
+        $this->assertSame([], $this->starts());
+
+        DB::table('tutorials')->where('id', $id)->update(['scenes' => json_encode([
+            ['from' => 0, 'to' => 6, 'voice' => 'Ever joined a group buy that never arrived?', 'visual' => 'A woman frowns at a group chat.'],
+            ['from' => 6, 'to' => 15, 'voice' => 'Too many words here: on BLESSLUXE you pay the shop, never a person, and you see every single size that is taken, every single day, all week long.', 'visual' => 'She smiles.'],
+            ['from' => 15, 'to' => 22, 'voice' => 'On BLESSLUXE you pay the shop, not a person.', 'visual' => 'She smiles at the BLESSLUXE series page.'],
+        ])]);
+        $this->assertStringContainsString('Scene 2 (6–15s) says', (string) $this->getJson('/api/admin/tutorials')->json('tutorials.0.timing_problem'));
+        $this->postJson("/api/admin/tutorials/$id/videos", ['formats' => ['portrait'], 'style' => 'cartoon'])->assertStatus(422);
+        $this->assertSame([], $this->starts());
+
+        DB::table('tutorials')->where('id', $id)->update(['scenes' => json_encode([
+            ['from' => 0, 'to' => 15, 'voice' => 'Ever joined a group buy that never arrived?', 'visual' => 'A woman frowns at a group chat.'],
+            ['from' => 15, 'to' => 22, 'voice' => 'On BLESSLUXE you pay the shop, not a person.', 'visual' => 'She smiles at the BLESSLUXE series page.'],
         ])]);
         $videos = $this->postJson("/api/admin/tutorials/$id/videos", ['formats' => ['portrait', 'landscape'], 'style' => 'cartoon'])->assertOk()->json('tutorial.videos');
         $this->assertCount(2, $videos);
@@ -84,6 +101,8 @@ class TutorialsTest extends TestCase
         $this->assertStringContainsString('animated explainer', $prompt);
         $this->assertStringContainsString('Ever joined a group buy', $prompt);
         $this->assertStringContainsString('No children', $prompt);
+        $this->assertStringNotContainsString('you pay the shop', $prompt);           // that line belongs to part two — never said twice
+        $this->assertStringContainsString('finish the LAST word by 14 seconds', $prompt);
 
         // Part one back: kept, and part two asked for as its continuation.
         $v = $this->getJson('/api/admin/tutorials/videos/' . $videos[0]['id'])->assertOk()->json('video');
@@ -92,6 +111,8 @@ class TutorialsTest extends TestCase
         $ext = $this->starts()[2];
         $this->assertSame('7s', $ext['response_format']['duration']);
         $this->assertArrayHasKey('previous_interaction_id', $ext);
+        $this->assertStringContainsString('you pay the shop, not a person', end($ext['input'])['text']);
+        $this->assertStringNotContainsString('Ever joined', end($ext['input'])['text']);
 
         $v = $this->getJson('/api/admin/tutorials/videos/' . $videos[0]['id'])->assertOk()->json('video');
         $this->assertSame('ready', $v['status']);
