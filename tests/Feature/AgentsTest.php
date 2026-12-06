@@ -720,7 +720,7 @@ class AgentsTest extends TestCase
         $this->assertStringContainsString('try-on', $prompt);
         $this->assertStringContainsString('The SECOND image is the product photograph', $prompt);
         $this->assertStringContainsString('says clearly, once', $prompt);
-        $this->assertStringContainsString('ninety dollars at BLESSLUXE', $prompt);
+        $this->assertStringContainsString('ninety dollars at Blessluxure', $prompt);   // the name written as it is SAID
 
         // With the voice switched off: music only.
         Agents::setConfig(['reel_voice' => false]);
@@ -814,7 +814,8 @@ class AgentsTest extends TestCase
         $ext = $posts()[1]->data();
         $this->assertSame(['job_1', '9s'], [$ext['previous_interaction_id'], $ext['response_format']['duration']]);   // as long as her line needs
         $this->assertStringContainsString('front camera', end($ext['input'])['text']);
-        $this->assertStringContainsString($talk, end($ext['input'])['text']);
+        $this->assertStringContainsString(\App\Services\AI\AiConfig::spoken($talk), end($ext['input'])['text']);
+        $this->assertStringContainsString("I'm Tari, Blessluxure's AI stylist", end($ext['input'])['text']);
         $this->assertStringContainsString('finish the LAST word by 8 seconds', end($ext['input'])['text']);   // told when to stop
 
         // A shorter line gets a shorter talking part — paid for by the second, so no dead air.

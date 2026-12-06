@@ -33,6 +33,17 @@ class AiConfig
      * the transcript. Change it only after listening; phonetic spellings and IPA were tried
      * and the voice ignored them.
      */
+    /**
+     * The words a VIDEO voice is given to say, with the name written the way it is said.
+     * The video model reads a quoted line literally: told "say BLESSLUXE like Blessluxure"
+     * next to a line containing BLESSLUXE, it said "bless-lux" (the first tutorial, Dec 2026).
+     * Only the spoken words change — every caption and on-screen text stays BLESSLUXE.
+     */
+    public static function spoken(string $text): string
+    {
+        return preg_replace('/\bblessluxe\b/i', 'Blessluxure', $text);
+    }
+
     public const SAY_NAME = 'PRONUNCIATION — very important. Whenever you say the shop\'s name, do not read the letters "BLESSLUXE". Say it exactly as if it were written "Blessluxure".';
 
     public static function model(): string

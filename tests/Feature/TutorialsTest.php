@@ -113,6 +113,8 @@ class TutorialsTest extends TestCase
         $this->assertArrayHasKey('previous_interaction_id', $ext);
         $this->assertStringContainsString('you pay the shop, not a person', end($ext['input'])['text']);
         $this->assertStringNotContainsString('Ever joined', end($ext['input'])['text']);
+        $this->assertStringContainsString('On Blessluxure you pay the shop', end($ext['input'])['text']);   // said as the owner chose
+        $this->assertStringContainsString('never readable words', $prompt);                              // no made-up app screens
 
         $v = $this->getJson('/api/admin/tutorials/videos/' . $videos[0]['id'])->assertOk()->json('video');
         $this->assertSame('ready', $v['status']);

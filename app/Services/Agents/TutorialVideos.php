@@ -105,7 +105,9 @@ class TutorialVideos
         $refs = [];
         foreach (array_slice($screenshots, 0, 4) as $url) if ($r = Media::asReference($url)) $refs[] = $r;
         if ($style === 'presenter') {
-            $p = Personas::active()->sortBy(fn ($x) => $x->last_used_at?->timestamp ?? 0)->first();
+            // The scripts are written with a woman presenter ("she"): a woman stylist first, so the
+            // face and the words agree (the first video paired a male stylist with "a woman scrolls…").
+            $p = Personas::active()->sortBy(fn ($x) => [($x->gender ?? 'woman') === 'woman' ? 0 : 1, $x->last_used_at?->timestamp ?? 0])->first();
             if ($p && ($face = Media::asReference($p->portrait_url))) { $refs[] = $face; $presenter = $p; }
         }
         [$first] = self::split($tutorial);
@@ -195,7 +197,7 @@ class TutorialVideos
     public static function prompt(array $t, string $format, string $style, int $from, int $to, int $images = 0, $presenter = null, bool $continuing = false): string
     {
         $scenes = array_values(array_filter((array) $t['scenes'], fn ($s) => (int) $s['to'] > $from && (int) $s['from'] < $to));
-        $lines = implode("\n", array_map(fn ($s) => '[' . max(0, (int) $s['from'] - $from) . '-' . (min($to, (int) $s['to']) - $from) . 's] ' . trim($s['visual']) . (trim((string) ($s['voice'] ?? '')) !== '' && (int) $s['from'] >= $from ? ' (narration: "' . trim($s['voice']) . '")' : ''), $scenes));
+        $lines = implode("\n", array_map(fn ($s) => '[' . max(0, (int) $s['from'] - $from) . '-' . (min($to, (int) $s['to']) - $from) . 's] ' . trim($s['visual']) . (trim((string) ($s['voice'] ?? '')) !== '' && (int) $s['from'] >= $from ? ' (narration: "' . \App\Services\AI\AiConfig::spoken(trim($s['voice'])) . '")' : ''), $scenes));
         // Only lines whose scene STARTS in this part are said here, so nothing is said twice.
         $voice = self::voiceOf($t, $from, $to);
         $pacing = $voice !== '' ? ' ' . Speech::pacing($voice, $to - $from, $continuing ? 0.3 : Speech::LEAD) . ' Each line is said during its own scene.' : '';
@@ -203,11 +205,14 @@ class TutorialVideos
         $look = match ($style) {
             'cartoon' => 'A bright, friendly, premium 2D/3D animated explainer in a clean modern style — rounded shapes, soft shadows, smooth motion — in the brand colours gold, cream and black, with warm Zimbabwean characters (adults only). Playful, clear and easy to follow.',
             'website' => 'A clean, modern product-demo look: the reference screenshots are the BLESSLUXE website, shown on a phone screen held in a hand (portrait) or a laptop on a tidy desk (landscape) in soft daylight. Scroll and tap through them smoothly, zooming gently into the part being explained. Keep the screenshots exactly as they are — do not invent new screens, buttons or words.',
-            default => 'A 100% photorealistic, warm, premium brand film: a friendly, stylish Zimbabwean presenter' . ($presenter ? ' — the person in the reference portrait, the same face throughout —' : '') . ' in a bright, elegant boutique or studio, explaining with natural gestures, holding a phone, pointing, smiling at the camera. Soft cinematic light, smooth camera moves, shallow depth of field. The presenter does NOT speak on camera — their lips do not move; the voice is a narrator.',
+            default => 'A 100% photorealistic, warm, premium brand film: a friendly, stylish Zimbabwean presenter' . ($presenter ? ' — the person in the reference portrait, the same face throughout; wherever the scenes say "a woman", "she", "a man" or "he", it means THIS presenter —' : '') . ' in a bright, elegant boutique or studio, explaining with natural gestures, holding a phone, pointing, smiling at the camera. Soft cinematic light, smooth camera moves, shallow depth of field. The presenter does NOT speak on camera — their lips do not move; the voice is a narrator.',
         };
         $sound = $voice !== ''
-            ? "SOUND: a warm, clear, friendly narrator with a soft Southern African English accent says: \"{$voice}\"{$pacing} " . \App\Services\AI\AiConfig::SAY_NAME . " Under it, light, upbeat, modern instrumental music at a low level. No other voices, no singing."
+            ? "SOUND: a warm, clear, friendly narrator with a soft Southern African English accent says: \"" . \App\Services\AI\AiConfig::spoken($voice) . "\"{$pacing} " . \App\Services\AI\AiConfig::SAY_NAME . " Under it, light, upbeat, modern instrumental music at a low level. No other voices, no singing."
             : 'SOUND: the same light, upbeat instrumental music continues. No voices.';
+        // Made-up apps with garbled words were the most visible fault of the first video: unless the
+        // screens ARE the point (website style, from real screenshots), a screen shows no writing.
+        $screens = $style === 'website' ? '' : 'Any phone or laptop screen shows only a soft blur of gold and cream shapes — never readable words, numbers, buttons or logos.';
         $open = $continuing
             ? 'Continue this video seamlessly from its last frame, in exactly the same style, setting and look.'
             : 'A short, high-quality tutorial advert for BLESSLUXE, a fashion shop in Zimbabwe, that explains one thing clearly. ' . ($t['hook'] ? 'It opens with a strong hook in the first two seconds.' : '');
@@ -222,7 +227,7 @@ THE SCENES:
 
 {$sound}
 
-No on-screen text, captions, subtitles, logos or watermarks are drawn by you (captions are added afterwards). No children. Smooth, clean transitions between scenes.
+No on-screen text, captions, subtitles, logos or watermarks are drawn by you (captions are added afterwards). No lettering anywhere: not on hangers, bags, clothing, signs or walls. {$screens} No children. Smooth, clean transitions between scenes. One presenter only — the same person from the first frame to the last.
 TXT;
     }
 }
