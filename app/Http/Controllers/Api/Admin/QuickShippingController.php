@@ -14,7 +14,7 @@ class QuickShippingController extends Controller
     /** GET /api/admin/quick/shipping — imported pieces with no shipping in their price. */
     public function index()
     {
-        return ['rows' => QuickShipping::missing(), 'ship_rate' => QuickSeries::settings()['ship_rate'], 'reader' => (new GeminiService())->isConfigured()];
+        return ['rows' => QuickShipping::missing(), 'included' => QuickShipping::included(), 'ship_rate' => QuickSeries::settings()['ship_rate'], 'reader' => (new GeminiService())->isConfigured()];
     }
 
     /** POST /api/admin/quick/shipping/estimate { ids[] } — AI's rough weight for up to 15 pieces. Saves nothing. */
@@ -45,6 +45,21 @@ class QuickShippingController extends Controller
             if ($r = QuickShipping::apply($item['id'], (float) $item['weight'], (float) $data['ship_rate'])) $done[] = $r;
         }
 
-        return ['updated' => $done, 'rows' => QuickShipping::missing()];
+        return ['updated' => $done, 'rows' => QuickShipping::missing(), 'included' => QuickShipping::included()];
+    }
+
+    /**
+     * POST /api/admin/quick/shipping/remove { ids[] } — take shipping back out of these pieces' prices.
+     * They go back to "shipping will be paid on collection". For the next buyer; a paid size keeps what it paid.
+     */
+    public function remove(Request $request)
+    {
+        $data = $request->validate(['ids' => ['required', 'array', 'min:1', 'max:100'], 'ids.*' => ['string', 'max:64']]);
+        $done = [];
+        foreach (array_unique($data['ids']) as $id) {
+            if ($r = QuickShipping::remove($id)) $done[] = $r;
+        }
+
+        return ['updated' => $done, 'rows' => QuickShipping::missing(), 'included' => QuickShipping::included()];
     }
 }

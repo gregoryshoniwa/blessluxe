@@ -36,10 +36,10 @@ class Couriers
     public const ON_COLLECTION = 'Shipping will be paid on collection.';
 
     /**
-     * What a shopper is told about one piece. `$shippingCents` is how much of its
-     * price is shipping (QuickSeries::shippingShare): given, the piece says
-     * shipping is INCLUDED and how much; null, an import says it is paid on
-     * collection. Never both, never neither — and never "free".
+     * What a shopper is told about one piece. `$shippingCents` is its shipping
+     * (QuickSeries::shippingShare): given, the piece says that amount is ADDED AT
+     * CHECKOUT; null, an import says it is paid on collection. Never both, never
+     * neither — and never "free".
      *
      * @return array{kind:string,label:string,eta:string,note:string,shipping:?string,shipping_label:?string}
      */
@@ -49,9 +49,9 @@ class Couriers
         $p = ['kind' => $kind] + self::PROMISE[$kind] + ['shipping' => null, 'shipping_label' => null];
         if ($kind === self::IMPORT) {
             $label = $shippingCents ? '$' . number_format($shippingCents / 100, 2) : null;
-            $p['shipping'] = $label ? 'included' : 'on_collection';
+            $p['shipping'] = $label ? 'at_checkout' : 'on_collection';
             $p['shipping_label'] = $label;
-            $p['note'] .= ' ' . ($label ? "Shipping ({$label}) is included in the price — nothing more to pay." : self::ON_COLLECTION);
+            $p['note'] .= ' ' . ($label ? "Shipping ({$label}) is added at checkout." : self::ON_COLLECTION);
         }
 
         return $p;

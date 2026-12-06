@@ -80,9 +80,12 @@ export default {
         /** What is said about SHIPPING (bringing an import in) — a separate thing from delivery. */
         shippingNote() {
             const sh = this.cart?.shipping;
-            if (this.contactOnly) return this.cart?.shipping?.on_collection ? 'Shipping for your series size is paid on collection.' : 'Shipping for your series size is already in its price.';
+            const amount = sh?.charge ? `$${(sh.charge / 100).toFixed(2)}` : '';
+            if (this.contactOnly) return amount ? `Shipping for your series size (${amount}) is added on the next step.` : 'Shipping for your series size is paid on collection.';
             if (!sh?.needs_shipping) return '';
-            return sh.on_collection ? (sh.included ? 'Imported pieces arrive in about 7 days. Shipping is in the price for some and paid on collection for the rest.' : 'Imported pieces arrive in about 7 days. Their shipping is paid on collection.') : 'Imported pieces arrive in about 7 days. Their shipping is already in the price.';
+            return amount
+                ? `Imported pieces arrive in about 7 days. Their shipping (${amount}) is added on the next step${sh.on_collection ? '; for some, shipping is paid on collection' : ''}.`
+                : 'Imported pieces arrive in about 7 days. Their shipping is paid on collection.';
         },
         /** Does this order need a street address? A series size collected (or arranged by phone) doesn't. */
         needsAddress() { return !this.contactOnly || this.shipping_method === 'harare'; },

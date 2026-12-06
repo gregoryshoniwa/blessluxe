@@ -11,9 +11,8 @@ use Illuminate\Support\Facades\DB;
  * Change the markup on many pieces at once.
  *
  * A price here is always the same sum the Quick form uses, so the two can never
- * disagree: what the supplier is paid × (1 + %) + a fixed profit, to the cent,
- * and then the piece's shipping on top (untouched — shipping is passed on, not
- * marked up). Staff tick pieces, type a % and/or a fixed amount, see every old →
+ * disagree: what the supplier is paid × (1 + %) + a fixed profit, to the cent.
+ * Shipping is not in it — it is added at checkout and never touched here. Staff tick pieces, type a % and/or a fixed amount, see every old →
  * new price and the profit it leaves, and apply.
  *
  * WHAT APPLYING DOES, AND DOESN'T:
@@ -44,7 +43,7 @@ class QuickPrices
                     'open_series' => $series ? DB::table('pack_definitions as d')->join('pack_campaigns as c', 'c.pack_definition_id', '=', 'd.id')
                         ->where('d.product_id', $p->id)->where('c.status', 'open')->whereNull('c.deleted_at')->count() : 0,
                     'cost' => $cost, 'price' => $price, 'shipping' => $shipping,
-                    'profit' => $cost > 0 ? $price - $shipping - $cost : null,
+                    'profit' => $cost > 0 ? $price - $cost : null,
                     // The markup it was last given, when the form kept it.
                     'margin' => array_key_exists('margin', $quick) ? (int) $quick['margin'] : null,
                     'fixed' => array_key_exists('fixed', $quick) ? (float) $quick['fixed'] : null,
@@ -53,7 +52,7 @@ class QuickPrices
     }
 
     /**
-     * Re-price one piece: cost × (1 + margin%) + fixed, plus the shipping already in it.
+     * Re-price one piece: cost × (1 + margin%) + fixed. Its shipping (added at checkout) is left alone.
      *
      * @return array{id: string, title: string, was: int, now: int, profit: int}|null  null when it can't be priced
      */
@@ -68,8 +67,7 @@ class QuickPrices
             $prices = VariantPrice::whereIn('variant_id', $ids)->where('currency_code', 'usd')->lockForUpdate()->get();
             if ($cost <= 0 || $prices->isEmpty()) return null;
 
-            $shipping = (int) (QuickSeries::shippingShare($product) ?? 0);
-            $now = QuickSeries::priceCents($cost / 100, $margin, $fixed) + $shipping;
+            $now = QuickSeries::priceCents($cost / 100, $margin, $fixed);
             $was = (int) $prices->min('amount');
             VariantPrice::whereIn('id', $prices->pluck('id'))->update(['amount' => $now]);
 
@@ -77,7 +75,7 @@ class QuickPrices
             $meta['quick'] = ['margin' => $margin, 'fixed' => round($fixed, 2)] + (array) ($meta['quick'] ?? []) + ['colour_mode' => null];
             $product->update(['metadata' => $meta]);
 
-            return ['id' => (string) $product->id, 'title' => (string) $product->title, 'was' => $was, 'now' => $now, 'profit' => $now - $shipping - $cost];
+            return ['id' => (string) $product->id, 'title' => (string) $product->title, 'was' => $was, 'now' => $now, 'profit' => $now - $cost];
         });
     }
 }

@@ -51,7 +51,7 @@ class LuxeSupportTest extends TestCase
         $this->assertStringContainsString('We deliver within Zimbabwe only', $k);
         $this->assertStringContainsString('About 7 days', $k);
         $this->assertStringContainsString('PAID ON COLLECTION', $k);                          // …for a piece listed without a weight
-        $this->assertStringContainsString('INCLUDED in the price', $k);                        // …and paid up front where it has one
+        $this->assertStringContainsString('ADDED AT CHECKOUT', $k);                            // …and added at checkout where it has one
         $this->assertStringContainsString('does NOT go back to the card or wallet', $k);
         $this->assertStringContainsString('NEVER quote a percentage', $k);                      // an affiliate's rate is personal
         $this->assertStringContainsString('mention the account ONCE', $k);                      // guests: encouraged, never pressed

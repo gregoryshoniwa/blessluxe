@@ -223,9 +223,9 @@ class CartController extends Controller
                 'sourcing'     => $product?->sourcing ?? 'local',
                 'needs_shipping' => ($product?->sourcing ?? 'local') === Couriers::IMPORT,
                 // Shipping already in this line's price (it was listed with a weight)? Otherwise it is paid on collection.
-                'shipping_included' => (bool) \App\Services\QuickSeries::shippingShare($product),
-                // How much of this line's price is shipping (already in unit_price — shown, never added again).
-                'shipping_in_price' => (int) (\App\Services\QuickSeries::shippingShare($product) ?? 0) * (int) $line->quantity,
+                // The shipping the checkout adds for this line: the piece's share × how many. 0 = none
+                // (a piece already here, or one listed without a weight — that one is paid on collection).
+                'shipping' => \App\Services\Delivery::lineShipping($product, $line),
             ];
         });
 
@@ -246,11 +246,10 @@ class CartController extends Controller
             'currency_code' => 'usd',
             'shipping'   => [
                 'needs_shipping'  => $importCount > 0,
-                // Any imported line (or series size) whose shipping is NOT in its price: that part is paid on collection.
-                'on_collection'   => $items->contains(fn ($i) => ($i['needs_shipping'] || ! empty($i['series'])) && ! $i['shipping_included']),
-                'included'        => $items->contains(fn ($i) => $i['shipping_included']),
-                // The shipping inside the bag's prices, in cents — for "Shipping (included)" at checkout.
-                'included_total'  => (int) $items->sum('shipping_in_price'),
+                // What the checkout ADDS for bringing the pieces in, in cents (paid with the order).
+                'charge'          => (int) $items->sum('shipping'),
+                // Any imported line (or series size) with no shipping worked out: that part is paid on collection.
+                'on_collection'   => $items->contains(fn ($i) => ($i['needs_shipping'] || ! empty($i['series'])) && ! $i['shipping']),
                 'import_count'    => $importCount,
                 'local_count'     => (int) $items->where('needs_shipping', false)->sum('quantity'),
                 'courier_options' => Couriers::optionsFor($importCount),

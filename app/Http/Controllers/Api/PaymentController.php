@@ -106,7 +106,9 @@ class PaymentController extends Controller
         if ($delivery['method'] === \App\Services\Delivery::HARARE && (! $where['line1'] || ! $where['city'])) {
             return response()->json(['errors' => ['shipping_address' => ['Add the street address in Harare the motorbike should deliver to.']]], 422);
         }
-        $total += $delivery['fee'];
+        // Shipping for the imported pieces and series sizes, worked out here from each product — never sent by the browser.
+        $importShipping = (int) $lines->sum(fn ($l) => \App\Services\Delivery::lineShipping($l->variant?->product, $l));
+        $total += $delivery['fee'] + $importShipping;
 
         // A voucher typed here pays first (it is a one-off; what it doesn't cover stays on it),
         // then store credit, then a gateway.
@@ -166,7 +168,7 @@ class PaymentController extends Controller
             // share is the session's own `amount`.
             'subtotal' => $subtotal, 'discount_total' => $discountCents, 'total' => $total, 'blits_debited' => $beesDebited, 'credit_debited' => $creditDebited,
             // The delivery fee is inside `total`; kept apart too so the receipt and the admin can show it.
-            'shipping_total' => $delivery['fee'], 'delivery' => $delivery,
+            'shipping_total' => $delivery['fee'] + $importShipping, 'import_shipping' => $importShipping, 'delivery' => $delivery,
             'voucher_debited' => $voucherDebited, 'voucher_code' => $voucherDebited > 0 ? $voucher->code : null,
             'shipping_address' => $data['shipping_address'] ?? null, 'billing_address' => $data['billing_address'] ?? null, 'region_id' => $data['region_id'] ?? null,
             // Who to ring about this order. For a guest it is all we know of them,

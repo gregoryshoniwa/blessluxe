@@ -4,8 +4,8 @@
  *
  * Tick the pieces, type a % and/or a fixed profit, and every ticked row shows
  * what its price becomes and the profit that leaves — before anything changes.
- * The sum is the Quick form's own: cost × (1 + %) + fixed, then the piece's
- * shipping on top, untouched. Nothing changes until Apply is pressed, and only
+ * The sum is the Quick form's own: cost × (1 + %) + fixed. Shipping is not in
+ * the price — it is added at checkout and never touched here. Nothing changes until Apply is pressed, and only
  * for the ticked rows. A size already paid keeps what it paid.
  */
 import { api } from '../../lib/api.js';
@@ -32,7 +32,7 @@ export default {
     methods: {
         money(c) { return `${c < 0 ? '-' : ''}$${(Math.abs(c) / 100).toFixed(2)}`; },
         /** The Quick form's sum, in whole cents: cost × (100 + %) is already cents × 100. */
-        next(r) { return Math.round(r.cost * (100 + (Number(this.margin) || 0)) / 100 + this.fixedCents) + r.shipping; },
+        next(r) { return Math.round(r.cost * (100 + (Number(this.margin) || 0)) / 100 + this.fixedCents); },
         async load() {
             this.loading = true;
             try {
@@ -73,7 +73,7 @@ export default {
 <template>
     <div class="bg-white border border-zinc-200">
         <div class="p-4 border-b border-zinc-200 space-y-3">
-            <p class="text-sm text-zinc-700 max-w-3xl">Tick the pieces, set the markup, and check what each price becomes before you apply. A piece's shipping stays as it is — the markup is on what you pay the supplier.</p>
+            <p class="text-sm text-zinc-700 max-w-3xl">Tick the pieces, set the markup, and check what each price becomes before you apply. The markup is on what you pay the supplier. Shipping isn't in the price — it is added at checkout and isn't touched here.</p>
             <div class="flex flex-wrap items-end gap-3">
                 <label class="text-xs text-zinc-600">Markup
                     <span class="flex items-center gap-1 mt-1"><input v-model.number="margin" type="number" min="0" max="500" class="w-20 border border-zinc-300 px-3 py-2 text-sm" /> %</span>
@@ -106,7 +106,7 @@ export default {
                         <th class="px-3 py-2 w-10"><input type="checkbox" aria-label="Tick every piece shown" :checked="allShownTicked" @change="tickShown($event.target.checked)" /></th>
                         <th class="px-3 py-2">Piece</th>
                         <th class="px-3 py-2 text-right">Cost</th>
-                        <th class="px-3 py-2 text-right">Shipping</th>
+                        <th class="px-3 py-2 text-right">Shipping at checkout</th>
                         <th class="px-3 py-2 text-right">Price now</th>
                         <th class="px-3 py-2 text-right">Profit now</th>
                         <th class="px-3 py-2 text-right">Becomes</th>
@@ -130,7 +130,7 @@ export default {
                         <td class="px-3 py-2 text-right tabular-nums">{{ money(r.price) }}</td>
                         <td class="px-3 py-2 text-right tabular-nums text-zinc-600">{{ r.profit === null ? '—' : money(r.profit) }}</td>
                         <td :class="['px-3 py-2 text-right tabular-nums font-semibold', ticked[r.id] && typed && next(r) < r.price ? 'text-red-700' : '']">{{ ticked[r.id] && typed && r.cost > 0 ? money(next(r)) : '—' }}</td>
-                        <td class="px-3 py-2 text-right tabular-nums">{{ ticked[r.id] && typed && r.cost > 0 ? money(next(r) - r.shipping - r.cost) : '—' }}</td>
+                        <td class="px-3 py-2 text-right tabular-nums">{{ ticked[r.id] && typed && r.cost > 0 ? money(next(r) - r.cost) : '—' }}</td>
                     </tr>
                 </tbody>
             </table>

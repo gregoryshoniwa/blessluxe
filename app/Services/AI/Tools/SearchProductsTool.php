@@ -163,7 +163,7 @@ class SearchProductsTool extends AiTool
     {
         $share = \App\Services\QuickSeries::shippingShare($p);
 
-        return $share ? 'included in the price ($' . number_format($share / 100, 2) . ') — nothing more to pay' : 'not in the price — paid on collection';
+        return $share ? '$' . number_format($share / 100, 2) . ' added at checkout (not in the price shown)' : 'not in the price — paid on collection';
     }
 
     private static function openSeries()

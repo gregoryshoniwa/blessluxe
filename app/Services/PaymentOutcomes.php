@@ -217,6 +217,8 @@ class PaymentOutcomes
                 'metadata'        => [
                     // Collect, a motorbike in Harare, or another town to be arranged by phone (App\Services\Delivery).
                     'delivery'          => $snap['delivery'] ?? null,
+                    // Shipping for bringing the pieces in (inside shipping_total, with any delivery fee).
+                    'import_shipping'   => (int) ($snap['import_shipping'] ?? 0),
                     'blits_debited'     => (int) ($snap['blits_debited'] ?? 0),
                     // The part of the total paid from store credit; a refund sends it back there.
                     'credit_debited'    => (int) ($snap['credit_debited'] ?? 0),

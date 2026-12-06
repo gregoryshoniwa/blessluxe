@@ -60,6 +60,20 @@ class Delivery
         return ['method' => $option['id'], 'label' => $option['label'], 'fee' => (int) $option['fee'], 'town' => $town];
     }
 
+    /**
+     * The shipping the checkout adds for one bag line: the piece's own shipping
+     * (QuickSeries::shippingShare) × the quantity — for an imported piece or a
+     * series size only. Read from the PRODUCT on the server, never from the browser.
+     */
+    public static function lineShipping(?\App\Models\Product $product, $line): int
+    {
+        if (! $product) return 0;
+        $series = (bool) (($line->metadata ?? [])['pack_slot_id'] ?? null);
+        if (! $series && $product->sourcing !== Couriers::IMPORT) return 0;
+
+        return (int) (\App\Services\QuickSeries::shippingShare($product) ?? 0) * max(1, (int) $line->quantity);
+    }
+
     /** One line for a receipt, the admin and LUXE: "Delivery in Harare — $5.00". */
     public static function describe(?array $d): ?string
     {

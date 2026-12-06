@@ -155,7 +155,7 @@ class QuickEdit
                 $product->catalogues()->sync($d['catalogue_ids'] ?? []);
 
                 // ── What it costs and sells for, from now on ──
-                $price = QuickSeries::priceCents((float) $d['cost'], (int) $d['margin'], (float) ($d['fixed'] ?? 0)) + QuickSeries::shippingCents($d);
+                $price = QuickSeries::priceCents((float) $d['cost'], (int) $d['margin'], (float) ($d['fixed'] ?? 0));   // shipping is added at checkout
                 self::reprice($product, (int) round((float) $d['cost'] * 100), $price);
 
                 $out = ['product_id' => $product->id, 'handle' => $product->handle, 'price' => $price, 'codes' => [], 'single' => null];
@@ -179,7 +179,7 @@ class QuickEdit
                     $twin->update(['title' => $d['title'], 'description' => $d['description'] ?? null, 'supplier_id' => $supplier?->id, 'origin_country' => $d['origin'] ?? $twin->origin_country]);
                     $twin->catalogues()->sync($d['catalogue_ids'] ?? []);
                     if ($single > 0) {
-                        $twinPrice = QuickSeries::priceCents($single, (int) ($d['single_margin'] ?? 0), (float) ($d['single_fixed'] ?? 0)) + QuickSeries::shippingCents($d);   // one piece weighs the same bought alone
+                        $twinPrice = QuickSeries::priceCents($single, (int) ($d['single_margin'] ?? 0), (float) ($d['single_fixed'] ?? 0));
                         self::reprice($twin, (int) round($single * 100), $twinPrice);
                         self::addColourVariants($twin, array_column(QuickSeries::cleanColours($d['colours'] ?? []), 'name'), (int) round($single * 100), $twinPrice);
                         $out['single'] = ['product_id' => $twin->id, 'handle' => $twin->handle, 'price' => $twinPrice, 'link' => url("/shop/{$twin->handle}")];

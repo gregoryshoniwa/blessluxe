@@ -55,13 +55,15 @@ class QuickSeries
      * What it costs to bring ONE piece in: its weight × the transporter's rate per
      * kilo, in cents. Zero when no weight was given (older pieces, local stock).
      *
-     * THE BUYER PAYS IT UP FRONT, IN THE PRICE (the owner's decision, Dec 2026 —
-     * after trying "paid on collection" for a day). In a series it is each
-     * buyer's SHARE of the run's transport: the run travels as one consignment
-     * billed by weight, so four 1.5 kg suits at $15 a kilo cost $90 to bring in —
-     * $22.50 on each size. It goes on AFTER the markup, to the cent and with no
-     * profit on it: it is money passed on, not earned. A piece with no weight has
-     * no shipping in its price, and every page then says it is paid on collection.
+     * IT IS NOT IN THE PRICE. The price a shopper sees is the piece's own (what we
+     * pay the supplier plus our markup); its shipping is ADDED AT CHECKOUT as its
+     * own line, paid up front with the order — the owner's decision (Dec 2026), so
+     * the low price brings people to the checkout. In a series it is each buyer's
+     * SHARE of the run's transport: the run travels as one consignment billed by
+     * weight, so four 1.5 kg suits at $15 a kilo cost $90 to bring in — $22.50
+     * added at checkout for each size. No profit is made on it. A piece with no
+     * weight has nothing added, and says shipping is paid on collection.
+     * Kept in `metadata.quick.shipping`; read back with shippingShare().
      */
     public static function shippingCents(array $d): int
     {
@@ -79,7 +81,7 @@ class QuickSeries
         return $cents ? ['weight' => (float) $d['weight'], 'ship_rate' => round($cents / 100 / (float) $d['weight'], 2), 'shipping' => $cents] : [];
     }
 
-    /** How much of a piece's price is shipping, in cents — null when none is in it (then it is paid on collection). */
+    /** A piece's shipping, in cents, ADDED AT CHECKOUT — null when it has none (then it is paid on collection). */
     public static function shippingShare(?Product $product): ?int
     {
         $cents = (int) (($product?->metadata ?? [])['quick']['shipping'] ?? 0);
@@ -496,8 +498,8 @@ TXT;
     /** @return array{0: Product, 1: array<string,string>, 2: int} the product, size => variant id, price in cents */
     public static function makeProduct(array $d, array $urls, array $sizes, bool $publish, string $sourcing, array $stock): array
     {
-        // The piece's own price, then its share of the transport on top — unmarked-up, paid up front.
-        $price = self::priceCents((float) $d['cost'], (int) $d['margin'], (float) ($d['fixed'] ?? 0)) + self::shippingCents($d);
+        // The piece's own price. Its shipping is kept apart (metadata.quick) and added at checkout.
+        $price = self::priceCents((float) $d['cost'], (int) $d['margin'], (float) ($d['fixed'] ?? 0));
         $cost = (int) round((float) $d['cost'] * 100);
         $supplier = self::supplier($d);
         $id = 'prod_' . Str::random(16);

@@ -442,6 +442,7 @@ Route::middleware('web')->prefix('admin')->group(function () {
         Route::get ('/quick/shipping',          [\App\Http\Controllers\Api\Admin\QuickShippingController::class, 'index']);
         Route::post('/quick/shipping/estimate', [\App\Http\Controllers\Api\Admin\QuickShippingController::class, 'estimate'])->middleware('throttle:20,1');
         Route::post('/quick/shipping/apply',    [\App\Http\Controllers\Api\Admin\QuickShippingController::class, 'apply']);
+        Route::post('/quick/shipping/remove',   [\App\Http\Controllers\Api\Admin\QuickShippingController::class, 'remove']);
         Route::post('/quick/series/weight',  [\App\Http\Controllers\Api\Admin\QuickSeriesController::class, 'weight'])->middleware('throttle:30,1');
         Route::post('/quick/series/colours', [\App\Http\Controllers\Api\Admin\QuickSeriesController::class, 'colours'])->middleware('throttle:20,1');
         Route::post('/quick/series',         [\App\Http\Controllers\Api\Admin\QuickSeriesController::class, 'store']);

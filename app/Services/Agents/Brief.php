@@ -167,7 +167,7 @@ class Brief
                 'closes_in_hours' => $c->expires_at ? max(0, (int) now()->diffInHours($c->expires_at, false)) : null,
                 'department' => $product?->catalogues->map(fn ($x) => $x->heading)->filter()->first(fn ($h) => ! $h->is_sale)?->name,
                 'photo' => $product?->thumbnail,
-                'shipping' => ($share = \App\Services\QuickSeries::shippingShare($product)) ? 'Shipping ($' . number_format($share / 100, 2) . ') is included in the price — each buyer\'s equal share of bringing the run in; nothing more to pay.' : null,
+                'shipping' => ($share = \App\Services\QuickSeries::shippingShare($product)) ? 'Shipping is NOT in this price: $' . number_format($share / 100, 2) . ' is added at checkout — each buyer\'s equal share of bringing the run in. Never call the price "all in".' : null,
             ];
         }
 
