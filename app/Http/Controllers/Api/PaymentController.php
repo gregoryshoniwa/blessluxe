@@ -69,6 +69,8 @@ class PaymentController extends Controller
             'credit_to_use'     => ['nullable', 'integer', 'min:0'],          // cents of store credit
             'voucher_code'      => ['nullable', 'string', 'max:40'],          // a voucher typed at checkout — no account needed
             'whatsapp_updates'  => ['nullable', 'boolean'],                   // the checkout's tick box: "send my updates on WhatsApp"
+            'delivery_method'   => ['nullable', 'string', 'max:20'],          // collect | harare | other (App\Services\Delivery)
+            'delivery_town'     => ['nullable', 'string', 'max:120'],         // for `other`: where we are to ring them about
             self::LEGACY_POINTS_FIELD => ['nullable', 'integer', 'min:0'],
         ]);
         $email = strtolower(trim((string) ($data['email'] ?? $customer?->email ?? '')));
@@ -93,6 +95,18 @@ class PaymentController extends Controller
 
         $total = max(0, $subtotal - $discountCents);                 // the goods: what the order is worth
         if ($total <= 0) return response()->json(['error' => 'Order total must be greater than zero.'], 422);
+
+        // ─── How it reaches them: collect (free), a motorbike in Harare (a flat fee, paid now), or another
+        // town (nothing now — staff call to arrange it). The fee is part of the order's total. ───
+        $delivery = \App\Services\Delivery::resolve($data['delivery_method'] ?? null, $data['delivery_town'] ?? null);
+        if ($delivery['method'] === \App\Services\Delivery::OTHER && ! $delivery['town']) {
+            return response()->json(['errors' => ['delivery_town' => ['Tell us which town, so we can call you about delivery there.']]], 422);
+        }
+        $where = \App\Support\Address::normalize($data['shipping_address'] ?? null);
+        if ($delivery['method'] === \App\Services\Delivery::HARARE && (! $where['line1'] || ! $where['city'])) {
+            return response()->json(['errors' => ['shipping_address' => ['Add the street address in Harare the motorbike should deliver to.']]], 422);
+        }
+        $total += $delivery['fee'];
 
         // A voucher typed here pays first (it is a one-off; what it doesn't cover stays on it),
         // then store credit, then a gateway.
@@ -151,6 +165,8 @@ class PaymentController extends Controller
             // `total` stays the goods amount whatever paid for it; the gateway's
             // share is the session's own `amount`.
             'subtotal' => $subtotal, 'discount_total' => $discountCents, 'total' => $total, 'blits_debited' => $beesDebited, 'credit_debited' => $creditDebited,
+            // The delivery fee is inside `total`; kept apart too so the receipt and the admin can show it.
+            'shipping_total' => $delivery['fee'], 'delivery' => $delivery,
             'voucher_debited' => $voucherDebited, 'voucher_code' => $voucherDebited > 0 ? $voucher->code : null,
             'shipping_address' => $data['shipping_address'] ?? null, 'billing_address' => $data['billing_address'] ?? null, 'region_id' => $data['region_id'] ?? null,
             // Who to ring about this order. For a guest it is all we know of them,

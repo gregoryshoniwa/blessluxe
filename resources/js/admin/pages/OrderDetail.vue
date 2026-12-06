@@ -167,6 +167,10 @@ export default {
                         <p class="font-medium">{{ data.order.customer?.name || data.order.metadata?.contact?.name || '—' }} <span v-if="!data.order.customer" class="text-[10px] tracking-widest uppercase text-zinc-400 ml-1">Guest</span></p>
                         <p class="text-sm text-zinc-600">{{ data.order.email }}</p>
                         <p v-if="data.order.metadata?.contact?.phone" class="text-sm text-zinc-600">{{ data.order.metadata.contact.phone }}</p>
+                        <!-- How it is to reach them: collect, a motorbike in Harare (paid), or another town we must ring them about. -->
+                        <p v-if="data.order.metadata?.delivery" :class="['text-sm mt-2 px-2 py-1 inline-block', data.order.metadata.delivery.method === 'other' ? 'bg-amber-100 text-amber-900' : 'bg-zinc-100 text-zinc-700']">
+                            {{ data.order.metadata.delivery.method === 'harare' ? `Deliver in Harare · paid $${(data.order.metadata.delivery.fee / 100).toFixed(2)}` : data.order.metadata.delivery.method === 'other' ? `CALL to arrange delivery to ${data.order.metadata.delivery.town || 'another town'}` : 'Will collect in Harare' }}
+                        </p>
                         <p v-if="data.order.customer" class="text-xs text-zinc-500 mt-2">
                             <Sparkles class="w-3 h-3 inline -mt-0.5" /> {{ data.order.customer.loyalty_points }} Bees
                         </p>

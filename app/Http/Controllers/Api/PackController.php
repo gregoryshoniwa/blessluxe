@@ -43,7 +43,7 @@ class PackController extends Controller
             'rating'    => $avg === null ? null : ['average' => $avg, 'average_label' => number_format($avg, 1), 'count' => $count],
             'likes'     => (int) ($product->likes_count ?? 0),
             'purchases' => (int) ($product->purchases_count ?? 0),
-            'sourcing'  => \App\Services\Couriers::promise($product->sourcing ?? null),
+            'sourcing'  => \App\Services\Couriers::promise($product->sourcing ?? null, \App\Services\QuickSeries::shippingShare($product)),
         ];
     }
 
@@ -528,6 +528,8 @@ class PackController extends Controller
                 // The same piece sold one at a time, when the supplier offers it: for
                 // the shopper who would sooner pay more than wait for the series to fill.
                 'single'      => $product ? \App\Services\QuickSeries::otherWay($product) : null,
+                // How much of the price is the run's transport, shared equally between its buyers. null = not in the price: paid on collection.
+                'shipping'    => ($share = \App\Services\QuickSeries::shippingShare($product)) ? ['share' => $share, 'share_label' => '$' . number_format($share / 100, 2)] : null,
                 // One colour for the whole run, or a list the buyer picks from as they take a size.
                 'colour'      => $campaign->colour,
                 'colours'     => array_values((array) $campaign->colours),

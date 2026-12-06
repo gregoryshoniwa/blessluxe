@@ -36,6 +36,8 @@ class QuickEditController extends Controller
             'description'    => ['nullable', 'string', 'max:3000'],
             'cost'           => ['required', 'numeric', 'min:0.5', 'max:10000'],
             'margin'         => ['required', 'integer', 'min:0', 'max:500'],
+            'weight'         => ['nullable', 'numeric', 'min:0', 'max:50'],       // kg, one piece — its share of the run's transport
+            'ship_rate'      => ['nullable', 'numeric', 'min:0', 'max:500'],      // dollars a kilo, clearance included
             'fixed'          => ['nullable', 'numeric', 'min:0', 'max:10000'],
             'single_price'   => ['nullable', 'numeric', 'min:0', 'max:10000'],
             'single_too'     => ['nullable', 'boolean'],

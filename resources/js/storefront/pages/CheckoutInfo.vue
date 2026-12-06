@@ -36,7 +36,9 @@ export default {
                 postal_code: draft.shipping_address.postal_code,
                 country: draft.shipping_address.country || 'Zimbabwe',
             },
-            shipping_method: draft.shipping_method || 'standard',
+            shipping_method: ['collect', 'harare', 'other'].includes(draft.shipping_method) ? draft.shipping_method : 'collect',
+            delivery_town: draft.delivery_town || '',
+            deliveryOptions: [],        // collect · a motorbike in Harare · another town (from the server)
             deliverTo: [{ code: 'ZW', name: 'Zimbabwe' }],   // where an order may go (the server's list)
             cart: null,
             savedAddresses: [],
@@ -71,13 +73,19 @@ export default {
                 country: a.country || this.addr.country,
             };
         },
-        // The way it reaches them. One today; the card is built to hold more. An imported piece comes in
-        // on the twice-weekly shipment and its shipping is paid when it is collected — never "free".
+        // How it reaches them once it is ready: collect, a motorbike in Harare, or another town by arrangement.
         deliveryMethods() {
-            return [this.cart?.shipping?.needs_shipping
-                ? { id: 'standard', label: 'Imported for you', detail: 'About 7 days — shipments leave twice a week', price: 'Shipping paid on collection' }
-                : { id: 'standard', label: 'Ready in Zimbabwe', detail: 'Already in the country — with you in a day', price: 'Free' }];
+            return this.deliveryOptions.map((o) => ({ id: o.id, label: o.label, detail: o.detail, price: o.fee_label, fee: o.fee }));
         },
+        /** What is said about SHIPPING (bringing an import in) — a separate thing from delivery. */
+        shippingNote() {
+            const sh = this.cart?.shipping;
+            if (this.contactOnly) return this.cart?.shipping?.on_collection ? 'Shipping for your series size is paid on collection.' : 'Shipping for your series size is already in its price.';
+            if (!sh?.needs_shipping) return '';
+            return sh.on_collection ? (sh.included ? 'Imported pieces arrive in about 7 days. Shipping is in the price for some and paid on collection for the rest.' : 'Imported pieces arrive in about 7 days. Their shipping is paid on collection.') : 'Imported pieces arrive in about 7 days. Their shipping is already in the price.';
+        },
+        /** Does this order need a street address? A series size collected (or arranged by phone) doesn't. */
+        needsAddress() { return !this.contactOnly || this.shipping_method === 'harare'; },
         chosenDelivery() {
             return this.deliveryMethods.find((m) => m.id === this.shipping_method) || this.deliveryMethods[0];
         },
@@ -121,6 +129,8 @@ export default {
             api.get('/api/store/shop-info').catch(() => null),
         ]);
         if (shop?.policy?.deliver_to?.length) this.deliverTo = shop.policy.deliver_to;
+        this.deliveryOptions = shop?.policy?.delivery_options || [{ id: 'collect', label: 'Collect in Harare', detail: "We'll tell you the moment it is ready.", fee: 0, fee_label: 'Free' }];
+        if (!this.deliveryOptions.some((o) => o.id === this.shipping_method)) this.shipping_method = this.deliveryOptions[0].id;
         // A typed country we don't deliver to (an old draft, or autofill) goes back to the first we do.
         if (!this.deliversTo(this.addr.country)) this.addr.country = this.deliverTo[0].name;
         const c = meRes.customer;
@@ -151,7 +161,8 @@ export default {
         }
         // Nothing to confirm? Then there's nothing to collapse.
         this.open.contact = !this.contactComplete;
-        this.open.shipping = !this.contactOnly && !this.addressComplete;
+        this.open.shipping = this.needsAddress && !this.addressComplete;
+        this.open.delivery = true;
         this.loading = false;
     },
     methods: {
@@ -189,7 +200,12 @@ export default {
                 this.error = this.contactOnly ? 'Please add your email, name and a phone number we can reach you on.' : 'Please add your email and name.';
                 return;
             }
-            if (!this.contactOnly && !this.addressComplete) {
+            if (this.shipping_method === 'other' && !this.delivery_town.trim()) {
+                this.open.delivery = true;
+                this.error = 'Tell us which town, so we can call you about delivery there.';
+                return;
+            }
+            if (this.needsAddress && !this.addressComplete) {
                 this.open.shipping = true;
                 this.error = this.deliversTo(this.shippingAddress.country)
                     ? 'Please add a street address and city.'
@@ -204,7 +220,8 @@ export default {
                 last_name: this.last_name.trim(),
                 phone: this.phone.trim(),
                 whatsapp_updates: this.whatsappOffered && this.whatsappUpdates && !!this.phone.trim(),
-                contact_only: this.contactOnly,
+                // No address travels with a series size that is collected or arranged by phone.
+                contact_only: !this.needsAddress,
                 // A contact-only order still keeps whatever address was typed
                 // before (for the next ordinary order); payment just doesn't send it.
                 shipping_address: {
@@ -216,6 +233,7 @@ export default {
                     country: (a.country || '').trim(),
                 },
                 shipping_method: this.shipping_method,
+                delivery_town: this.shipping_method === 'other' ? this.delivery_town.trim() : '',
             });
             // Skip the standalone /checkout/shipping step entirely — it's now
             // part of this page. Go straight to payment for a 2-step flow.
@@ -283,15 +301,44 @@ export default {
                                     <span>Send my order updates on WhatsApp to this number<span class="block text-xs text-black/50">Payment received{{ contactOnly ? ', and the moment the series is full' : '' }}. Reply STOP there at any time.</span></span>
                                 </label>
                             </div>
-                            <p v-if="contactOnly" class="text-xs text-black/50">That's all we need. Your size is imported with the rest of the series — we'll message you on this number when it lands.</p>
+                            <p v-if="contactOnly" class="text-xs text-black/50">Your size is imported with the rest of the series — we'll message you on this number when it lands. Choose below whether you'll collect it or have it delivered.</p>
                             <p v-else class="text-xs text-black/50">Sending this to someone else? Put the person receiving it here — we'll use their name and number for the delivery.</p>
                         </div>
                     </CheckoutSection>
 
-                    <!-- ─── Shipping address ────────────────────────────── -->
+                    <!-- ─── How it reaches them: collect, a motorbike in Harare, or another town by arrangement ─── -->
                     <CheckoutSection
-                        v-if="!contactOnly"
-                        title="Shipping address"
+                        title="Collection or delivery"
+                        :summary="deliverySummary"
+                        :complete="!!chosenDelivery && (shipping_method !== 'other' || !!delivery_town.trim())"
+                        v-model:open="open.delivery"
+                    >
+                        <template #icon><Truck class="w-4 h-4 text-gold flex-shrink-0" /></template>
+                        <div class="space-y-2">
+                            <label
+                                v-for="m in deliveryMethods"
+                                :key="m.id"
+                                :class="['flex items-center gap-3 border px-4 py-3 cursor-pointer transition-colors', shipping_method === m.id ? 'border-gold bg-cream-dark/40' : 'border-black/15 hover:border-black/25']"
+                            >
+                                <input type="radio" v-model="shipping_method" :value="m.id" class="accent-gold" />
+                                <div class="flex-1 min-w-0">
+                                    <p class="font-medium">{{ m.label }}</p>
+                                    <p class="text-xs text-black/60">{{ m.detail }}</p>
+                                </div>
+                                <span class="text-gold font-semibold flex-shrink-0 text-right">{{ m.price }}</span>
+                            </label>
+                            <label v-if="shipping_method === 'other'" class="block pt-1 text-xs text-black/60">Which town?
+                                <input v-model="delivery_town" type="text" maxlength="80" placeholder="Bulawayo, Mutare, Gweru…" autocomplete="address-level2"
+                                    class="mt-1 w-full border border-black/15 px-4 py-3 text-base text-black focus:outline-none focus:border-gold" />
+                            </label>
+                            <p v-if="shippingNote" class="text-xs text-black/55 pt-1">{{ shippingNote }}</p>
+                        </div>
+                    </CheckoutSection>
+
+                    <!-- ─── The address: for delivery, or to know who is collecting ─── -->
+                    <CheckoutSection
+                        v-if="needsAddress"
+                        :title="shipping_method === 'harare' ? 'Delivery address in Harare' : 'Your address'"
                         :summary="addressSummary || 'Add a delivery address'"
                         :complete="addressComplete"
                         v-model:open="open.shipping"
@@ -342,31 +389,6 @@ export default {
                                 </select>
                             </div>
                             <p class="text-xs text-black/55 pt-1">We deliver within {{ deliveryPlaces }} only for now. Buying from abroad? Give the address of the person receiving it in {{ deliveryPlaces }}.</p>
-                        </div>
-                    </CheckoutSection>
-
-                    <!-- ─── Delivery method ─────────────────────────────── -->
-                    <CheckoutSection
-                        v-if="!contactOnly"
-                        title="Delivery method"
-                        :summary="deliverySummary"
-                        :complete="!!chosenDelivery"
-                        v-model:open="open.delivery"
-                    >
-                        <template #icon><Truck class="w-4 h-4 text-gold flex-shrink-0" /></template>
-                        <div class="space-y-2">
-                            <label
-                                v-for="m in deliveryMethods"
-                                :key="m.id"
-                                :class="['flex items-center gap-3 border px-4 py-3 cursor-pointer transition-colors', shipping_method === m.id ? 'border-gold bg-cream-dark/40' : 'border-black/15 hover:border-black/25']"
-                            >
-                                <input type="radio" v-model="shipping_method" :value="m.id" class="accent-gold" />
-                                <div class="flex-1 min-w-0">
-                                    <p class="font-medium">{{ m.label }}</p>
-                                    <p class="text-xs text-black/60">{{ m.detail }}</p>
-                                </div>
-                                <span class="text-gold font-semibold flex-shrink-0">{{ m.price }}</span>
-                            </label>
                         </div>
                     </CheckoutSection>
 

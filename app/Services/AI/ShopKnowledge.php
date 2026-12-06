@@ -61,8 +61,9 @@ class ShopKnowledge
             . "- We deliver within {$where} only for now. Anyone anywhere can browse and pay, but the delivery address must be in {$where} — someone abroad gives the address of the person receiving it there.\n"
             . "- Every piece says which kind it is. \"{$local['label']}\": {$local['note']}\n"
             . "- \"{$import['label']}\" ({$import['eta']}): {$import['note']}\n"
-            . "- SHIPPING IS NOT IN THE PRICE of an imported piece or a series size: shipping will be paid on collection. Do not quote a shipping amount (it depends on the parcel) and never say shipping or delivery is free or included for them. A piece already in Zimbabwe has no shipping to pay.\n"
-            . '- A series is ordered only once every size is paid; from then it travels like any import. Everyone in it is told the moment it fills.';
+            . "- SHIPPING for an imported piece or a series size is one of two things, and the piece itself says which (`shipping` in a search or view result, and on its page): INCLUDED in the price — the buyer pays it up front and there is nothing more to pay; in a series it is their equal share of bringing the run in — or, for a piece listed without a weight, PAID ON COLLECTION. Say what the piece says. Never work out a shipping amount yourself and never call shipping \"free\". A piece already in Zimbabwe has no shipping to pay.\n"
+            . "- A series is ordered only once every size is paid; from then it travels like any import. Everyone in it is told the moment it fills.\n"
+            . '- GETTING IT ONCE IT IS READY (chosen at checkout): ' . implode('; ', array_map(fn ($o) => "{$o['label']} — {$o['fee_label']}", \App\Services\Delivery::options())) . '. Delivery in Harare is by motorbike and is paid with the order. For any other town nothing is charged at checkout: the team calls to arrange it and agree the cost of the courier — never quote a price for another town.';
     }
 
     private static function paying(): string

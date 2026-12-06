@@ -74,6 +74,7 @@ class SearchProductsTool extends AiTool
                 'price'      => $price,
                 'price_label'=> $price !== null ? '$' . number_format($price / 100, 2) : null,
                 'inStock'    => $inStock,
+                'shipping'   => $p->sourcing === 'import' ? self::shippingWords($p) : 'already in Zimbabwe — no shipping to pay',
             ];
         })->all();
 
@@ -99,7 +100,7 @@ class SearchProductsTool extends AiTool
     {
         if (self::curated()) return [];
 
-        $q = self::openSeries()->with(['definition:id,title', 'slots' => fn ($s) => $s->whereNull('deleted_at'), 'slots.variant.prices' => fn ($p) => $p->where('currency_code', 'usd')]);
+        $q = self::openSeries()->with(['definition:id,title', 'slots' => fn ($s) => $s->whereNull('deleted_at'), 'slots.variant.prices' => fn ($p) => $p->where('currency_code', 'usd'), 'slots.variant.product:id,metadata,sourcing']);
         $viaProduct = fn ($cb) => $q->whereHas('slots', fn ($s) => $s->whereNull('deleted_at')->whereHas('variant.product', $cb));
         if ($category !== '') {
             $viaProduct(fn ($p) => $p->whereHas('catalogues', fn ($c) => $c->where('handle', $category)->orWhereHas('heading', fn ($h) => $h->where('handle', $category))));
@@ -127,6 +128,7 @@ class SearchProductsTool extends AiTool
                 'price_label' => $price ? '$' . number_format($price / 100, 2) : null,
                 'sizes_open'  => $slots->where('status', 'available')->pluck('size_label')->filter()->unique()->values()->all(),
                 'claimed'     => $paid . ' of ' . $slots->count(),
+                'shipping'    => self::shippingWords($slots->first()?->variant?->product),
                 'closes'      => $c->expires_at?->toFormattedDateString(),
             ];
         }
@@ -154,6 +156,14 @@ class SearchProductsTool extends AiTool
         }
 
         return array_map(fn ($d) => ['single_pieces' => $d['single_pieces'] ?? 0, 'open_series' => $d['open_series'] ?? 0], $out);
+    }
+
+    /** What the piece itself says about shipping — the one answer she may give. */
+    private static function shippingWords(?Product $p): string
+    {
+        $share = \App\Services\QuickSeries::shippingShare($p);
+
+        return $share ? 'included in the price ($' . number_format($share / 100, 2) . ') — nothing more to pay' : 'not in the price — paid on collection';
     }
 
     private static function openSeries()

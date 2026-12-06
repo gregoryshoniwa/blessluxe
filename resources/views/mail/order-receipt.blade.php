@@ -51,7 +51,7 @@
                         @if ($discount)
                             <tr><td style="padding:6px 0;font-size:14px;color:#0a7e2a;">Discount</td><td align="right" style="padding:6px 0;font-size:14px;color:#0a7e2a;">-{{ $discount }}</td></tr>
                         @endif
-                        <tr><td style="padding:6px 0;font-size:14px;color:#666;">Shipping</td><td align="right" style="padding:6px 0;font-size:14px;">{{ $shipping }}</td></tr>
+                        <tr><td style="padding:6px 0;font-size:14px;color:#666;">{{ $deliveryLabel ?? 'Delivery' }}</td><td align="right" style="padding:6px 0;font-size:14px;">{{ $shipping }}</td></tr>
                         <tr><td style="padding:14px 0 0;border-top:1px solid #C9A84C;font-family:'Georgia',serif;font-size:18px;font-weight:500;">Total</td><td align="right" style="padding:14px 0 0;border-top:1px solid #C9A84C;font-family:'Georgia',serif;font-size:18px;font-weight:500;">{{ $total }}</td></tr>
                     </table>
                 </td></tr>

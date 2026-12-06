@@ -1,8 +1,10 @@
 <script>
-import { Layers, Shirt, ShoppingBag } from 'lucide-vue-next';
+import { Layers, Shirt, ShoppingBag, Truck, Tag } from 'lucide-vue-next';
 import QuickSeriesList from '../components/QuickSeriesList.vue';
 import QuickProductList from '../components/QuickProductList.vue';
 import QuickSupplierOrders from '../components/QuickSupplierOrders.vue';
+import QuickShipping from '../components/QuickShipping.vue';
+import QuickPrices from '../components/QuickPrices.vue';
 
 /**
  * Quick process — the jobs staff do every day, one tap from the top of the
@@ -13,11 +15,15 @@ const TABS = [
     { key: 'series',   label: 'Series',   icon: 'Layers',      full: '/admin/series' },
     { key: 'products', label: 'Products', icon: 'Shirt',       full: '/admin/products' },
     { key: 'orders',   label: 'Orders',   icon: 'ShoppingBag', full: '/admin/orders' },
+    // Pieces listed before shipping went into the price: give them a weight, add it to the price.
+    { key: 'shipping', label: 'Shipping', icon: 'Truck',       full: '/admin/series' },
+    // The markup on many pieces at once.
+    { key: 'prices',   label: 'Prices',   icon: 'Tag',         full: '/admin/products' },
 ];
 
 export default {
     name: 'AdminQuickProcess',
-    components: { Layers, Shirt, ShoppingBag, QuickSeriesList, QuickProductList, QuickSupplierOrders },
+    components: { Layers, Shirt, ShoppingBag, Truck, Tag, QuickPrices, QuickSeriesList, QuickProductList, QuickSupplierOrders, QuickShipping },
     data() { return { tabs: TABS }; },
     computed: {
         tab() { return TABS.find((t) => t.key === this.$route.query.tab) || TABS[0]; },
@@ -57,6 +63,12 @@ export default {
         </section>
         <section v-else-if="tab.key === 'products'" role="tabpanel">
             <QuickProductList />
+        </section>
+        <section v-else-if="tab.key === 'shipping'" role="tabpanel">
+            <QuickShipping />
+        </section>
+        <section v-else-if="tab.key === 'prices'" role="tabpanel">
+            <QuickPrices />
         </section>
         <section v-else role="tabpanel">
             <QuickSupplierOrders />

@@ -27,6 +27,9 @@ function blank(defaults = {}) {
     return {
         title: '', description: '', reference: '', catalogue_ids: [],
         cost: '', single_price: '', margin: defaults.margin ?? 40, fixed: defaults.fixed || '',
+        // Shipping: what ONE piece weighs and what the transporter charges a kilo. The buyer pays it up front,
+        // in the price — in a series, each size carries its share of the run's transport. No markup on it.
+        weight: '', ship_rate: defaults.ship_rate ?? 15, run_weight: '',
         // Series only: when the supplier gives a single-piece price, the piece is ALSO put on
         // sale one at a time. Its markup follows the series' until one of these is typed.
         single_too: true, single_margin: '', single_fixed: '',
@@ -62,6 +65,7 @@ export default {
             form: blank(),
             shots: [],            // screenshots for the reader: { file, url }
             photos: [],           // the product photos: { file, url }
+            weighing: false, weightNote: '',   // the AI's rough weight for one piece
             video: null,          // the piece's one clip: { file, url }
             videoLink: '',        // …or a YouTube link instead
             videoNote: '',
@@ -90,7 +94,14 @@ export default {
          * Cost + the percentage + the fixed amount, to the cent ($90 + 5% = $94.50) —
          * worked in whole cents so floating point can't add a stray cent.
          */
-        price() { return this.cost ? Math.round(this.cost * (100 + (Number(this.form.margin) || 0)) + this.fixed * 100) / 100 : 0; },
+        price() { return this.cost ? Math.round(this.cost * (100 + (Number(this.form.margin) || 0)) + this.fixed * 100 + this.shipping * 100) / 100 : 0; },
+        /** One piece's shipping — in a series, one buyer's share of the run's. To the cent. */
+        shipping() {
+            const kg = parseFloat(this.form.weight) || 0; const rate = parseFloat(this.form.ship_rate) || 0;
+            return kg > 0 && rate > 0 ? Math.round(kg * rate * 100) / 100 : 0;
+        },
+        /** How many sizes share one run's transport. */
+        runSize() { return this.runs[0]?.length || 0; },
         /** Where the profit comes from, so the rounding never looks like a mistake. */
         profitParts() {
             if (!this.cost) return '';
@@ -100,7 +111,8 @@ export default {
             if (this.fixed) parts.push(`${this.money(this.fixed)} fixed`);
             return parts.length > 1 ? parts.join(' + ') : '';
         },
-        profit() { return Math.round((this.price - this.cost) * 100) / 100; },
+        // Shipping is passed on, not earned: it is in the price and out of the profit.
+        profit() { return Math.round((this.price - this.cost - this.shipping) * 100) / 100; },
         /** Their own single-piece price is what a shopper could pay going direct. */
         single_price_note() {
             const single = parseFloat(this.form.single_price) || 0;
@@ -113,7 +125,7 @@ export default {
         singleCost() { return parseFloat(this.form.single_price) || 0; },
         singleMargin() { return this.form.single_margin === '' || this.form.single_margin == null ? (Number(this.form.margin) || 0) : (Number(this.form.single_margin) || 0); },
         singleFixed() { return this.form.single_fixed === '' || this.form.single_fixed == null ? this.fixed : (parseFloat(this.form.single_fixed) || 0); },
-        singlePrice() { return this.singleCost ? Math.round(this.singleCost * (100 + this.singleMargin) + this.singleFixed * 100) / 100 : 0; },
+        singlePrice() { return this.singleCost ? Math.round(this.singleCost * (100 + this.singleMargin) + this.singleFixed * 100 + this.shipping * 100) / 100 : 0; },
         sellSingly() { return !this.isProduct && this.form.single_too && this.singleCost > 0; },
         runs() { return this.form.size_runs.filter((r) => r.length); },
         colourNames() { return this.isProduct ? [] : this.form.colours.map((c) => c.name.trim()).filter(Boolean); },
@@ -154,7 +166,7 @@ export default {
                 const { form: s } = await api.get(`/api/admin/quick/form/${id}`);
                 this.source = s;
                 const f = this.form;
-                for (const k of ['title', 'description', 'reference', 'catalogue_ids', 'cost', 'single_price', 'margin', 'fixed', 'origin']) f[k] = s[k] ?? f[k];
+                for (const k of ['title', 'description', 'reference', 'catalogue_ids', 'cost', 'single_price', 'margin', 'fixed', 'origin', 'weight', 'ship_rate']) f[k] = s[k] ?? f[k];
                 f.supplier = { ...s.supplier };
                 // Existing pictures are kept by their address; only new ones are uploaded.
                 this.photos = (s.photos || []).map((url) => ({ url, file: null }));
@@ -268,6 +280,26 @@ export default {
         useShotsAsPhotos() { this.addFiles(this.photos, this.shots.map((s) => s.file), 10); this.pasteTarget = 'photos'; },
 
         // ── The reader ──────────────────────────────────────────────────
+        /**
+         * A rough packed weight for one piece from its name, description and first photo. An estimate to
+         * check — the supplier's own figure always wins. Saves nothing; a fraction of a cent, added to the AI cost.
+         */
+        async estimateWeight() {
+            if (this.weighing || !this.form.title.trim()) return;
+            this.weighing = true; this.weightNote = '';
+            try {
+                const fd = new FormData();
+                fd.append('title', this.form.title);
+                fd.append('description', this.form.description || '');
+                const first = this.photos.find((p) => p.file);
+                if (first) fd.append('photo', first.file);
+                const r = await api.post('/api/admin/quick/series/weight', fd);
+                this.form.weight = r.weight; this.form.run_weight = '';
+                this.form.ai_cost = (this.form.ai_cost || 0) + (r.ai_cost || 0);
+                this.weightNote = `AI estimate: about ${r.weight} kg${r.why ? ` — ${r.why}` : ''} Check it against the supplier's figure if you have one.`;
+            } catch (e) { this.weightNote = e?.payload?.error || 'The weight could not be estimated — type it in.'; }
+            finally { this.weighing = false; }
+        },
         async read() {
             if (!this.shots.length || this.reading) return;
             this.reading = true; this.readNote = '';
@@ -284,6 +316,8 @@ export default {
                 // "Find the colours in the photos" then matches each to its picture.
                 if (!this.isProduct && draft.colours?.length && !f.colours.length) f.colours = draft.colours.slice(0, 12).map((name) => ({ name, photo: null }));
                 if (draft.reference) f.reference = draft.reference;
+                // The reader's rough weight for one piece — shown as an estimate to check, never over a figure already typed.
+                if (draft.weight && !f.weight) { f.weight = draft.weight; this.weightNote = `AI estimate: about ${draft.weight} kg a piece. Check it against the supplier's figure if you have one.`; }
                 if (draft.catalogue_ids?.length) f.catalogue_ids = draft.catalogue_ids;
                 if (this.isProduct) {
                     // Bought one at a time, so the single-piece price is what we pay;
@@ -359,7 +393,7 @@ export default {
             try {
                 const fd = new FormData();
                 const f = this.form;
-                for (const k of ['title', 'description', 'reference', 'cost', 'margin', 'fixed', 'single_price', 'origin', 'open_days', 'ai_cost']) fd.append(k, f[k] ?? '');
+                for (const k of ['title', 'description', 'reference', 'cost', 'margin', 'fixed', 'single_price', 'origin', 'open_days', 'ai_cost', 'weight', 'ship_rate']) fd.append(k, f[k] ?? '');
                 fd.append('supplier', JSON.stringify(f.supplier));
                 if (this.isProduct) {
                     const sizes = this.runs[0] || [];
@@ -628,7 +662,32 @@ export default {
                     <div class="flex flex-wrap gap-1.5 mb-3">
                         <button v-for="m in [25, 30, 40, 50, 60, 80]" :key="m" @click="form.margin = m" :class="['px-2.5 py-1 text-xs border', form.margin === m ? 'border-gold bg-gold/10 text-gold-dark' : 'border-zinc-300 hover:border-zinc-500']">{{ m }}%</button>
                     </div>
-                    <p v-if="cost" class="text-sm">Sells at <strong class="text-lg">{{ money(price) }}</strong> <span class="text-zinc-500">· {{ money(profit) }} profit a piece</span></p>
+                    <!-- Shipping: weight × the transporter's rate, on top of the price with no markup. Paid up front by the buyer. -->
+                    <div class="border border-zinc-200 bg-zinc-50 p-3 mb-3">
+                        <p class="text-xs font-semibold text-zinc-700 mb-2">Shipping, paid by the buyer in the price</p>
+                        <div class="flex flex-wrap items-end gap-3">
+                            <label class="text-xs text-zinc-600">One piece weighs
+                                <span class="flex items-center gap-1 mt-1"><input v-model="form.weight" type="number" min="0" max="50" step="0.05" inputmode="decimal" placeholder="1.5" class="w-20 border border-zinc-300 bg-white px-3 py-2 text-sm" @input="form.run_weight = ''; weightNote = ''" /> kg</span>
+                            </label>
+                            <label v-if="!isProduct && runSize > 1" class="text-xs text-zinc-600">or the whole run of {{ runSize }} weighs
+                                <span class="flex items-center gap-1 mt-1"><input v-model="form.run_weight" type="number" min="0" step="0.1" inputmode="decimal" placeholder="6" class="w-20 border border-zinc-300 bg-white px-3 py-2 text-sm"
+                                    @input="form.weight = parseFloat(form.run_weight) > 0 ? Math.round(parseFloat(form.run_weight) / runSize * 1000) / 1000 : ''; weightNote = ''" /> kg</span>
+                            </label>
+                            <label class="text-xs text-zinc-600">Shipping a kilo
+                                <span class="flex items-center gap-1 mt-1">$ <input v-model="form.ship_rate" type="number" min="0" max="500" step="0.5" inputmode="decimal" class="w-20 border border-zinc-300 bg-white px-3 py-2 text-sm" /></span>
+                            </label>
+                            <button v-if="opts.reader" type="button" class="border border-zinc-300 bg-white px-3 py-2 text-xs flex items-center gap-1.5 hover:border-zinc-500 disabled:opacity-40" :disabled="weighing || !form.title.trim()" :title="form.title.trim() ? 'A rough weight from the name, description and first photo' : 'Give the piece a name first'" @click="estimateWeight">
+                                <Sparkles class="w-3.5 h-3.5" /> {{ weighing ? 'Estimating…' : 'Estimate the weight with AI' }}
+                            </button>
+                        </div>
+                        <p v-if="weightNote" class="text-xs text-zinc-600 mt-2">{{ weightNote }}</p>
+                        <p v-if="shipping && !isProduct && runSize > 1" class="text-xs text-zinc-700 mt-2">
+                            The run of {{ runSize }} weighs about {{ Math.round((parseFloat(form.weight) || 0) * runSize * 100) / 100 }} kg and costs {{ money(shipping * runSize) }} to bring in — shared equally, <strong>{{ money(shipping) }} on each size</strong>, added to the price with no profit on it.
+                        </p>
+                        <p v-else-if="shipping" class="text-xs text-zinc-700 mt-2">{{ money(shipping) }} a piece, added to the price with no profit on it.</p>
+                        <p v-else class="text-xs text-amber-800 mt-2">With no weight, no shipping is in the price — the page will tell the buyer shipping is paid on collection.</p>
+                    </div>
+                    <p v-if="cost" class="text-sm">Sells at <strong class="text-lg">{{ money(price) }}</strong> <span class="text-zinc-500">· {{ money(profit) }} profit a piece<template v-if="shipping"> · {{ money(shipping) }} is shipping</template></span></p>
                     <p v-if="profitParts" class="text-xs text-zinc-500 mt-0.5">{{ profitParts }}</p>
                     <p v-if="cost && single_price_note && !isProduct" class="text-xs text-zinc-500 mt-1">{{ single_price_note }}</p>
                 </div>
@@ -649,7 +708,7 @@ export default {
                         <label class="text-xs text-zinc-600">Fixed profit a piece
                             <span class="flex items-center gap-1 mt-1">$ <input v-model="form.single_fixed" type="number" min="0" step="0.01" :placeholder="String(fixed || 0)" class="w-24 border border-zinc-300 px-3 py-2 text-sm" /></span>
                         </label>
-                        <p class="text-sm pb-2">Sells singly at <strong class="text-lg">{{ money(singlePrice) }}</strong> <span class="text-zinc-500">· {{ money(singlePrice - singleCost) }} profit a piece</span></p>
+                        <p class="text-sm pb-2">Sells singly at <strong class="text-lg">{{ money(singlePrice) }}</strong> <span class="text-zinc-500">· {{ money(singlePrice - singleCost - shipping) }} profit a piece</span></p>
                     </div>
                     <p v-if="form.single_too && price && singlePrice <= price" class="text-xs text-red-700 mt-2">That is not more than the series price of {{ money(price) }} — nobody would join the series. Check the two prices.</p>
                     <p v-else-if="form.single_too" class="text-xs text-zinc-500 mt-2">Left empty, the markup is the same as the series'. A shopper saves {{ money(singlePrice - price) }} by joining the series.</p>
@@ -753,6 +812,7 @@ export default {
             <dl v-if="isProduct" class="text-xs space-y-1.5 border-t border-zinc-100 pt-3">
                 <div class="flex justify-between"><dt class="text-zinc-500">Sizes</dt><dd>{{ runs[0]?.length || 'One Size' }}</dd></div>
                 <div class="flex justify-between"><dt class="text-zinc-500">Profit a piece</dt><dd>{{ cost ? money(profit) : '—' }}</dd></div>
+                <div v-if="shipping" class="flex justify-between"><dt class="text-zinc-500">Shipping a piece</dt><dd>{{ money(shipping) }}</dd></div>
                 <template v-if="form.sourcing === 'local' && units">
                     <div class="flex justify-between"><dt class="text-zinc-500">Stock at cost</dt><dd>{{ cost ? money(cost * units) : '—' }}</dd></div>
                     <div class="flex justify-between"><dt class="text-zinc-500">If it all sells</dt><dd>{{ price ? money(price * units) : '—' }}</dd></div>
@@ -764,6 +824,7 @@ export default {
                 <div class="flex justify-between"><dt class="text-zinc-500">Series</dt><dd>{{ seriesCount || '—' }}</dd></div>
                 <div class="flex justify-between"><dt class="text-zinc-500">Sizes to fill</dt><dd>{{ slots || '—' }}</dd></div>
                 <div class="flex justify-between"><dt class="text-zinc-500">We pay when all fill</dt><dd>{{ cost && slots ? money(cost * slots) : '—' }}</dd></div>
+                <div v-if="shipping" class="flex justify-between"><dt class="text-zinc-500">Shipping, shared by the buyers</dt><dd>{{ slots ? money(shipping * slots) : '—' }}<span class="text-zinc-400"> · {{ money(shipping) }} each</span></dd></div>
                 <div v-if="form.ai_cost" class="flex justify-between"><dt class="text-zinc-500">AI reading</dt><dd>{{ aiMoney(form.ai_cost) }}<span v-if="slots" class="text-zinc-400"> · {{ aiMoney(form.ai_cost / slots) }}/piece</span></dd></div>
                 <div class="flex justify-between"><dt class="text-zinc-500">Shoppers pay</dt><dd>{{ price && slots ? money(price * slots) : '—' }}</dd></div>
                 <div class="flex justify-between font-semibold"><dt>Profit when full</dt><dd class="text-emerald-700">{{ cost && slots ? money(profit * slots - (form.ai_cost || 0)) : '—' }}</dd></div>

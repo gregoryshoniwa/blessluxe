@@ -50,7 +50,8 @@ class LuxeSupportTest extends TestCase
         // The rules the owner set: Zimbabwe only, imports in about a week, shipping paid on collection, refunds as credit or a voucher.
         $this->assertStringContainsString('We deliver within Zimbabwe only', $k);
         $this->assertStringContainsString('About 7 days', $k);
-        $this->assertStringContainsString('shipping will be paid on collection', $k);
+        $this->assertStringContainsString('PAID ON COLLECTION', $k);                          // …for a piece listed without a weight
+        $this->assertStringContainsString('INCLUDED in the price', $k);                        // …and paid up front where it has one
         $this->assertStringContainsString('does NOT go back to the card or wallet', $k);
         $this->assertStringContainsString('NEVER quote a percentage', $k);                      // an affiliate's rate is personal
         $this->assertStringContainsString('mention the account ONCE', $k);                      // guests: encouraged, never pressed

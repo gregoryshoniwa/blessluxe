@@ -325,7 +325,7 @@ class ProductController extends Controller
             'rating'    => $this->ratingShape($p),
             'likes'     => (int) ($p->likes_count ?? 0),
             'purchases' => (int) ($p->purchases_count ?? 0),
-            'sourcing'  => \App\Services\Couriers::promise($p->sourcing),
+            'sourcing'  => \App\Services\Couriers::promise($p->sourcing, \App\Services\QuickSeries::shippingShare($p)),
             'is_new'    => $p->created_at && $p->created_at->gte(now()->subDays(self::NEW_DAYS)),
             // Sizes for adding straight from the grid. Out of stock is sent, not
             // hidden — a struck-through size says "it existed, it went".
@@ -383,7 +383,7 @@ class ProductController extends Controller
             'rating'      => $this->ratingShape($p),
             'likes_count' => (int) ($p->likes_count ?? 0),
             'purchases'   => (int) ($p->purchases_count ?? 0),
-            'sourcing'    => \App\Services\Couriers::promise($p->sourcing),
+            'sourcing'    => \App\Services\Couriers::promise($p->sourcing, \App\Services\QuickSeries::shippingShare($p)),
             'thumbnail'   => $p->thumbnail,
             'images'      => $p->images->map(fn ($i) => ['url' => $i->url, 'rank' => $i->rank]),
             'video'       => self::videoShape($p),

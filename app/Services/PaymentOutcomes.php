@@ -208,12 +208,15 @@ class PaymentOutcomes
                 'subtotal'        => $subtotal,
                 'discount_total'  => (int) ($snap['discount_total'] ?? 0),
                 'total'           => $total,
+                'shipping_total'  => (int) ($snap['shipping_total'] ?? 0),
                 'status'          => 'completed',
                 'payment_method'  => $session->method ?: (($session->provider_meta ?? [])['paid_with'] ?? null) ?: $session->provider,
                 'payment_status'  => 'paid',
                 'shipping_address' => $snap['shipping_address'] ?? null,
                 'billing_address'  => $snap['billing_address']  ?? null,
                 'metadata'        => [
+                    // Collect, a motorbike in Harare, or another town to be arranged by phone (App\Services\Delivery).
+                    'delivery'          => $snap['delivery'] ?? null,
                     'blits_debited'     => (int) ($snap['blits_debited'] ?? 0),
                     // The part of the total paid from store credit; a refund sends it back there.
                     'credit_debited'    => (int) ($snap['credit_debited'] ?? 0),
@@ -414,6 +417,14 @@ class PaymentOutcomes
         if ($orderForNotify) {
             // On WhatsApp too, for anyone who ticked the box at checkout. Never throws.
             \App\Services\WhatsApp::orderPaid($orderForNotify);
+            // A buyer in another town was told "we'll call you": ring the bell so somebody does.
+            $delivery = ($orderForNotify->metadata ?? [])['delivery'] ?? null;
+            if (($delivery['method'] ?? null) === \App\Services\Delivery::OTHER) {
+                $contact = ($orderForNotify->metadata ?? [])['contact'] ?? [];
+                Notifications::forAllAdmins('delivery_arrange', 'Call to arrange delivery to ' . ($delivery['town'] ?? 'another town'),
+                    'Order ' . $orderForNotify->order_number . ' · ' . trim(($contact['name'] ?? '') . ' ' . ($contact['phone'] ?? '')) . ' — agree the courier and its cost with them.',
+                    '/admin/orders/' . $orderForNotify->id);
+            }
             if ($orderForNotify->customer_id) {
                 Notifications::forCustomer(
                     $orderForNotify->customer_id,

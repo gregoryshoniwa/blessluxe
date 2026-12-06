@@ -29,15 +29,32 @@ class Couriers
         self::LOCAL  => ['label' => 'In Zimbabwe', 'eta' => 'Available now', 'note' => "Already in the country — delivered same day or the next."],
         // The shop's transporter flies twice a week and a parcel takes about a week door to door (Dec 2026).
         // Shipping is not in the price: it is paid when the piece is collected — the owner's rule for every import.
-        self::IMPORT => ['label' => 'Imported',    'eta' => 'About 7 days',   'note' => 'Brought in for you — shipments leave twice a week and take about 7 days. Shipping will be paid on collection.'],
+        self::IMPORT => ['label' => 'Imported',    'eta' => 'About 7 days',   'note' => 'Brought in for you — shipments leave twice a week and take about 7 days.'],
     ];
 
-    /** @return array{kind:string,label:string,eta:string,note:string} */
-    public static function promise(?string $sourcing): array
+    /** Said wherever an imported piece's shipping is NOT in its price (it was listed without a weight). */
+    public const ON_COLLECTION = 'Shipping will be paid on collection.';
+
+    /**
+     * What a shopper is told about one piece. `$shippingCents` is how much of its
+     * price is shipping (QuickSeries::shippingShare): given, the piece says
+     * shipping is INCLUDED and how much; null, an import says it is paid on
+     * collection. Never both, never neither — and never "free".
+     *
+     * @return array{kind:string,label:string,eta:string,note:string,shipping:?string,shipping_label:?string}
+     */
+    public static function promise(?string $sourcing, ?int $shippingCents = null): array
     {
         $kind = $sourcing === self::IMPORT ? self::IMPORT : self::LOCAL;
+        $p = ['kind' => $kind] + self::PROMISE[$kind] + ['shipping' => null, 'shipping_label' => null];
+        if ($kind === self::IMPORT) {
+            $label = $shippingCents ? '$' . number_format($shippingCents / 100, 2) : null;
+            $p['shipping'] = $label ? 'included' : 'on_collection';
+            $p['shipping_label'] = $label;
+            $p['note'] .= ' ' . ($label ? "Shipping ({$label}) is included in the price — nothing more to pay." : self::ON_COLLECTION);
+        }
 
-        return ['kind' => $kind] + self::PROMISE[$kind];
+        return $p;
     }
 
     /** @return \Illuminate\Support\Collection<int,object> */

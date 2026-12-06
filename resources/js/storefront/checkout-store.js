@@ -24,7 +24,8 @@ const empty = () => ({
         postal_code: '',
         country: 'Zimbabwe',
     },
-    shipping_method: 'standard',
+    shipping_method: 'collect',     // collect | harare | other — how it reaches them (see the server's Delivery)
+    delivery_town: '',              // for `other`: where we are to ring them about
 });
 
 function load() {

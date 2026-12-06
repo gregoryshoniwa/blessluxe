@@ -141,4 +141,51 @@ class CustomerAddressTest extends TestCase
         $pay($harare + ['country' => 'South Africa'])->assertStatus(503);
         $pay($harare + ['country' => 'United Kingdom'])->assertStatus(422);
     }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function a_buyer_collects_for_free_pays_five_dollars_for_a_motorbike_in_harare_or_is_called_about_another_town(): void
+    {
+        $customer = $this->customer();
+        \Illuminate\Support\Facades\DB::table('products')->insert(['id' => 'prod_1', 'title' => 'Dress', 'handle' => 'dress', 'status' => 'published', 'created_at' => now(), 'updated_at' => now()]);
+        \Illuminate\Support\Facades\DB::table('product_variants')->insert(['id' => 'var_1', 'product_id' => 'prod_1', 'title' => 'M', 'created_at' => now(), 'updated_at' => now()]);
+        \Illuminate\Support\Facades\DB::table('variant_prices')->insert(['id' => 'vp_1', 'variant_id' => 'var_1', 'currency_code' => 'usd', 'amount' => 4500, 'created_at' => now()]);
+        \App\Models\User::factory()->create();                                                   // someone for the bell to ring
+        $harare = ['address1' => '12 Fife Avenue', 'city' => 'Harare', 'country' => 'Zimbabwe'];
+
+        // The checkout is told the three ways, with the fee the server will charge.
+        $options = collect($this->getJson('/api/store/shop-info')->json('policy.delivery_options'))->keyBy('id');
+        $this->assertSame([0, 500, 0], [$options['collect']['fee'], $options['harare']['fee'], $options['other']['fee']]);
+
+        // A voucher pays, so the order exists on the spot and we can read what it came to.
+        $n = 0;
+        $buy = function (array $with) use ($customer, &$n) {
+            $this->actingAs($customer, 'customer')->postJson('/api/store/cart/line-items', ['variant_id' => 'var_1', 'quantity' => 1])->assertSuccessful();
+            $code = \App\Services\GiftVouchers::issueRefund(20000, 'buyer@example.test', 'Rumbi Moyo', 'delivery-test-' . ++$n)->code;
+
+            return $this->postJson('/api/store/payments/initiate', ['email' => 'buyer@example.test', 'auth_name' => 'Rumbi Moyo', 'auth_phone' => '0771234567', 'voucher_code' => $code] + $with);
+        };
+        $last = fn () => \App\Models\Order::orderByDesc('created_at')->orderByDesc('id')->first();
+
+        // Refused before anything is taken: another town with no town named; Harare delivery with nowhere to deliver to.
+        $buy(['delivery_method' => 'other'])->assertStatus(422)->assertJsonValidationErrors('delivery_town');
+        $buy(['delivery_method' => 'harare'])->assertStatus(422)->assertJsonValidationErrors('shipping_address');
+        $this->assertSame(0, \App\Models\Order::count());
+
+        // Collect: the goods and nothing else. (Saying nothing at all is "collect".)
+        $buy(['shipping_address' => $harare])->assertOk()->assertJsonPath('paid', true);
+        $this->assertSame([4500 * 3, 0, 'collect'], [$last()->total, $last()->shipping_total, $last()->metadata['delivery']['method']]);
+
+        // A motorbike in Harare: five dollars, paid now, inside the total.
+        $this->travel(1)->minutes();
+        $buy(['delivery_method' => 'harare', 'shipping_address' => $harare])->assertOk();
+        $this->assertSame([5000, 500, 'harare'], [$last()->total, $last()->shipping_total, $last()->metadata['delivery']['method']]);
+
+        // Another town: nothing is charged, the town is kept, and staff are told to call.
+        $this->travel(1)->minutes();
+        $buy(['delivery_method' => 'other', 'delivery_town' => '  Bulawayo ', 'shipping_address' => $harare])->assertOk();
+        $this->assertSame([4500, 0, 'Bulawayo'], [$last()->total, $last()->shipping_total, $last()->metadata['delivery']['town']]);
+        $bell = \Illuminate\Support\Facades\DB::table('notifications')->where('kind', 'delivery_arrange')->first();
+        $this->assertStringContainsString('Bulawayo', $bell->title);
+        $this->assertStringContainsString('0771234567', $bell->body);
+    }
 }

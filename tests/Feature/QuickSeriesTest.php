@@ -534,4 +534,139 @@ class QuickSeriesTest extends TestCase
         $this->assertEquals(['S' => 5, 'M' => 3, 'L' => 4], $stock);
         $this->assertSame([2200], DB::table('product_variants')->where('product_id', $p['product_id'])->pluck('cost_price')->unique()->values()->all());
     }
+
+    #[Test]
+    public function shipping_is_each_buyers_share_of_the_run_paid_up_front_in_the_price_with_no_markup(): void
+    {
+        // $60 + $5 profit, and a 1.5 kg suit at $15 a kilo: $22.50 each — a run of three costs $67.50 to bring in.
+        $r = $this->publish(['margin' => '0', 'fixed' => '5', 'weight' => '1.5', 'ship_rate' => '15', 'single_too' => '1'])->assertOk()->json();
+        $this->assertSame(6500 + 2250, $r['price']);
+
+        $p = DB::table('products')->where('id', $r['product_id'])->first();
+        $quick = json_decode($p->metadata, true)['quick'];
+        $this->assertSame([1.5, 15, 2250], [$quick['weight'], $quick['ship_rate'], $quick['shipping']]);
+        // What we pay the supplier is still the cost; shipping is kept apart from it.
+        $this->assertSame([6000], DB::table('product_variants')->where('product_id', $p->id)->pluck('cost_price')->unique()->values()->all());
+
+        // The single-sale twin weighs the same bought alone: its own price, plus the same shipping.
+        $this->assertSame(9000 + 2250, $r['single']['price']);                 // $85 + $5 + $22.50
+
+        // The buyer is told how much of the price is shipping, that it is shared, and that nothing more is due.
+        $page = $this->getJson('/api/store/series/' . $r['codes'][0])->assertOk()->json('campaign');
+        $this->assertSame(['share' => 2250, 'share_label' => '$22.50'], $page['shipping']);
+        $this->assertSame(['included', '$22.50'], [$page['reputation']['sourcing']['shipping'], $page['reputation']['sourcing']['shipping_label']]);
+        $this->assertStringContainsString('Shipping ($22.50) is included in the price', $page['reputation']['sourcing']['note']);
+        $twin = $this->getJson('/api/store/products/' . $r['single']['handle'])->assertOk()->json('product.sourcing');
+        $this->assertSame('included', $twin['shipping']);
+
+        // The rate is the next series' default; the form reopens with what was typed.
+        $this->assertSame(15.0, (float) \App\Services\QuickSeries::settings()['ship_rate']);
+        $form = $this->getJson("/api/admin/quick/form/{$r['product_id']}")->assertOk()->json('form');
+        $this->assertSame([1.5, 15], [$form['weight'], $form['ship_rate']]);
+
+        // Editing the weight re-prices it for the next buyer.
+        $this->post("/api/admin/quick/edit/{$r['product_id']}", ['title' => 'Three-Piece Check Suit', 'cost' => '60', 'margin' => '0', 'fixed' => '5', 'weight' => '2', 'ship_rate' => '15',
+            'supplier' => json_encode(['name' => 'Mario casas mens wear']), 'origin' => 'TR', 'catalogue_ids' => json_encode(['cat_suits']),
+            'photo_order' => json_encode(array_map(fn ($u) => ['url' => $u], $form['photos']))], ['Accept' => 'application/json'])->assertOk();
+        $this->assertSame('$30.00', $this->getJson('/api/store/series/' . $r['codes'][0])->json('campaign.shipping.share_label'));
+
+        // A piece listed with no weight has no shipping in its price — and says it is paid on collection.
+        $plain = $this->publish(['title' => 'Plain Suit'])->assertOk()->json();
+        $this->assertSame(8400, $plain['price']);
+        $page = $this->getJson('/api/store/series/' . $plain['codes'][0])->json('campaign');
+        $this->assertNull($page['shipping']);
+        $this->assertSame('on_collection', $page['reputation']['sourcing']['shipping']);
+        $this->assertStringContainsString('Shipping will be paid on collection.', $page['reputation']['sourcing']['note']);
+    }
+
+    #[Test]
+    public function the_ai_gives_a_rough_weight_to_check_and_the_reader_fills_it_in(): void
+    {
+        // One fake for the whole test: stacked fakes answer in the order they were registered.
+        $answer = '{"weight_kg": 1.55, "why": "A three-piece wool suit."}';
+        Http::fake(function () use (&$answer) {
+            return Http::response(['candidates' => [['content' => ['parts' => [['text' => $answer]]]]], 'usageMetadata' => ['promptTokenCount' => 300, 'candidatesTokenCount' => 30]]);
+        });
+
+        $r = $this->postJson('/api/admin/quick/series/weight', ['title' => 'Three-Piece Check Suit', 'description' => 'Super 200 wool.'])->assertOk()->json();
+        $this->assertSame([1.55, 'A three-piece wool suit.'], [$r['weight'], $r['why']]);
+        $this->assertGreaterThan(0, $r['ai_cost']);
+        $this->postJson('/api/admin/quick/series/weight', ['title' => ''])->assertStatus(422);
+        $this->assertSame(0, DB::table('products')->count());                 // an estimate saves nothing
+
+        // A nonsense answer is refused in words, not saved as a 400 kg dress.
+        $answer = '{"weight_kg": 400}';
+        $this->postJson('/api/admin/quick/series/weight', ['title' => 'Maxi Dress'])->assertStatus(422);
+    }
+
+    #[Test]
+    public function pieces_listed_before_shipping_was_in_the_price_can_be_given_it_in_one_sitting(): void
+    {
+        $answer = '{"weight_kg": 1.5, "why": "A three-piece suit."}';
+        Http::fake(function () use (&$answer) {
+            return Http::response(['candidates' => [['content' => ['parts' => [['text' => $answer]]]]], 'usageMetadata' => ['promptTokenCount' => 300, 'candidatesTokenCount' => 30]]);
+        });
+        $old = $this->publish(['margin' => '0', 'fixed' => '5', 'single_too' => '1'])->assertOk()->json();     // $65, and a twin at $90: no weight
+        $done = $this->publish(['title' => 'Already Weighed', 'weight' => '1', 'ship_rate' => '15'])->assertOk()->json();
+
+        // Only the pieces with no shipping in their price are listed — the series piece and its single-sale twin.
+        $rows = collect($this->getJson('/api/admin/quick/shipping')->assertOk()->json('rows'))->keyBy('id');
+        $this->assertEqualsCanonicalizing([$old['product_id'], $old['single']['product_id']], $rows->keys()->all());
+        $this->assertSame(['series', 6500, 2], [$rows[$old['product_id']]['kind'], $rows[$old['product_id']]['price'], $rows[$old['product_id']]['open_series']]);
+
+        // AI gives each a rough weight; nothing is changed by asking.
+        $est = $this->postJson('/api/admin/quick/shipping/estimate', ['ids' => $rows->keys()->all()])->assertOk()->json();
+        $this->assertSame(1.5, $est['estimates'][$old['product_id']]['weight']);
+        $this->assertSame(6500, (int) DB::table('variant_prices')->whereIn('variant_id', DB::table('product_variants')->where('product_id', $old['product_id'])->pluck('id'))->min('amount'));
+
+        // Applying adds weight × rate to every size's price, and the page now says shipping is included.
+        $r = $this->postJson('/api/admin/quick/shipping/apply', ['ship_rate' => 15, 'items' => [['id' => $old['product_id'], 'weight' => 1.5]]])->assertOk()->json();
+        $this->assertSame([6500, 8750, 2250], [$r['updated'][0]['was'], $r['updated'][0]['now'], $r['updated'][0]['shipping']]);
+        $this->assertSame([8750], DB::table('variant_prices')->whereIn('variant_id', DB::table('product_variants')->where('product_id', $old['product_id'])->pluck('id'))->pluck('amount')->unique()->values()->all());
+        $this->assertSame('$22.50', $this->getJson('/api/store/series/' . $old['codes'][0])->json('campaign.shipping.share_label'));
+        $this->assertCount(1, $r['rows']);                                       // the twin is still waiting; the series piece has left the list
+
+        // Correcting the weight never stacks: the old shipping comes off before the new goes on.
+        $r = $this->postJson('/api/admin/quick/shipping/apply', ['ship_rate' => 15, 'items' => [['id' => $old['product_id'], 'weight' => 2]]])->json();
+        $this->assertSame([8750, 9500], [$r['updated'][0]['was'], $r['updated'][0]['now']]);
+
+        // The quick form still opens on it, with its profit as it was and the weight filled in.
+        $form = $this->getJson("/api/admin/quick/form/{$old['product_id']}")->assertOk()->json('form');
+        $this->assertSame([60, 0, 5, 2], [$form['cost'], $form['margin'], $form['fixed'], $form['weight']]);
+
+        // A weight of nothing, or a piece that doesn't exist, changes nothing.
+        $this->postJson('/api/admin/quick/shipping/apply', ['ship_rate' => 15, 'items' => [['id' => $old['product_id'], 'weight' => 0]]])->assertStatus(422);
+        $this->assertSame([], $this->postJson('/api/admin/quick/shipping/apply', ['ship_rate' => 15, 'items' => [['id' => 'prod_nope', 'weight' => 1]]])->json('updated'));
+    }
+
+    #[Test]
+    public function the_markup_on_many_pieces_is_changed_at_once_and_shipping_is_left_alone(): void
+    {
+        $a = $this->publish(['margin' => '40', 'weight' => '1.5', 'ship_rate' => '15'])->assertOk()->json();      // $60 + 40% + $22.50 = $106.50
+        $b = $this->publish(['title' => 'Plain Suit', 'margin' => '40'])->assertOk()->json();                       // $60 + 40% = $84
+        DB::table('products')->insert(['id' => 'prod_nocost', 'title' => 'No Cost', 'handle' => 'no-cost', 'status' => 'published', 'created_at' => now(), 'updated_at' => now()]);
+        DB::table('product_variants')->insert(['id' => 'var_nc', 'product_id' => 'prod_nocost', 'title' => 'M', 'created_at' => now(), 'updated_at' => now()]);
+        DB::table('variant_prices')->insert(['id' => 'vp_nc', 'variant_id' => 'var_nc', 'currency_code' => 'usd', 'amount' => 5000, 'created_at' => now()]);
+        $priceOf = fn (string $id) => DB::table('variant_prices')->whereIn('variant_id', DB::table('product_variants')->where('product_id', $id)->pluck('id'))->pluck('amount')->unique()->values()->all();
+
+        // The list says what each costs, sells for and leaves — shipping kept apart from the profit.
+        $rows = collect($this->getJson('/api/admin/quick/prices')->assertOk()->json('rows'))->keyBy('id');
+        $this->assertSame([6000, 10650, 2250, 2400, 40], [$rows[$a['product_id']]['cost'], $rows[$a['product_id']]['price'], $rows[$a['product_id']]['shipping'], $rows[$a['product_id']]['profit'], $rows[$a['product_id']]['margin']]);
+        $this->assertNull($rows['prod_nocost']['profit']);
+
+        // Cost plus five dollars on the ticked pieces: the shipping in one of them is untouched.
+        $r = $this->postJson('/api/admin/quick/prices', ['ids' => [$a['product_id'], $b['product_id'], 'prod_nocost', 'prod_missing'], 'margin' => 0, 'fixed' => 5])->assertOk()->json();
+        $this->assertSame(2, $r['skipped']);                                     // nothing to mark up on one; the other isn't there
+        $this->assertSame([[10650, 8750, 500], [8400, 6500, 500]], array_map(fn ($u) => [$u['was'], $u['now'], $u['profit']], $r['updated']));
+        $this->assertSame([[8750], [6500], [5000]], [$priceOf($a['product_id']), $priceOf($b['product_id']), $priceOf('prod_nocost')]);
+        $this->assertSame('$22.50', $this->getJson('/api/store/series/' . $a['codes'][0])->json('campaign.shipping.share_label'));
+
+        // The quick form opens on the new markup; a percentage is worked to the cent ($60 + 5% = $63).
+        $this->assertSame([0, 5], [$this->getJson("/api/admin/quick/form/{$a['product_id']}")->json('form.margin'), $this->getJson("/api/admin/quick/form/{$a['product_id']}")->json('form.fixed')]);
+        $this->postJson('/api/admin/quick/prices', ['ids' => [$b['product_id']], 'margin' => 5])->assertOk();
+        $this->assertSame([6300], $priceOf($b['product_id']));
+
+        $this->postJson('/api/admin/quick/prices', ['ids' => [], 'margin' => 5])->assertStatus(422);
+        $this->postJson('/api/admin/quick/prices', ['ids' => [$b['product_id']], 'margin' => 900])->assertStatus(422);
+    }
 }

@@ -37,13 +37,79 @@ class QuickSeries
     {
         $raw = json_decode((string) DB::table('settings')->where('key', self::KEY)->value('value'), true);
 
-        return ['margin' => (int) ($raw['margin'] ?? 40), 'fixed' => (float) ($raw['fixed'] ?? 0), 'open_days' => (int) ($raw['open_days'] ?? 14)];
+        return ['margin' => (int) ($raw['margin'] ?? 40), 'fixed' => (float) ($raw['fixed'] ?? 0), 'open_days' => (int) ($raw['open_days'] ?? 14),
+            // What the shop's transporter charges to bring a kilo in, clearance included (US$15 from Turkey, Dec 2026).
+            'ship_rate' => (float) ($raw['ship_rate'] ?? self::SHIP_RATE)];
     }
 
-    private static function remember(int $margin, float $fixed, ?int $days): void
+    private static function remember(int $margin, float $fixed, ?int $days, ?float $shipRate = null): void
     {
         $days ??= self::settings()['open_days'];        // a product save mustn't reset the series deadline
-        DB::table('settings')->updateOrInsert(['key' => self::KEY], ['value' => json_encode(['margin' => $margin, 'fixed' => $fixed, 'open_days' => $days]), 'updated_at' => now()]);
+        $shipRate ??= self::settings()['ship_rate'];    // …nor the transport rate, when this save didn't say one
+        DB::table('settings')->updateOrInsert(['key' => self::KEY], ['value' => json_encode(['margin' => $margin, 'fixed' => $fixed, 'open_days' => $days, 'ship_rate' => $shipRate]), 'updated_at' => now()]);
+    }
+
+    public const SHIP_RATE = 15.0;
+
+    /**
+     * What it costs to bring ONE piece in: its weight × the transporter's rate per
+     * kilo, in cents. Zero when no weight was given (older pieces, local stock).
+     *
+     * THE BUYER PAYS IT UP FRONT, IN THE PRICE (the owner's decision, Dec 2026 —
+     * after trying "paid on collection" for a day). In a series it is each
+     * buyer's SHARE of the run's transport: the run travels as one consignment
+     * billed by weight, so four 1.5 kg suits at $15 a kilo cost $90 to bring in —
+     * $22.50 on each size. It goes on AFTER the markup, to the cent and with no
+     * profit on it: it is money passed on, not earned. A piece with no weight has
+     * no shipping in its price, and every page then says it is paid on collection.
+     */
+    public static function shippingCents(array $d): int
+    {
+        $weight = (float) ($d['weight'] ?? 0);
+        $rate = isset($d['ship_rate']) && $d['ship_rate'] !== '' && $d['ship_rate'] !== null ? (float) $d['ship_rate'] : self::settings()['ship_rate'];
+
+        return $weight > 0 && $rate > 0 ? (int) round($weight * $rate * 100) : 0;
+    }
+
+    /** The transport part of what was typed into the form, kept with the rest so Edit shows it again. */
+    public static function shippingMeta(array $d): array
+    {
+        $cents = self::shippingCents($d);
+
+        return $cents ? ['weight' => (float) $d['weight'], 'ship_rate' => round($cents / 100 / (float) $d['weight'], 2), 'shipping' => $cents] : [];
+    }
+
+    /** How much of a piece's price is shipping, in cents — null when none is in it (then it is paid on collection). */
+    public static function shippingShare(?Product $product): ?int
+    {
+        $cents = (int) (($product?->metadata ?? [])['quick']['shipping'] ?? 0);
+
+        return $cents > 0 ? $cents : null;
+    }
+
+    /**
+     * A rough packed weight for ONE piece, from its name and description (and a
+     * photo when there is one). An ESTIMATE staff can change — the supplier's own
+     * figure always wins. Saves nothing; a fraction of a cent.
+     *
+     * @return array{weight: float, why: string, ai_cost: float}
+     */
+    public static function estimateWeight(string $title, ?string $description, ?array $image = null): array
+    {
+        $system = 'You estimate the PACKED SHIPPING WEIGHT of one garment for an importer who pays freight per kilogram. '
+            . 'Answer for ONE piece (one complete set if it is sold as a set), folded in a thin plastic bag, with no hanger and no box. '
+            . 'Typical figures: men\'s two-piece suit 1.1–1.4 kg; three-piece suit 1.4–1.8 kg; safari suit 0.9–1.2 kg; heavy or lined coat 1.5–2.5 kg; blazer 0.6–0.9 kg; trousers 0.4–0.6 kg; shirt or blouse 0.2–0.3 kg; '
+            . 'light summer dress 0.3–0.5 kg; lined or occasion maxi dress 0.6–1.0 kg; dress with a full tulle or layered skirt 0.9–1.5 kg; women\'s two-piece set (blazer + trousers, top + skirt) 0.7–1.1 kg; three-piece set 0.9–1.3 kg; kaftan set 0.4–0.7 kg; children\'s outfit 0.2–0.5 kg. '
+            . 'Heavier fabrics (wool, tweed, jacquard, lined satin, beading, sequins) sit at the top of a range; chiffon, linen and unlined cotton at the bottom. '
+            . 'Answer with JSON only: {"weight_kg": number with two decimals, "why": one short sentence naming the garment type and fabric you assumed}.';
+        $raw = (new GeminiService())->generateText($system, "Piece: {$title}\n" . ($description ? "Description: {$description}\n" : '') . 'Estimate now.', array_filter([
+            'json_mode' => true, 'temperature' => 0.1, 'max_output_tokens' => 200, 'images' => $image ? [$image] : null,
+        ]));
+        $a = json_decode(preg_replace('/^```(?:json)?\s*|\s*```$/i', '', trim($raw)), true) ?: [];
+        $kg = (float) ($a['weight_kg'] ?? 0);
+        if ($kg <= 0 || $kg > 20) throw new \RuntimeException('No sensible weight came back. Type it in, or ask the supplier.');
+
+        return ['weight' => round($kg, 2), 'why' => Str::limit(trim((string) ($a['why'] ?? '')), 200, '…'), 'ai_cost' => round((float) (GeminiService::$lastUsage['cost'] ?? 0), 5)];
     }
 
     /** Catalogues as "Men › Suits", for the form and for the reader to choose from. */
@@ -80,13 +146,14 @@ How to read a post:
 - Model/article numbers printed on the picture (e.g. 2095) go in "reference".
 - Pick the single best catalogue id from the list for where this belongs (men's suits → a Men catalogue; babywear → Children). null if none fits.
 - Currency: the currency of the prices ("USD" for $).
+- "weight_kg": your ESTIMATE of what ONE piece (one whole set, if it is a set) weighs packed for air freight, folded in a thin bag with no hanger — e.g. a three-piece suit about 1.5, a two-piece suit 1.2, a lined occasion dress 0.8, a light dress 0.4, a blazer-and-trousers set 0.9, babywear 0.3. Use a weight the post states if it states one.
 Suppliers we already use (reuse the exact spelling if it is one of them): {$suppliers}
 
 Catalogues:
 {$catList}
 
 Reply with JSON only:
-{"title": string, "description": string, "cost": number|null, "single_price": number|null, "currency": string|null, "supplier_name": string|null, "supplier_phone": string|null, "origin": "TR"|"CN"|"AE"|"ZA"|null, "size_runs": [[string]], "catalogue_id": string|null, "reference": string|null, "colours": [string], "confidence_note": string|null}
+{"title": string, "description": string, "cost": number|null, "single_price": number|null, "currency": string|null, "supplier_name": string|null, "supplier_phone": string|null, "origin": "TR"|"CN"|"AE"|"ZA"|null, "size_runs": [[string]], "catalogue_id": string|null, "reference": string|null, "colours": [string], "weight_kg": number|null, "confidence_note": string|null}
 "confidence_note" says, in one short sentence, anything you were unsure of (null if nothing).
 TXT;
 
@@ -130,6 +197,8 @@ TXT;
             'catalogue_ids'  => $validCat ? [$d['catalogue_id']] : [],
             'reference'      => trim((string) ($d['reference'] ?? '')) ?: null,
             'colours'        => array_values(array_filter(array_map('strval', (array) ($d['colours'] ?? [])))),
+            // A rough packed weight for one piece — staff check it; the supplier's figure always wins.
+            'weight'         => is_numeric($d['weight_kg'] ?? null) && (float) $d['weight_kg'] > 0 && (float) $d['weight_kg'] <= 20 ? round((float) $d['weight_kg'], 2) : null,
             'note'           => trim((string) ($d['confidence_note'] ?? '')) ?: null,
             'ai_cost'        => round($spent, 5),           // USD, from Google's own token counts
         ];
@@ -303,7 +372,7 @@ TXT;
                 }
             }
 
-            self::remember((int) $d['margin'], (float) ($d['fixed'] ?? 0), isset($d['open_days']) ? (int) $d['open_days'] : null);
+            self::remember((int) $d['margin'], (float) ($d['fixed'] ?? 0), isset($d['open_days']) ? (int) $d['open_days'] : null, self::shippingCents($d) ? (float) $d['ship_rate'] : null);
 
             return ['product_id' => $product->id, 'handle' => $product->handle, 'definition_id' => $def->id, 'codes' => $codes, 'price' => $price, 'single' => $single];
             });
@@ -393,7 +462,7 @@ TXT;
 
         return self::withPhotos($files, $d['photo_order'] ?? null, function (array $urls) use ($d, $sizes, $publish, $sourcing) {
             [$product, , $price] = self::makeProduct($d, $urls, $sizes, $publish, $sourcing, (array) ($d['stock'] ?? []));
-            self::remember((int) $d['margin'], (float) ($d['fixed'] ?? 0), null);
+            self::remember((int) $d['margin'], (float) ($d['fixed'] ?? 0), null, self::shippingCents($d) ? (float) $d['ship_rate'] : null);
 
             return ['product_id' => $product->id, 'handle' => $product->handle, 'price' => $price, 'link' => url("/shop/{$product->handle}")];
         });
@@ -427,7 +496,8 @@ TXT;
     /** @return array{0: Product, 1: array<string,string>, 2: int} the product, size => variant id, price in cents */
     public static function makeProduct(array $d, array $urls, array $sizes, bool $publish, string $sourcing, array $stock): array
     {
-        $price = self::priceCents((float) $d['cost'], (int) $d['margin'], (float) ($d['fixed'] ?? 0));
+        // The piece's own price, then its share of the transport on top — unmarked-up, paid up front.
+        $price = self::priceCents((float) $d['cost'], (int) $d['margin'], (float) ($d['fixed'] ?? 0)) + self::shippingCents($d);
         $cost = (int) round((float) $d['cost'] * 100);
         $supplier = self::supplier($d);
         $id = 'prod_' . Str::random(16);
@@ -449,7 +519,7 @@ TXT;
                 'supplier_reference'    => $d['reference'] ?? null,
                 'supplier_single_price' => isset($d['single_price']) && $d['single_price'] !== '' ? (float) $d['single_price'] : null,
                 // What was typed into the form, so "Edit" and "Duplicate" can show it again exactly.
-                'quick'                 => ['margin' => (int) $d['margin'], 'fixed' => (float) ($d['fixed'] ?? 0), 'colour_mode' => $d['colour_mode'] ?? null],
+                'quick'                 => ['margin' => (int) $d['margin'], 'fixed' => (float) ($d['fixed'] ?? 0), 'colour_mode' => $d['colour_mode'] ?? null] + self::shippingMeta($d),
                 'ai_cost'               => isset($d['ai_cost']) && (float) $d['ai_cost'] > 0 ? round((float) $d['ai_cost'], 5) : null,
             ], fn ($v) => $v !== null),
         ]);

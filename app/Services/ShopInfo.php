@@ -88,6 +88,8 @@ class ShopInfo
             'max_bees_percent'   => Bees::settings()['max_discount_percent'],
             // Where an order may be delivered — the checkout and the address book offer only these.
             'deliver_to'         => \App\Support\Address::deliveryCountries(),
+            // How an order reaches its buyer: collect, a motorbike in Harare, or another town by arrangement.
+            'delivery_options'   => Delivery::options(),
         ];
     }
 }

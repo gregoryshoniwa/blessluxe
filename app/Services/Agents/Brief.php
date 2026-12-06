@@ -86,7 +86,7 @@ class Brief
         $price = $inStock->map(fn ($v) => optional($v->prices->first())->amount)->filter()->min();
         if ($inStock->isEmpty() || ! $price) return null;
 
-        $promise = Couriers::promise($p->sourcing);
+        $promise = Couriers::promise($p->sourcing, \App\Services\QuickSeries::shippingShare($p));
         $heading = $p->catalogues->map(fn ($c) => $c->heading)->filter()->first(fn ($h) => ! $h->is_sale);
 
         return array_filter([
@@ -119,7 +119,9 @@ class Brief
             'claimed'     => $c['claimed'] . ' of ' . $c['total'] . ' sizes are claimed and paid',
             'sizes'       => $c['open_sizes'],
             'closes'      => $c['closes_at'],
-            'how'         => 'A series is a group buy: each buyer claims and pays for one size; when every size is paid the whole run is imported together at the series price. If it does not fill, what each buyer paid comes back in full as BLESSLUXE store credit, or a voucher for a buyer without an account. No account needed. Shipping is NOT included in the price: it will be paid on collection — never say delivery is free or included.',
+            'how'         => 'A series is a group buy: each buyer claims and pays for one size; when every size is paid the whole run is imported together at the series price. If it does not fill, what each buyer paid comes back in full as BLESSLUXE store credit, or a voucher for a buyer without an account. No account needed.',
+            // Said by the piece itself: in the price (their share of bringing the run in), or paid on collection. Never "free".
+            'shipping'    => $c['shipping'] ?? 'Shipping will be paid on collection — never say delivery is free or included.',
             'department'  => $c['department'],
             'photo'       => $c['photo'],
             'link'        => rtrim((string) config('app.url'), '/') . '/shop/series/' . $c['code'],
@@ -165,6 +167,7 @@ class Brief
                 'closes_in_hours' => $c->expires_at ? max(0, (int) now()->diffInHours($c->expires_at, false)) : null,
                 'department' => $product?->catalogues->map(fn ($x) => $x->heading)->filter()->first(fn ($h) => ! $h->is_sale)?->name,
                 'photo' => $product?->thumbnail,
+                'shipping' => ($share = \App\Services\QuickSeries::shippingShare($product)) ? 'Shipping ($' . number_format($share / 100, 2) . ') is included in the price — each buyer\'s equal share of bringing the run in; nothing more to pay.' : null,
             ];
         }
 

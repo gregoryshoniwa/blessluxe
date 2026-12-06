@@ -26,6 +26,9 @@ return [
     // Anything else is treated as international.
     'domestic_country' => 'ZW',
 
+    // What a motorbike to the door in Harare costs the buyer, in dollars (App\Services\Delivery). Other towns are arranged by phone.
+    'harare_delivery_fee' => (float) env('DELIVERY_HARARE_FEE', 5),
+
     // WHERE WE DELIVER — ISO codes, comma-separated. Zimbabwe only to start with (the owner's
     // choice, Dec 2026): anyone anywhere can browse and pay, but an order's address, and an
     // address saved to an account, must be in one of these. Opening a country is adding its code

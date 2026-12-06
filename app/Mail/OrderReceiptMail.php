@@ -43,6 +43,8 @@ class OrderReceiptMail extends Mailable
                 'subtotal'      => '$' . number_format($this->order->subtotal / 100, 2),
                 'discount'      => $this->order->discount_total > 0 ? '$' . number_format($this->order->discount_total / 100, 2) : null,
                 'shipping'      => '$' . number_format(($this->order->shipping_total ?? 0) / 100, 2),
+                // "Delivery to the door in Harare — $5.00", "Collect in Harare", or the town we are to ring them about.
+                'deliveryLabel' => \App\Services\Delivery::describe(($this->order->metadata ?? [])['delivery'] ?? null) ?: 'Delivery',
                 'total'         => '$' . number_format($this->order->total / 100, 2),
             ],
         );

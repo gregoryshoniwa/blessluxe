@@ -171,6 +171,31 @@ class QuickSeriesController extends Controller
         }
     }
 
+    /**
+     * POST /api/admin/quick/series/weight { title, description?, photo? } — a rough packed weight for one piece.
+     * An estimate to check, not a measurement; saves nothing.
+     */
+    public function weight(Request $request)
+    {
+        $data = $request->validate([
+            'title'       => ['required', 'string', 'min:3', 'max:255'],
+            'description' => ['nullable', 'string', 'max:5000'],
+            'photo'       => ['nullable', 'file', 'image', 'mimes:jpg,jpeg,png,webp', 'max:8192'],
+        ]);
+        if (! (new GeminiService())->isConfigured()) return response()->json(['error' => 'The AI reader isn\'t set up on this server.'], 422);
+        $photo = $request->file('photo');
+        GeminiService::$usageContext = ['surface' => 'quick_series'];
+
+        try {
+            return QuickSeries::estimateWeight($data['title'], $data['description'] ?? null,
+                $photo ? ['base64' => base64_encode(file_get_contents($photo->getRealPath())), 'mime' => $photo->getMimeType() ?: 'image/jpeg'] : null);
+        } catch (\Throwable $e) {
+            Log::warning('[quick series weight] ' . $e->getMessage());
+
+            return response()->json(['error' => 'The weight couldn\'t be estimated just now — type it in, or ask the supplier.'], 422);
+        }
+    }
+
     /** POST /api/admin/quick/series/read  { shots[] } — fills the form; saves nothing. */
     public function read(Request $request)
     {
@@ -206,6 +231,8 @@ class QuickSeriesController extends Controller
             'description'    => ['nullable', 'string', 'max:3000'],
             'cost'           => ['required', 'numeric', 'min:0.5', 'max:10000'],
             'margin'         => ['required', 'integer', 'min:0', 'max:500'],
+            'weight'         => ['nullable', 'numeric', 'min:0', 'max:50'],       // kg, one piece — its share of the run's transport
+            'ship_rate'      => ['nullable', 'numeric', 'min:0', 'max:500'],      // dollars a kilo, clearance included
             'fixed'          => ['nullable', 'numeric', 'min:0', 'max:10000'],   // dollars added per piece
             'single_price'   => ['nullable', 'numeric', 'min:0', 'max:10000'],
             // Also sell it one at a time, at their single price plus its own markup.

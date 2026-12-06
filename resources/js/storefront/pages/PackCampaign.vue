@@ -352,7 +352,8 @@ export default {
                             </div>
                             <p v-if="price" class="mt-3 text-xl"><span class="font-semibold">{{ price }}</span> <span class="text-sm text-black/55">per piece</span></p>
                             <!-- Shipping isn't in the price: what a run costs to bring in is only known once it has travelled. -->
-                            <p class="mt-1 text-xs text-black/55">Shipping will be paid on collection.</p>
+                            <p v-if="campaign.shipping" class="mt-1 text-xs text-black/55">Includes {{ campaign.shipping.share_label }} shipping — your share of bringing the run in, split equally between everyone in it. Nothing more to pay.</p>
+                            <p v-else class="mt-1 text-xs text-black/55">Shipping will be paid on collection.</p>
                             <!-- The supplier also sells it one at a time: the way to have it without waiting. -->
                             <p v-if="campaign.single" class="mt-2 text-sm text-black/65">
                                 {{ full || !open ? 'Still want it?' : 'Can\'t wait for it to fill?' }}
@@ -515,7 +516,7 @@ export default {
                             <!-- The three worries, answered where the money is asked for. -->
                             <ul class="mt-4 space-y-1.5 text-xs text-black/60">
                                 <li class="flex items-start gap-2"><ShieldCheck class="w-3.5 h-3.5 text-emerald-600 mt-0.5 flex-shrink-0" /> Paid to BLESSLUXE, never to a person.</li>
-                                <li class="flex items-start gap-2"><ShieldCheck class="w-3.5 h-3.5 text-emerald-600 mt-0.5 flex-shrink-0" /> Shipping will be paid on collection — it is not in this price.</li>
+                                <li class="flex items-start gap-2"><ShieldCheck class="w-3.5 h-3.5 text-emerald-600 mt-0.5 flex-shrink-0" /> {{ campaign.shipping ? `Shipping is in the price (${campaign.shipping.share_label}) — nothing more to pay.` : 'Shipping will be paid on collection — it is not in this price.' }}</li>
                                 <li class="flex items-start gap-2"><RotateCcw class="w-3.5 h-3.5 text-emerald-600 mt-0.5 flex-shrink-0" /> Doesn't fill? All of it comes back at once as BLESSLUXE credit (a voucher if you have no account) to spend on anything.</li>
                                 <li class="flex items-start gap-2"><Lock class="w-3.5 h-3.5 text-emerald-600 mt-0.5 flex-shrink-0" /> Your size is held for {{ campaign.reservation_minutes }} minutes while you pay — nobody can take it.</li>
                             </ul>
@@ -591,7 +592,7 @@ export default {
                             </li>
                             <li class="flex gap-4 p-4">
                                 <p class="font-script text-2xl text-gold leading-none w-5 flex-shrink-0">3</p>
-                                <div><p class="font-medium text-sm mb-0.5">It ships together</p><p class="text-xs text-black/60 leading-relaxed">When the last size is paid, everyone is told and the run is ordered as one. Shipping will be paid on collection. If it never fills, what everyone paid comes back at once as BLESSLUXE credit, or a voucher for a buyer without an account.</p></div>
+                                <div><p class="font-medium text-sm mb-0.5">It ships together</p><p class="text-xs text-black/60 leading-relaxed">When the last size is paid, everyone is told and the run is ordered as one. {{ campaign.shipping ? 'The cost of bringing it in is shared equally and already in the price.' : 'Shipping will be paid on collection.' }} If it never fills, what everyone paid comes back at once as BLESSLUXE credit, or a voucher for a buyer without an account.</p></div>
                             </li>
                         </ol>
                     </section>

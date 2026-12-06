@@ -11,6 +11,7 @@ export default {
     data() {
         return {
             cart: null,
+            deliveryOptions: [],     // collect · Harare by motorbike · another town
             loading: true,
             submitting: false,
             error: '',
@@ -45,7 +46,10 @@ export default {
         subtotal() { return (this.subtotalCents / 100).toFixed(2); },
         discountCents() { return this.beesPreview?.discount_cents || 0; },
         discount() { return (this.discountCents / 100).toFixed(2); },
-        totalCents() { return Math.max(0, this.subtotalCents - this.discountCents); },
+        /** Collect (free), a motorbike in Harare (a flat fee), or another town (arranged by phone): what they chose a step ago. */
+        delivery() { return this.deliveryOptions.find((o) => o.id === this.draft.shipping_method) || this.deliveryOptions[0] || null; },
+        deliveryCents() { return this.delivery?.fee || 0; },
+        totalCents() { return Math.max(0, this.subtotalCents - this.discountCents) + this.deliveryCents; },
         total() { return (this.totalCents / 100).toFixed(2); },
         itemCount() { return this.cart?.item_count || 0; },
         /**
@@ -115,12 +119,14 @@ export default {
     },
     async mounted() {
         try {
-            const [cartRes, beesRes, optRes, creditRes] = await Promise.all([
+            const [cartRes, beesRes, optRes, creditRes, shop] = await Promise.all([
                 api.get('/api/store/cart'),
                 api.get('/api/account/bees').catch(() => ({ bees: null, settings: null })),
                 api.get('/api/store/payments/options').catch(() => ({ options: [] })),
                 api.get('/api/account/credit').catch(() => null),
+                api.get('/api/store/shop-info').catch(() => null),
             ]);
+            this.deliveryOptions = shop?.policy?.delivery_options || [];
             if (creditRes?.credit?.enabled && creditRes.balance > 0) this.credit = { balance: creditRes.balance };
             this.cart = cartRes.cart;
             this.options = optRes.options || [];
@@ -242,6 +248,8 @@ export default {
                     auth_phone: this.draft.phone,
                     whatsapp_updates: !!this.draft.whatsapp_updates,
                     shipping_address: this.draft.contact_only ? null : this.draft.shipping_address,
+                    delivery_method: this.delivery?.id || 'collect',
+                    delivery_town: this.draft.delivery_town || undefined,
                     bees_to_use: this.canUseBees ? this.beesToUse : 0,
                     credit_to_use: this.creditCents,
                     voucher_code: this.voucher?.code,
@@ -515,8 +523,13 @@ export default {
                             <div class="flex justify-between">
                                 <span class="text-black/60">Shipping</span>
                                 <!-- An imported piece's shipping is paid when it is collected; a piece already here has none. -->
-                                <span v-if="cart?.shipping?.needs_shipping" class="text-black/70">Paid on collection</span>
+                                <span v-if="cart?.shipping?.on_collection" class="text-black/70">Paid on collection</span>
+                                <span v-else-if="cart?.shipping?.included" class="text-black/70">Included in the price</span>
                                 <span v-else class="text-emerald-600">Free</span>
+                            </div>
+                            <div v-if="delivery" class="flex justify-between gap-3">
+                                <span class="text-black/60">{{ delivery.id === 'other' ? `Delivery to ${draft.delivery_town || 'your town'}` : delivery.label }}</span>
+                                <span :class="delivery.fee ? '' : 'text-black/70'">{{ delivery.fee ? money(delivery.fee) : delivery.id === 'other' ? 'We\'ll call you' : 'Free' }}</span>
                             </div>
                             <div v-if="discountCents > 0" class="flex justify-between text-emerald-600">
                                 <span>Bees ({{ beesPreview.bees }})</span>

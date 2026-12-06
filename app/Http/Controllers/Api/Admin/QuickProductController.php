@@ -84,6 +84,8 @@ class QuickProductController extends Controller
             'description'    => ['nullable', 'string', 'max:3000'],
             'cost'           => ['required', 'numeric', 'min:0.5', 'max:10000'],
             'margin'         => ['required', 'integer', 'min:0', 'max:500'],
+            'weight'         => ['nullable', 'numeric', 'min:0', 'max:50'],       // kg, one piece — its share of the run's transport
+            'ship_rate'      => ['nullable', 'numeric', 'min:0', 'max:500'],      // dollars a kilo, clearance included
             'fixed'          => ['nullable', 'numeric', 'min:0', 'max:10000'],   // dollars added per piece
             'single_price'   => ['nullable', 'numeric', 'min:0', 'max:10000'],
             'reference'      => ['nullable', 'string', 'max:60'],
