@@ -240,9 +240,11 @@ class AdminAgentsController extends Controller
     public function startReel(Request $request, string $id)
     {
         $item = ContentItem::findOrFail($id);
-        $mode = $request->validate(['mode' => ['sometimes', Rule::in(Video::MODES)]])['mode'] ?? 'voiceover';
+        $data = $request->validate(['mode' => ['sometimes', Rule::in(Video::MODES)], 'engine' => ['sometimes', Rule::in(array_keys(Video::ENGINES))],
+            'style' => ['sometimes', Rule::in(Video::STYLES)], 'sound' => ['sometimes', Rule::in(Video::SOUNDS)]]);
+        $mode = $data['mode'] ?? 'voiceover';
         try {
-            Video::start($item, $mode);
+            Video::start($item, $mode, $data['engine'] ?? 'google', $data['style'] ?? 'show_first', $data['sound'] ?? 'music');
         } catch (OutOfBudget $e) {
             return response()->json(['error' => $e->getMessage() . ' Raise the cap or wait for next month.'], 422);
         } catch (\Throwable $e) {
@@ -389,6 +391,10 @@ class AdminAgentsController extends Controller
             'max_personas' => Personas::MAX,
             'reel_estimate' => Video::estimate(),
             'influencer_estimate' => Video::estimate('influencer'),
+            // Who can make an influencer reel (the extra engines need FAL_KEY on this server).
+            'reel_engines' => Video::engines(),
+            // When she talks first her line has the whole reel: the most words per engine.
+            'talk_first_rooms' => collect(Video::ENGINES)->except('google')->map(fn ($e, $id) => Video::talkFirstRoom($id))->all(),
             // How many words each spoken line may have, and the pace they're measured at (the page counts as staff type).
             'speech' => ['line_room' => \App\Services\Agents\Writer::lineRoom(), 'talk_room' => \App\Services\Agents\Writer::talkRoom(), 'wps' => \App\Services\Agents\Speech::WORDS_PER_SECOND],
             'ai_ready' => (new GeminiService())->isConfigured(),
@@ -416,7 +422,9 @@ class AdminAgentsController extends Controller
             'created_at' => $i->created_at?->toIso8601String(), 'reviewed_at' => $i->reviewed_at?->toIso8601String(), 'posted_at' => $i->posted_at?->toIso8601String(),
             'scheduled_for' => $i->scheduled_for?->toIso8601String(), 'reel_script' => $i->reel_script, 'reel_talk' => $i->reel_talk,
             'influencer_estimate' => \App\Services\Agents\Video::estimate('influencer', $i),
-            'reel_plan' => $i->reel_plan ? array_intersect_key($i->reel_plan, array_flip(['concept', 'music', 'shots', 'seconds', 'stage', 'mode'])) : null,
+            'engine_estimates' => collect(Video::ENGINES)->map(fn ($e, $id) => Video::estimate('influencer', $i, $id))->all(),
+            'engine_estimates_talk' => collect(Video::ENGINES)->except('google')->map(fn ($e, $id) => Video::estimate('influencer', $i, $id, 'talk_first'))->all(),
+            'reel_plan' => $i->reel_plan ? array_intersect_key($i->reel_plan, array_flip(['concept', 'music', 'shots', 'seconds', 'stage', 'mode', 'engine', 'style', 'sound'])) : null,
         ];
     }
 }

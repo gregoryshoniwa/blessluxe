@@ -29,6 +29,9 @@ export default {
             personaForm: { open: false, name: '', gender: 'woman', look: '', voice: '', file: null, invented: false, busy: false, error: '' },
             personaUpload: { id: '', file: null, invented: false },   // an existing stylist being given an uploaded picture
             personaBusy: {},             // id => what is being done to her
+            reelEngine: 'google',        // who makes an influencer reel (chosen per press)
+            reelStyle: 'show_first',     // show_first: try-on then she talks · talk_first: she talks, then her voice over the try-on
+            reelSound: 'music',          // music, or just the room
             reelTimers: {},              // item id => the poll that is asking after its reel
             tiktokOpen: '',              // the draft whose TikTok posting screen is open
             tiktokTimers: {},            // item id => the poll asking TikTok how a post went
@@ -89,7 +92,7 @@ export default {
         async makeReel(item, mode = 'voiceover') {
             this.error = '';
             try {
-                const r = await api.post(`/api/admin/agents/items/${item.id}/reel`, { mode });
+                const r = await api.post(`/api/admin/agents/items/${item.id}/reel`, mode === 'influencer' && this.reelEngine !== 'google' ? { mode, engine: this.reelEngine, style: this.reelStyle, sound: this.reelSound } : { mode });
                 this.adopt(r); this.replace(r.item); this.watchReel(r.item);
             } catch (e) { this.fail(e, 'The reel could not be started.'); }
         },
@@ -346,7 +349,11 @@ export default {
         spokenWords,
         // Too many words to be said before the clip ends (the server refuses these before paying).
         lineOver(i) { return !!this.state?.settings.reel_voice && spokenWords(i.reel_script) > (this.state?.speech?.line_room ?? 99); },
-        talkOver(i) { return spokenWords(i.reel_talk) > (this.state?.speech?.talk_room ?? 99); },
+        /** She talks first only on the one-pass engines; then her line has the whole reel. */
+        talkFirst() { return this.reelEngine !== 'google' && this.reelStyle === 'talk_first'; },
+        talkRoom() { return this.talkFirst() ? (this.state?.talk_first_rooms?.[this.reelEngine] ?? 99) : (this.state?.speech?.talk_room ?? 99); },
+        talkOver(i) { return spokenWords(i.reel_talk) > this.talkRoom(); },
+        influencerPrice(i) { return (this.talkFirst() ? i.engine_estimates_talk?.[this.reelEngine] : i.engine_estimates?.[this.reelEngine]) ?? i.influencer_estimate ?? this.state?.influencer_estimate; },
         when(iso) { return iso ? new Date(iso).toLocaleString([], { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : ''; },
         statusLabel(s) { return { planned: 'Planned', review: 'Ready for you', flagged: 'Check this', approved: 'Ready to post', posted: 'Posted', rejected: 'Turned down', failed: 'Could not be made' }[s] || s; },
         statusClass(s) {
@@ -619,7 +626,7 @@ export default {
                         <p v-if="i.video_status === 'making'" class="flex items-center gap-1.5 text-zinc-700"><RefreshCw class="w-3.5 h-3.5 animate-spin" /> {{ i.reel_plan?.stage === 2 ? 'Making the longer part' : 'Making the reel' }} — {{ (i.reel_plan?.seconds || 8) > 15 ? 'about two minutes' : 'about a minute' }}. You can carry on.</p>
                         <!-- The plan the reel follows: written from the piece and today's trends, kept until a new idea is asked for. -->
                         <div v-if="i.reel_plan?.shots?.length" class="mb-2 border border-zinc-200 bg-zinc-50 p-2">
-                            <p class="font-medium text-zinc-700">{{ i.reel_plan.concept || 'The reel' }} <span class="font-normal text-zinc-500">· {{ i.reel_plan.mode === 'influencer' ? 'she talks to camera' : 'voice-over' }} · {{ i.reel_plan.seconds }}s · {{ i.reel_plan.music }}</span></p>
+                            <p class="font-medium text-zinc-700">{{ i.reel_plan.concept || 'The reel' }} <span class="font-normal text-zinc-500">· {{ i.reel_plan.mode === 'influencer' ? (i.reel_plan.style === 'talk_first' ? 'she talks first' : 'she talks to camera') : 'voice-over' }}{{ i.reel_plan.engine && i.reel_plan.engine !== 'google' ? ' · ' + ((state?.reel_engines || []).find(e => e.id === i.reel_plan.engine)?.name || i.reel_plan.engine) : '' }} · {{ i.reel_plan.seconds }}s · {{ i.reel_plan.music }}</span></p>
                             <ol class="mt-1 space-y-0.5 text-zinc-600">
                                 <li v-for="(sh, k) in i.reel_plan.shots" :key="k"><span class="tabular-nums text-zinc-400">{{ sh.from }}–{{ sh.to }}s</span> {{ sh.shot }}</li>
                             </ol>
@@ -637,7 +644,7 @@ export default {
                             </label>
                             <label class="block mb-2 text-zinc-600">What she says to camera <span class="text-zinc-400">(influencer try-on)</span>
                                 <textarea v-model="i.reel_talk" rows="2" maxlength="260" class="mt-1 w-full border border-zinc-300 px-2 py-1.5 text-xs" placeholder="She introduces herself as BLESSLUXE's AI stylist and talks about the piece" @input="view[i.id].dirty = true"></textarea>
-                                <span :class="['block text-[11px] mt-0.5', talkOver(i) ? 'text-red-700' : 'text-zinc-400']">{{ spokenWords(i.reel_talk) }} / {{ state?.speech?.talk_room }} words{{ talkOver(i) ? ' — too long: her part is at most 10 seconds; shorten it' : ' — fits' }}</span>
+                                <span :class="['block text-[11px] mt-0.5', talkOver(i) ? 'text-red-700' : 'text-zinc-400']">{{ spokenWords(i.reel_talk) }} / {{ talkRoom() }} words{{ talkOver(i) ? (talkFirst() ? ' — too long for this engine\'s longest reel; shorten it' : ' — too long: her part is at most 10 seconds; shorten it (or choose "she talks first" on another engine)') : ' — fits' }}</span>
                                 <span class="block text-[11px] text-zinc-400 mt-0.5">She is AI, so she presents the piece — never "I bought it" or "the process was great". The checker flags lines like that.</span>
                             </label>
                             <p v-if="i.video_status === 'failed'" class="text-red-700 mb-1">{{ i.video_error || 'The reel could not be made.' }}</p>
@@ -646,8 +653,23 @@ export default {
                                     <Clapperboard class="w-3.5 h-3.5" /> Voice-over try-on · about {{ money(state?.reel_estimate) }}
                                 </button>
                                 <button class="border border-zinc-300 px-2.5 py-1.5 hover:bg-zinc-50 flex items-center gap-1.5 disabled:opacity-40" :disabled="!state?.settings.enabled || !(i.reel_talk || '').trim() || talkOver(i)" @click="view[i.id].dirty ? saveEdits(i).then(() => makeReel(i, 'influencer')) : makeReel(i, 'influencer')">
-                                    <Clapperboard class="w-3.5 h-3.5" /> Influencer try-on · about {{ money(i.influencer_estimate ?? state?.influencer_estimate) }}
+                                    <Clapperboard class="w-3.5 h-3.5" /> Influencer try-on · about {{ money(influencerPrice(i)) }}
                                 </button>
+                                <label v-if="(state?.reel_engines || []).length > 1" class="flex items-center gap-1.5 text-zinc-600">made by
+                                    <select v-model="reelEngine" class="border border-zinc-300 px-2 py-1.5 bg-white">
+                                        <option v-for="e in state.reel_engines" :key="e.id" :value="e.id" :disabled="!e.ready">{{ e.name }} — {{ e.note }} · {{ money(i.engine_estimates?.[e.id]) }}{{ e.ready ? '' : ' (no key on this server)' }}</option>
+                                    </select>
+                                </label>
+                                <template v-if="reelEngine !== 'google'">
+                                    <select v-model="reelStyle" class="border border-zinc-300 px-2 py-1.5 bg-white text-zinc-600" title="How the reel is laid out">
+                                        <option value="show_first">Try-on first, then she talks</option>
+                                        <option value="talk_first">She talks first, then her voice over the try-on</option>
+                                    </select>
+                                    <select v-model="reelSound" class="border border-zinc-300 px-2 py-1.5 bg-white text-zinc-600" title="What is heard under her voice">
+                                        <option value="music">With music</option>
+                                        <option value="room">Room sound, no music</option>
+                                    </select>
+                                </template>
                             </div>
                         </template>
                         <p v-if="i.video_status === 'ready'" class="text-[11px] text-zinc-500 mt-1.5">Watch and LISTEN to it through before approving: nothing checks a video or its sound for you. With a reel, "Post" sends the reel, not the picture.</p>

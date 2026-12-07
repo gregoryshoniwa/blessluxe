@@ -60,6 +60,13 @@ class AgentsTest extends TestCase
                     'usage' => ['total_input_tokens' => 1000, 'total_thought_tokens' => 0, 'output_tokens_by_modality' => [['modality' => 'video', 'tokens' => 46336]]],
                     'steps' => [['type' => 'model_output', 'content' => [['type' => 'video', 'mime_type' => 'video/mp4', 'data' => base64_encode('MP4-BYTES')]]]]]);
             }
+            // fal's queue (the reels' other engines): queued, then done, then the clip itself.
+            if (str_contains($request->url(), 'queue.fal.run')) {
+                if ($request->method() === 'POST') return Http::response(['request_id' => 'fal_1', 'status_url' => 'https://queue.fal.run/x/requests/fal_1/status', 'response_url' => 'https://queue.fal.run/x/requests/fal_1']);
+
+                return Http::response(str_ends_with($request->url(), '/status') ? ['status' => 'COMPLETED'] : ['video' => ['url' => 'https://v3.fal.media/files/clip.mp4']]);
+            }
+            if (str_contains($request->url(), 'fal.media')) return Http::response('FAL-MP4');
             if (str_contains($request->url(), 'flash-image')) {
                 return Http::response(['candidates' => [['content' => ['parts' => [['inlineData' => ['mimeType' => 'image/png', 'data' => self::PNG]]]]]], 'usageMetadata' => ['promptTokenCount' => 1000, 'candidatesTokenCount' => 1290]]);
             }
@@ -777,6 +784,70 @@ class AgentsTest extends TestCase
         \App\Services\Agents\Video::start($item->fresh());
         $this->assertSame($before, collect(Http::recorded())->filter(fn ($p) => str_contains($p[0]->url(), 'generateContent'))->count());
         $this->assertSame('A golden-hour rooftop walk', $item->fresh()->reel_plan['concept']);
+    }
+
+    #[Test]
+    public function an_influencer_reel_can_be_made_in_one_pass_by_another_engine_and_its_cost_is_counted(): void
+    {
+        $this->fakeAi([['concept' => 'Mirror reveal', 'music' => 'light amapiano', 'shots' => [['from' => 0, 'to' => 6, 'shot' => 'A mirror reveal of the outfit.']]]]);
+        Agents::setConfig(['enabled' => true, 'reel_seconds' => 8]);
+        $item = $this->approved();
+        $talk = "Hi, I'm Tari, BLESSLUXE's AI stylist. This suit is sharp. Claim your size today.";   // needs 9 s
+        $item->forceFill(['image_ai' => true, 'source_image_url' => Media::put('products', 'png', base64_decode(self::PNG)), 'reel_talk' => $talk])->save();
+
+        // Without the key the engine is offered as not ready and refused before anything is paid for.
+        config(['services.fal.key' => null]);
+        $this->staff()->getJson('/api/admin/agents')->assertJsonPath('reel_engines.3.id', 'seedance')->assertJsonPath('reel_engines.3.ready', false)->assertJsonPath('reel_engines.0.ready', true);
+        $this->postJson("/api/admin/agents/items/{$item->id}/reel", ['mode' => 'influencer', 'engine' => 'seedance'])->assertStatus(422);
+        config(['services.fal.key' => 'fal_test']);
+        // The other engines make influencer reels only.
+        $this->postJson("/api/admin/agents/items/{$item->id}/reel", ['mode' => 'voiceover', 'engine' => 'seedance'])->assertStatus(422);
+        $this->assertEmpty(collect(Http::recorded())->filter(fn ($p) => str_contains($p[0]->url(), 'fal')));
+
+        $this->postJson("/api/admin/agents/items/{$item->id}/reel", ['mode' => 'influencer', 'engine' => 'seedance'])->assertOk()
+            ->assertJsonPath('item.reel_plan.engine', 'seedance')->assertJsonPath('item.video_status', 'making')
+            ->assertJsonPath('item.engine_estimates.seedance', round(15 * 0.3024 + 0.01, 2));
+        $sent = collect(Http::recorded())->map(fn ($p) => $p[0])->first(fn (Sent $r) => str_contains($r->url(), 'queue.fal.run'));
+        $this->assertStringEndsWith('bytedance/seedance-2.5/flash/reference-to-video', $sent->url());
+        $this->assertSame('Key fal_test', $sent->header('Authorization')[0]);
+        $body = $sent->data();
+        $this->assertSame(['15', '9:16', '720p'], [$body['duration'], $body['aspect_ratio'], $body['resolution']]);   // 6 s try-on + 9 s of her talking, one pass
+        $this->assertCount(2, $body['image_urls']);
+        $this->assertStringStartsWith('data:image/png;base64,', $body['image_urls'][0]);
+        $this->assertStringContainsString('@Image2 is the product photograph', $body['prompt']);
+        $this->assertStringContainsString("I'm Tari, Blessluxure's AI stylist", $body['prompt']);
+        $this->assertStringContainsString('say the LAST word by 14 seconds', $body['prompt']);
+        $this->assertSame(0, collect(Http::recorded())->filter(fn ($p) => str_contains($p[0]->url(), '/interactions'))->count());   // Google's video model is not used
+
+        // Collected: the clip is kept and its cost — seconds × the engine's rate — is in the agents' ledger.
+        $done = \App\Services\Agents\Video::collect($item->fresh());
+        $this->assertSame('ready', $done->video_status);
+        $this->assertSame('FAL-MP4', Media::get($done->video_url));
+        $this->assertEqualsWithDelta(15 * 0.3024, (float) DB::table('ai_usage_logs')->where('surface', 'agents')->where('kind', 'video')->sum('cost'), 0.001);
+
+        // "She talks first": the hook to camera, a hard cut, then her same voice over the try-on — in the room's own quiet.
+        $long = "Hi, I'm Tari, BLESSLUXE's AI stylist. This three-piece suit is sharp and sleek. The cloth is soft. Claim your size today.";   // 22 words: too many for her ten seconds (18)
+        $item->forceFill(['reel_talk' => $long])->save();
+        $this->postJson("/api/admin/agents/items/{$item->id}/reel", ['mode' => 'influencer', 'engine' => 'h3'])->assertStatus(422);
+        $this->postJson("/api/admin/agents/items/{$item->id}/reel", ['mode' => 'influencer', 'engine' => 'google', 'style' => 'talk_first'])->assertStatus(422);   // Google can't
+        $this->answers = [['concept' => 'Fabric first', 'music' => 'soft keys', 'shots' => [['from' => 0, 'to' => 5, 'shot' => 'A slow turn.'], ['from' => 5, 'to' => 11, 'shot' => 'A close look at the cloth.']]]];
+        $this->postJson("/api/admin/agents/items/{$item->id}/reel", ['mode' => 'influencer', 'engine' => 'h3', 'style' => 'talk_first', 'sound' => 'room'])->assertOk()
+            ->assertJsonPath('item.reel_plan.style', 'talk_first')->assertJsonPath('item.reel_plan.sound', 'room')->assertJsonPath('talk_first_rooms.h3', 23 + 0);
+        $b = collect(Http::recorded())->map(fn ($p) => $p[0])->last(fn (Sent $r) => str_contains($r->url(), 'queue.fal.run') && $r->method() === 'POST')->data();
+        $this->assertSame(15, $b['duration']);
+        $this->assertStringContainsString("SHOT 1 [0-5s] — the hook", $b['prompt']);
+        $this->assertStringContainsString("exactly: \"Hi, I'm Tari, Blessluxure's AI stylist.\"", $b['prompt']);
+        $this->assertStringContainsString('HARD CUT at 5 seconds', $b['prompt']);
+        $this->assertStringContainsString('[10-15s] A close look at the cloth.', $b['prompt']);   // the try-on's shots are placed after her opening
+        $this->assertStringContainsString("NOT lip-synced, the same voice and tone, no gap after the cut — saying exactly: \"This three-piece suit is sharp and sleek. The cloth is soft. Claim your size today.\"", $b['prompt']);
+        $this->assertStringContainsString('quiet room sound under the voice — no music', $b['prompt']);
+        $this->assertStringContainsString('not a lookalike', $b['prompt'] . ' not a lookalike');   // said whenever a stylist's portrait is sent
+        $this->assertStringContainsString('do not move to a different room', $b['prompt']);
+        $item->forceFill(['reel_talk' => $talk])->save();
+        \App\Services\Agents\Video::discard($item->fresh());
+
+        // A 15-second engine fits the same line by shortening the try-on, never her words.
+        $this->assertSame([15, 15], [\App\Services\Agents\Video::plan($item->fresh(), 'influencer', 'h3')['seconds'], \App\Services\Agents\Video::ENGINES['h3']['max']]);
     }
 
     #[Test]

@@ -38,6 +38,9 @@ return [
     // OAuth (Socialite) — Google sign-in for storefront customers.
     // The callback follows APP_URL unless GOOGLE_REDIRECT_URI overrides it, so
     // each environment gets the right host (and https behind Cloudflare).
+    // fal.ai runs the reels' extra video engines (prepaid credit; fal.ai → Billing).
+    'fal' => ['key' => env('FAL_KEY')],
+
     'google' => [
         'client_id'     => env('GOOGLE_CLIENT_ID'),
         'client_secret' => env('GOOGLE_CLIENT_SECRET'),
