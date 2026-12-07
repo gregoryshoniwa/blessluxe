@@ -32,6 +32,11 @@
     <meta property="og:title" content="{{ $meta['title'] }}">
     <meta property="og:description" content="{{ $meta['description'] }}">
     <meta property="og:image" content="{{ $meta['image'] }}">
+    <meta property="og:image:alt" content="{{ $meta['title'] }}">
+    @if (! empty($meta['image_size']))
+        <meta property="og:image:width" content="{{ $meta['image_size'][0] }}">
+        <meta property="og:image:height" content="{{ $meta['image_size'][1] }}">
+    @endif
     <meta property="og:url" content="{{ $meta['canonical'] }}">
 
     {{-- Twitter / X cards --}}

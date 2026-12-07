@@ -68,6 +68,28 @@ class GeminiService
      * in the address: a URL ends up in exception messages and log lines (a
      * dropped connection once printed the whole key), a header does not.
      */
+    /**
+     * What Google's refusal means, in words a person can act on, followed by Google's
+     * own reason. "Gemini API error: 402" on a draft told the owner nothing (Dec 2026):
+     * a 402 is the BILLING of the account the API key belongs to, and it stops every
+     * AI feature at once — LUXE included — until it is fixed in Google AI Studio.
+     */
+    public static function failure(\Illuminate\Http\Client\Response $res): string
+    {
+        $status = $res->status();
+        $google = trim((string) ($res->json('error.message') ?? ''));
+        $plain = match (true) {
+            $status === 402 => 'Google refused because of billing (402): the Google AI account behind GOOGLE_AI_API_KEY is out of prepaid credit or its payment needs attention. Add credit or fix billing at aistudio.google.com → Billing, then press Try again. Every AI feature (LUXE too) is stopped until then; nothing was charged here.',
+            $status === 429 => 'Google is limiting how fast we can ask (429): too many requests or a quota reached. Wait a minute and try again; if it keeps happening, raise the quota or the billing tier in Google AI Studio.',
+            in_array($status, [401, 403], true) => "Google did not accept the API key ({$status}). Check GOOGLE_AI_API_KEY on the server.",
+            $status === 404 => 'Google says this model is not available to this API key (404) — Google retires models for new keys first.',
+            $status >= 500 => "Google's service had a problem ({$status}). Try again in a few minutes.",
+            default => "Google refused the request ({$status}).",
+        };
+
+        return $plain . ($google !== '' ? ' Google says: ' . Str::limit($google, 300) : '');
+    }
+
     private function http(int $timeout): \Illuminate\Http\Client\PendingRequest
     {
         return Http::withHeaders(['x-goog-api-key' => (string) $this->apiKey])->timeout($timeout);
@@ -96,7 +118,7 @@ class GeminiService
         );
         if (! $res->ok()) {
             Log::warning('[gemini chat] '.$res->status().' '.Str::limit($res->body(), 500));
-            throw new RuntimeException('Gemini API error: '.$res->status());
+            throw new RuntimeException(self::failure($res));
         }
         $data = $res->json();
         // What the turn really cost, from Google's own token counts. A LUXE turn
@@ -174,7 +196,7 @@ class GeminiService
         );
         if (! $res->ok()) {
             Log::warning('[gemini text] '.$res->status().' '.Str::limit($res->body(), 500));
-            throw new RuntimeException('Gemini API error: '.$res->status());
+            throw new RuntimeException(self::failure($res));
         }
         $data = $res->json();
         // The real price of this call when Google says how many tokens it used; the flat guess otherwise.
@@ -291,7 +313,7 @@ class GeminiService
         $res = $this->http(300)->post(self::API_BASE . '/interactions', $payload);
         if (! $res->ok()) {
             Log::warning('[gemini omni start] '.$res->status().' '.Str::limit($res->body(), 500));
-            throw new RuntimeException('Gemini Omni API error: '.$res->status());
+            throw new RuntimeException(self::failure($res));
         }
         // Omni bills per output second; clips are currently ~10s.
         $seconds = (float) env('AI_VIDEO_EST_SECONDS', 10);

@@ -136,7 +136,11 @@ class SeoController extends Controller
         $defaults = [
             'title'        => 'BLESSLUXE — Luxury Atelier',
             'description'  => 'Curated luxury women\'s fashion. Drops, group buys and Bees loyalty.',
-            'image'        => $base . '/logo.png',
+            // A made share card (public/share.jpg, 1200x630): the gold logo on black, small enough
+            // that WhatsApp's SQUARE crop still holds all of it. logo.png is wide and transparent,
+            // so WhatsApp showed a blurry slice of the lettering.
+            'image'        => $base . '/share.jpg',
+            'image_size'   => [1200, 630],
             'canonical'    => $base . '/' . $path,
             'type'         => 'website',
             'json_ld'      => null,
@@ -184,6 +188,36 @@ class SeoController extends Controller
             }
         }
 
+        // One series: /shop/series/{CODE} (and the old /shop/packs/{CODE}). These links are the
+        // ones passed round WhatsApp, so the preview shows the PIECE, its price and how full it is.
+        if (preg_match('~^shop/(?:series|packs)/([A-Za-z0-9]+)$~', $path, $m)) {
+            $c = DB::table('pack_campaigns as c')->join('pack_definitions as d', 'd.id', '=', 'c.pack_definition_id')
+                ->where('c.public_code', strtoupper($m[1]))->whereNull('c.deleted_at')
+                ->first(['c.id', 'c.public_code', 'c.title', 'c.status', 'c.cover_url', 'd.title as definition_title']);
+            if ($c) {
+                $slots = DB::table('pack_slots as s')->leftJoin('product_variants as v', 'v.id', '=', 's.variant_id')
+                    ->leftJoin('products as p', 'p.id', '=', 'v.product_id')
+                    ->leftJoin('variant_prices as vp', fn ($j) => $j->on('vp.variant_id', '=', 's.variant_id')->where('vp.currency_code', 'usd'))
+                    ->where('s.pack_campaign_id', $c->id)->get(['s.status', 'p.thumbnail', 'vp.amount']);
+                $abs = fn (?string $u) => $u ? (Str::startsWith($u, '/') ? $base . $u : $u) : null;
+                $price = $slots->pluck('amount')->filter()->min();
+                $paid = $slots->where('status', 'paid')->count();
+                $title = (string) ($c->title ?: $c->definition_title ?: 'Series');
+                $state = $c->status === 'open'
+                    ? "{$paid} of {$slots->count()} sizes claimed" . ($price ? ' · $' . number_format($price / 100, 2) . ' each' : '') . '. Claim your size before it fills.'
+                    : 'This series has ' . ($c->status === 'filled' ? 'filled' : 'closed') . ' — see what is filling now.';
+
+                return [
+                    'title'       => "{$title} · Series — BLESSLUXE",
+                    'description' => $state,
+                    'image'       => $abs($c->cover_url) ?: $abs($slots->pluck('thumbnail')->filter()->first()) ?: $defaults['image'],
+                    'canonical'   => $base . '/shop/series/' . $c->public_code,
+                    'type'        => 'product',
+                    'json_ld'     => null,
+                ];
+            }
+        }
+
         // Bless Hive page: /@handle. Links travel by WhatsApp, so the preview
         // card — her name, her photo — is most of what gets a page opened.
         if (Str::startsWith($path, '@')) {
@@ -228,7 +262,7 @@ class SeoController extends Controller
 
         if (isset(self::STATIC_META[$path])) {
             [$title, $description] = self::STATIC_META[$path];
-            return ['title' => $title, 'description' => $description, 'image' => $defaults['image'], 'canonical' => $defaults['canonical'], 'type' => 'website', 'json_ld' => null];
+            return ['title' => $title, 'description' => $description, 'image' => $defaults['image'], 'image_size' => $defaults['image_size'], 'canonical' => $defaults['canonical'], 'type' => 'website', 'json_ld' => null];
         }
 
         return $defaults;
