@@ -648,28 +648,35 @@ export default {
                                 <span class="block text-[11px] text-zinc-400 mt-0.5">She is AI, so she presents the piece — never "I bought it" or "the process was great". The checker flags lines like that.</span>
                             </label>
                             <p v-if="i.video_status === 'failed'" class="text-red-700 mb-1">{{ i.video_error || 'The reel could not be made.' }}</p>
-                            <div class="flex flex-wrap gap-2">
-                                <button class="border border-zinc-300 px-2.5 py-1.5 hover:bg-zinc-50 flex items-center gap-1.5 disabled:opacity-40" :disabled="!state?.settings.enabled || lineOver(i)" @click="view[i.id].dirty ? saveEdits(i).then(() => makeReel(i, 'voiceover')) : makeReel(i, 'voiceover')">
-                                    <Clapperboard class="w-3.5 h-3.5" /> Voice-over try-on · about {{ money(state?.reel_estimate) }}
-                                </button>
-                                <button class="border border-zinc-300 px-2.5 py-1.5 hover:bg-zinc-50 flex items-center gap-1.5 disabled:opacity-40" :disabled="!state?.settings.enabled || !(i.reel_talk || '').trim() || talkOver(i)" @click="view[i.id].dirty ? saveEdits(i).then(() => makeReel(i, 'influencer')) : makeReel(i, 'influencer')">
-                                    <Clapperboard class="w-3.5 h-3.5" /> Influencer try-on · about {{ money(influencerPrice(i)) }}
-                                </button>
-                                <label v-if="(state?.reel_engines || []).length > 1" class="flex items-center gap-1.5 text-zinc-600">made by
-                                    <select v-model="reelEngine" class="border border-zinc-300 px-2 py-1.5 bg-white">
-                                        <option v-for="e in state.reel_engines" :key="e.id" :value="e.id" :disabled="!e.ready">{{ e.name }} — {{ e.note }} · {{ money(i.engine_estimates?.[e.id]) }}{{ e.ready ? '' : ' (no key on this server)' }}</option>
+                            <button class="w-full border border-zinc-300 px-2.5 py-2 hover:bg-zinc-50 flex items-center justify-center gap-1.5 disabled:opacity-40" :disabled="!state?.settings.enabled || lineOver(i)" @click="view[i.id].dirty ? saveEdits(i).then(() => makeReel(i, 'voiceover')) : makeReel(i, 'voiceover')">
+                                <Clapperboard class="w-3.5 h-3.5 shrink-0" /> Voice-over try-on · about {{ money(state?.reel_estimate) }}
+                            </button>
+                            <!-- The influencer reel and its choices are one block: who makes it, how it is laid out, what is heard, then the button. -->
+                            <div class="mt-2 border border-zinc-200 bg-zinc-50/60 p-2.5 space-y-2">
+                                <p class="font-medium text-zinc-700">Influencer try-on</p>
+                                <label v-if="(state?.reel_engines || []).length > 1" class="block text-zinc-500">Made by
+                                    <select v-model="reelEngine" class="mt-0.5 block w-full min-w-0 border border-zinc-300 px-2 py-1.5 bg-white text-zinc-800 text-xs">
+                                        <option v-for="e in state.reel_engines" :key="e.id" :value="e.id" :disabled="!e.ready">{{ e.name }} · {{ money(i.engine_estimates?.[e.id]) }}{{ e.ready ? '' : ' (no key)' }}</option>
                                     </select>
                                 </label>
                                 <template v-if="reelEngine !== 'google'">
-                                    <select v-model="reelStyle" class="border border-zinc-300 px-2 py-1.5 bg-white text-zinc-600" title="How the reel is laid out">
-                                        <option value="show_first">Try-on first, then she talks</option>
-                                        <option value="talk_first">She talks first, then her voice over the try-on</option>
-                                    </select>
-                                    <select v-model="reelSound" class="border border-zinc-300 px-2 py-1.5 bg-white text-zinc-600" title="What is heard under her voice">
-                                        <option value="music">With music</option>
-                                        <option value="room">Room sound, no music</option>
-                                    </select>
+                                    <label class="block text-zinc-500">Order
+                                        <select v-model="reelStyle" class="mt-0.5 block w-full min-w-0 border border-zinc-300 px-2 py-1.5 bg-white text-zinc-800 text-xs">
+                                            <option value="show_first">Try-on first, then she talks</option>
+                                            <option value="talk_first">She talks first, then shows it</option>
+                                        </select>
+                                    </label>
+                                    <label class="block text-zinc-500">Sound
+                                        <select v-model="reelSound" class="mt-0.5 block w-full min-w-0 border border-zinc-300 px-2 py-1.5 bg-white text-zinc-800 text-xs">
+                                            <option value="music">With music</option>
+                                            <option value="room">Room sound, no music</option>
+                                        </select>
+                                    </label>
                                 </template>
+                                <p v-else-if="(state?.reel_engines || []).length > 1" class="text-[11px] text-zinc-400">Google makes it in two parts. The other engines make it in one, and let you choose the order and the sound.</p>
+                                <button class="w-full border border-zinc-300 bg-white px-2.5 py-2 hover:bg-zinc-50 flex items-center justify-center gap-1.5 disabled:opacity-40" :disabled="!state?.settings.enabled || !(i.reel_talk || '').trim() || talkOver(i)" @click="view[i.id].dirty ? saveEdits(i).then(() => makeReel(i, 'influencer')) : makeReel(i, 'influencer')">
+                                    <Clapperboard class="w-3.5 h-3.5 shrink-0" /> Make it · about {{ money(influencerPrice(i)) }}
+                                </button>
                             </div>
                         </template>
                         <p v-if="i.video_status === 'ready'" class="text-[11px] text-zinc-500 mt-1.5">Watch and LISTEN to it through before approving: nothing checks a video or its sound for you. With a reel, "Post" sends the reel, not the picture.</p>
