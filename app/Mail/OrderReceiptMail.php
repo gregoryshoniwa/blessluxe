@@ -29,7 +29,7 @@ class OrderReceiptMail extends Mailable
 
     public function content(): Content
     {
-        $lines = $this->order->lineItems()->get(['title', 'variant_title', 'quantity', 'unit_price']);
+        $lines = $this->order->lineItems()->get(['title', 'variant_title', 'quantity', 'unit_price', 'metadata']);
         $package = \App\Services\Shipping::packagesForOrder($this->order)->first();
         $base = rtrim(config('app.url', '/'), '/');
         return new Content(

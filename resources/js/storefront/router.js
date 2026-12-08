@@ -29,6 +29,7 @@ const routes = [
     { path: '/account/forgot', name: 'forgot-password', component: () => import('./pages/ForgotPassword.vue'), meta: { crumbs: [{ label: 'Sign in', to: '/account/login' }, { label: 'Forgot password' }] } },
     { path: '/account/reset/:token', name: 'reset-password', component: () => import('./pages/ResetPassword.vue'), meta: { crumbs: [{ label: 'Sign in', to: '/account/login' }, { label: 'New password' }] } },
     { path: '/account/orders/:number', name: 'order-detail', component: () => import('./pages/OrderDetail.vue'), meta: { crumbs: (r) => [{ label: 'My account', to: '/account' }, { label: 'Orders', to: '/account?tab=transactions' }, { label: `Order ${r.params.number}` }] } },
+    { path: '/fitting-room', name: 'fitting-room', component: () => import('./pages/FittingRoom.vue'), meta: { crumbs: [{ label: 'Fitting Room' }] } },
     { path: '/showroom/:tab?', name: 'showroom', component: () => import('./pages/ShowRoom.vue'), meta: { crumbs: [{ label: 'Show Room' }], requiresAuth: true } },
     // Bless Hive — the community. Open to read; acting needs an account.
     // `shell: 'hive'` swaps the shop's chrome for the Hive's own frame (App.vue).

@@ -26,7 +26,7 @@ export default {
         </div>
 
         <div v-if="s.seller" class="bg-white border border-gold/40 p-5">
-            <p class="flex items-center gap-2 text-[10px] tracking-[0.25em] uppercase text-gold-dark"><Store class="w-4 h-4" /> Your shop · {{ s.seller.commission_rate }}% commission</p>
+            <p class="flex items-center gap-2 text-[10px] tracking-[0.25em] uppercase text-gold-dark"><Store class="w-4 h-4" /> Your shop · {{ s.seller.commission_rate }}% of the profit</p>
             <div class="grid grid-cols-2 gap-4 mt-3">
                 <div><p class="font-display text-2xl">{{ s.seller.earnings_label }}</p><p class="text-[11px] text-black/50">commission earned, all sales</p></div>
                 <div><p class="font-display text-2xl">{{ s.seller.hive_sales_label }}</p><p class="text-[11px] text-black/50">{{ s.seller.hive_items_sold }} {{ s.seller.hive_items_sold === 1 ? 'piece' : 'pieces' }} sold from your looks</p></div>

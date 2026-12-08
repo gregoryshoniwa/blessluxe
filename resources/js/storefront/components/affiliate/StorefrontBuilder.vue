@@ -211,6 +211,9 @@ export default {
                             · <span class="text-gold-dark">yours {{ p.your_price_label }}</span>
                         </template>
                     </p>
+                    <p class="text-[11px] mt-1" :class="p.earn_label ? 'text-gold-dark' : 'text-black/40'">
+                        <template v-if="p.series_only">Series · </template>{{ p.earn_label ? `You earn about ${p.earn_label} a piece` : 'Your share is not set for this piece yet' }}
+                    </p>
 
                     <!-- Sizes and stock, only here: deciding what to carry means
                          knowing what can actually be supplied. -->
@@ -247,7 +250,8 @@ export default {
                     </button>
 
                     <!-- Pricing only matters once it's in their line. -->
-                    <div v-if="p.selected" class="mt-3 pt-3 border-t border-gold/10">
+                    <p v-if="p.selected && p.series_only" class="mt-3 pt-3 border-t border-gold/10 text-[10px] text-black/45">Its open series now show in your shop. A series is sold at the group price, so there is no markup to set.</p>
+                    <div v-else-if="p.selected" class="mt-3 pt-3 border-t border-gold/10">
                         <p class="text-[10px] tracking-widest uppercase text-black/45 mb-1.5">Your markup</p>
                         <div class="flex gap-1.5">
                             <select v-model="drafts[p.id].type" class="border border-black/15 px-2 py-1.5 text-xs">
@@ -267,7 +271,7 @@ export default {
                             >Set</button>
                         </div>
                         <p class="text-[10px] text-black/45 mt-1.5">
-                            You earn your commission <em>plus</em> this markup.
+                            You earn your share of the profit <em>plus</em> this markup.
                         </p>
                     </div>
 

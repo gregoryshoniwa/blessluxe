@@ -96,7 +96,7 @@ export default {
                     </h1>
                     <p class="text-sm text-zinc-500 mt-1">
                         {{ [data.affiliate.first_name, data.affiliate.last_name].filter(Boolean).join(' ') || data.affiliate.email }}
-                        · {{ data.affiliate.email }} · {{ data.affiliate.commission_rate }}% commission
+                        · {{ data.affiliate.email }} · {{ data.affiliate.commission_rate }}% of the profit
                     </p>
                 </div>
                 <button

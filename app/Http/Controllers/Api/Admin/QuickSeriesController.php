@@ -19,7 +19,7 @@ class QuickSeriesController extends Controller
         return [
             'catalogues' => QuickSeries::catalogues(),
             'headings'   => \Illuminate\Support\Facades\DB::table('headings')->where('is_sale', false)->orderBy('rank')->get(['id', 'name']),
-            'suppliers'  => Supplier::orderBy('name')->get(['id', 'name', 'phone', 'link', 'country']),
+            'suppliers'  => Supplier::whereNull('affiliate_id')->orderBy('name')->get(['id', 'name', 'phone', 'link', 'country']),
             'origins'    => collect(QuickSeries::ORIGINS)->map(fn ($label, $code) => ['code' => $code, 'label' => $label])->values(),
             'open_days'  => QuickSeries::OPEN_DAYS,
             'defaults'   => QuickSeries::settings(),

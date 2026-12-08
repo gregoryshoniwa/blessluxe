@@ -9,11 +9,11 @@ import { toast, toastError } from '../../lib/dialog.js';
  */
 export default {
     name: 'AdminPayments',
-    data() { return { settings: null, methods: [], preview: [], recent: [], pendingCount: 0, loading: true, saving: false, reconciling: false, credit: null, creditForm: null, savingCredit: false }; },
+    data() { return { settings: null, methods: [], preview: [], recent: [], pendingCount: 0, loading: true, saving: false, reconciling: false, credit: null, creditForm: null, savingCredit: false, fitting: null, fittingPrice: 0.5, fittingOn: true, savingFitting: false, fittingVideos: true, fittingVideoPrices: {} }; },
     computed: {
         gatewayList() { return this.settings ? Object.values(this.settings.gateways) : []; },
     },
-    mounted() { this.load(); this.loadCredit(); },
+    mounted() { this.load(); this.loadCredit(); this.loadFitting(); },
     methods: {
         async load() {
             try { this.apply(await api.get('/api/admin/payments')); }
@@ -23,6 +23,23 @@ export default {
         apply(d) { this.settings = d.settings; this.methods = d.methods; this.preview = d.preview; if (d.recent) { this.recent = d.recent; this.pendingCount = d.pending_count; } },
         /** Gateways that could take this method right now. */
         choicesFor(methodId) { return this.gatewayList.filter((g) => g.enabled && g.methods.includes(methodId)); },
+        /** The Fitting Room: what one AI fitting costs a customer (taken from their store credit). */
+        async loadFitting() {
+            try { this.applyFitting(await api.get('/api/admin/fitting-room')); } catch { this.fitting = null; }
+        },
+        applyFitting(d) {
+            this.fitting = d; this.fittingPrice = d.settings.price_cents / 100; this.fittingOn = d.settings.enabled; this.fittingVideos = d.settings.videos;
+            this.fittingVideoPrices = Object.fromEntries(Object.entries(d.settings.video_prices).map(([k, c]) => [k, c / 100]));
+        },
+        async saveFitting() {
+            this.savingFitting = true;
+            try {
+                this.applyFitting(await api.put('/api/admin/fitting-room', { enabled: this.fittingOn, price_cents: Math.round(Number(this.fittingPrice) * 100), videos: this.fittingVideos,
+                    video_prices: Object.fromEntries(Object.entries(this.fittingVideoPrices).map(([k, v]) => [k, Math.round(Number(v) * 100)])) }));
+                toast('Fitting Room settings saved');
+            } catch (e) { toastError(e, 'Could not save — the price must be inside its range.'); }
+            finally { this.savingFitting = false; }
+        },
         /** Store credit: its own settings key, saved on its own. The form works in dollars. */
         async loadCredit() {
             try { this.applyCredit(await api.get('/api/admin/store-credit')); } catch { this.credit = null; }
@@ -135,6 +152,47 @@ export default {
                         Zimbabwe requires prices quoted to the public to already include VAT, so this only <strong>discloses</strong> the tax inside a price — it never adds to what a customer pays.
                         The standard rate is 15.5% from 1 January 2026 (Finance Act 2025). Only switch it on if BLESSLUXE is VAT-registered, which is required once turnover passes US$25,000 in any 12 months.
                     </p>
+                </div>
+            </section>
+
+            <!-- The Fitting Room -->
+            <section v-if="fitting" class="bg-white border border-zinc-200 mb-6">
+                <h2 class="px-4 py-3 border-b border-zinc-200 text-xs tracking-widest uppercase text-zinc-500">Fitting Room</h2>
+                <div class="p-4 space-y-4">
+                    <p class="text-sm text-zinc-600 max-w-3xl">
+                        A customer puts pieces from the shop on their own photo with AI. Each picture costs us about 8–10 cents to make, and the customer pays the price below from their store credit before it is made. A picture that fails is not charged.
+                    </p>
+                    <p v-if="!fitting.credit_on" class="text-sm text-amber-700 bg-amber-50 border border-amber-200 px-3 py-2 max-w-3xl">
+                        Store credit is switched off, so nobody can pay for a fitting yet — the page tells customers it isn't open. Switch store credit on below to start.
+                    </p>
+                    <div class="flex flex-wrap items-end gap-x-8 gap-y-3">
+                        <label class="flex items-center gap-2 cursor-pointer">
+                            <input type="checkbox" v-model="fittingOn" class="accent-gold w-4 h-4" />
+                            <span class="text-sm font-medium">The Fitting Room is open</span>
+                        </label>
+                        <label class="block">
+                            <span class="block text-xs text-zinc-500 mb-1">Price of one fitting (US$ {{ (fitting.limits.price_cents[0] / 100).toFixed(2) }} – {{ (fitting.limits.price_cents[1] / 100).toFixed(2) }})</span>
+                            <input type="number" step="0.05" v-model="fittingPrice" class="border border-zinc-300 px-3 py-2 w-full sm:w-40 text-sm" />
+                        </label>
+                        <label class="flex items-center gap-2 cursor-pointer">
+                            <input type="checkbox" v-model="fittingVideos" class="accent-gold w-4 h-4" />
+                            <span class="text-sm font-medium">Customers can make videos</span>
+                        </label>
+                    </div>
+                    <div>
+                        <p class="text-xs text-zinc-500 mb-2">Price of one {{ 5 }}-second video, by the engine the customer chooses (US$ {{ (fitting.limits.video_price[0] / 100).toFixed(2) }} – {{ (fitting.limits.video_price[1] / 100).toFixed(2) }}). Beside each is what it costs us.</p>
+                        <div class="grid sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                            <label v-for="e in fitting.engines" :key="e.id" class="block border border-zinc-200 p-3">
+                                <span class="block text-sm font-medium">{{ e.name }}</span>
+                                <span class="block text-xs mb-2" :class="e.ready ? 'text-zinc-500' : 'text-amber-700'">costs us about ${{ e.cost.toFixed(2) }}{{ e.ready ? '' : ' · no key on this server' }}</span>
+                                <input type="number" step="0.05" v-model="fittingVideoPrices[e.id]" class="border border-zinc-300 px-3 py-2 w-full text-sm" />
+                            </label>
+                        </div>
+                    </div>
+                    <div>
+                        <button @click="saveFitting" :disabled="savingFitting" class="bg-zinc-900 text-white px-5 py-2 text-sm disabled:opacity-50">{{ savingFitting ? 'Saving…' : 'Save' }}</button>
+                    </div>
+                    <p class="text-sm text-zinc-600">This month: <strong>{{ fitting.totals.made_this_month }}</strong> fittings and <strong>{{ fitting.totals.videos_this_month }}</strong> videos · customers paid <strong>{{ fitting.totals.taken_this_month }}</strong> · the AI cost us <strong>{{ fitting.totals.cost_this_month }}</strong>.</p>
                 </div>
             </section>
 

@@ -107,12 +107,13 @@ class OrderRefunds
             //    `pending` — paid sales already settled through a payout
             //    so we leave those alone (admin can claw back manually if
             //    needed).
+            AffiliateOwn::orderRefunded($order->id);
             $sales = AffiliateSale::where('order_id', $order->id)->get();
             foreach ($sales as $sale) {
                 if ($sale->status === 'cancelled') continue;
                 if ($sale->status === 'pending') {
                     Affiliate::where('id', $sale->affiliate_id)->update([
-                        'total_earnings' => DB::raw('GREATEST(0, total_earnings - ' . (int) $sale->commission_amount . ')'),
+                        'total_earnings' => DB::raw('CASE WHEN total_earnings > ' . (int) $sale->commission_amount . ' THEN total_earnings - ' . (int) $sale->commission_amount . ' ELSE 0 END'),   // CASE, not GREATEST(): the tests' SQLite has none
                         'updated_at'     => now(),
                     ]);
                     $affReversed += (int) $sale->commission_amount;

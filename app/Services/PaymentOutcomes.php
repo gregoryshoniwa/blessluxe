@@ -236,9 +236,10 @@ class PaymentOutcomes
             // slot id => line id, so pack slots can be linked back to the exact line
             // they became. Without this the pack↔order link is lost at checkout.
             $slotLineIds = [];
+            $paidLines = [];
 
             foreach ($items as $it) {
-                $variant = ProductVariant::with('product')->find($it['variant_id']);
+                $variant = ProductVariant::with(['product' => fn ($q) => $q->withoutGlobalScope(\App\Models\Scopes\ExclusivityScope::class)])->find($it['variant_id']);
                 if (! $variant) continue;
                 $lineId = 'line_' . Str::random(20);
                 OrderLineItem::create([
@@ -260,6 +261,8 @@ class PaymentOutcomes
                 if ($slotId = ($it['metadata']['pack_slot_id'] ?? null)) {
                     $slotLineIds[$slotId] = $lineId;
                 }
+                $paidLines[] = ['line_id' => $lineId, 'product_id' => $variant->product_id, 'title' => $variant->product?->title ?? 'Item', 'quantity' => (int) $it['quantity'],
+                    'unit_price' => (int) $it['unit_price'], 'campaign_id' => $it['metadata']['pack_campaign_id'] ?? null, 'variant_id' => $variant->id];
                 // Social proof on the card, and it has to be earned: only a paid
                 // order moves it, and a refund moves it back.
                 DB::table('products')->where('id', $variant->product_id)
@@ -279,13 +282,20 @@ class PaymentOutcomes
 
             $session->update(['order_id' => $orderId]);
 
+            // An affiliate's OWN pieces: the whole line is theirs (AffiliateOwn says when), so they take no
+            // part in commission below and earn no Bees.
+            $ownTotal = \App\Services\AffiliateOwn::record($orderId, $paidLines);
+            $ownVariants = $ownTotal > 0 ? DB::table('product_variants as v')->join('products as p', 'p.id', '=', 'v.product_id')
+                ->whereIn('v.id', array_column($paidLines, 'variant_id'))->whereNotNull('p.owner_affiliate_id')->pluck('v.id')->flip()->all() : [];
+
             // ─── Affiliate attribution ─────────────────────────────────
             // For every line tagged with an affiliate_code, accrue the
             // commission and bump the affiliate's lifetime earnings.
             // Aggregated per affiliate so a 5-line cart with the same code
             // becomes one AffiliateSale row, not five.
             // Split each attributed line into the BASE (what BLESSLUXE lists it at)
-            // and the affiliate's MARKUP. Commission is paid on the base only —
+            // and the affiliate's MARKUP. Commission is a share of the PROFIT on the
+            // base (base − the piece's cost), on single pieces and series sizes alike —
             // the affiliate already keeps the whole markup, so paying commission
             // on it as well would have the business funding an uplift it never
             // received. Lines predating storefronts carry no split, so the charged
@@ -293,7 +303,7 @@ class PaymentOutcomes
             $byCode = [];
             foreach ($items as $it) {
                 $code = $it['metadata']['affiliate_code'] ?? null;
-                if (! $code) continue;
+                if (! $code || isset($ownVariants[$it['variant_id']])) continue;
 
                 $code  = strtoupper($code);
                 $qty   = (int) $it['quantity'];
@@ -301,7 +311,8 @@ class PaymentOutcomes
                 $base  = (int) ($it['metadata']['base_price'] ?? $unit);
                 $markup = max(0, ($unit - $base)) * $qty;
 
-                $byCode[$code] ??= ['base' => 0, 'markup' => 0, 'charged' => 0];
+                $byCode[$code] ??= ['base' => 0, 'markup' => 0, 'charged' => 0, 'profit' => 0];
+                $byCode[$code]['profit']  += AffiliatePricing::profitOn($base, ProductVariant::where('id', $it['variant_id'])->value('cost_price'), $qty);
                 $byCode[$code]['base']    += $base * $qty;
                 $byCode[$code]['markup']  += $markup;
                 $byCode[$code]['charged'] += $unit * $qty;
@@ -310,7 +321,7 @@ class PaymentOutcomes
                 $affiliate = Affiliate::where('code', $code)->first();
                 if (! $affiliate) continue;
 
-                $commission = AffiliatePricing::commissionOn($totals['base'], (float) $affiliate->commission_rate);
+                $commission = AffiliatePricing::commissionOn($totals['profit'], (float) $affiliate->commission_rate);
                 // The markup is theirs in full, so a zero-commission line still
                 // pays out when they marked it up.
                 $payable = $commission + $totals['markup'];
@@ -326,6 +337,8 @@ class PaymentOutcomes
                     'commission_amount' => $payable,
                     'currency_code'     => strtolower((string) $session->currency_code),
                     'status'            => 'pending',
+                    // What the share was a share OF, and at what rate — the rate can change later.
+                    'metadata'          => ['profit_total' => $totals['profit'], 'rate' => (float) $affiliate->commission_rate, 'commission' => $commission],
                     'created_at'        => now(),
                 ]);
                 Affiliate::where('id', $affiliate->id)->update([
@@ -356,7 +369,7 @@ class PaymentOutcomes
             // they paid in bees), so customers can't loop bees → discount
             // → more bees to infinity. Skipped silently for guest orders.
             if ($session->customer_id) {
-                $earn = Bees::earnFor($total);
+                $earn = Bees::earnFor(max(0, $total - $ownTotal));
                 if ($earn > 0) {
                     Bees::credit($session->customer_id, $earn, 'order_earn', $orderId);
                 }

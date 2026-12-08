@@ -675,7 +675,7 @@ export default {
                                 <div class="flex items-center justify-between gap-3 flex-wrap">
                                     <p class="font-display text-3xl tracking-wider">{{ affiliate.code }}</p>
                                     <p class="text-[10px] tracking-widest uppercase bg-emerald-100 text-emerald-700 px-3 py-1">
-                                        {{ affiliate.commission_rate }}% commission
+                                        {{ affiliate.commission_rate }}% of the profit
                                     </p>
                                 </div>
                                 <div class="mt-4 flex items-center gap-2">

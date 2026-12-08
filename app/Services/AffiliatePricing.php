@@ -11,9 +11,15 @@ use Illuminate\Support\Facades\DB;
  * THE MONEY RULE, in one place so it can't drift:
  *
  *     customer pays  = base + markup
- *     commission     = base × rate        ← never on the markup
+ *     profit         = base − what the piece cost us   (per piece, never below 0)
+ *     commission     = profit × rate      ← a share of the PROFIT, never of the price or the markup
  *     affiliate gets = commission + markup
  *     BLESSLUXE gets = base − commission
+ *
+ * (Until Dec 2026 the commission was rate × BASE. The owner changed it to a share of
+ * the profit, on single pieces AND series: a thin-margin piece can no longer pay out
+ * more than it makes. `affiliates.commission_rate` is that share. A piece with no cost
+ * on record has no known profit and pays no commission until staff enter its cost.)
  *
  * Because commission is calculated on the BASE, BLESSLUXE receives exactly the
  * list price on every sale regardless of what an affiliate charges. That is what
@@ -44,6 +50,8 @@ class AffiliatePricing
         ];
 
         if (! $affiliate || $basePrice <= 0) return $none;
+        // An affiliate's OWN piece is sold at the price they set — nobody marks it up, not even another shop.
+        if (AffiliateOwn::ownerId($productId)) return $none;
 
         $rule = self::markupRuleFor($affiliate, $productId);
         if (! $rule) return $none;
@@ -103,15 +111,24 @@ class AffiliatePricing
     }
 
     /**
-     * Commission for an attributed line.
+     * Commission for attributed lines: the affiliate's share of their PROFIT.
      *
-     * Takes the BASE, never the charged total — the affiliate already keeps the
-     * whole markup, so paying commission on it too would have the business
-     * funding an uplift it never received.
+     * Takes the profit on the BASE price (see `profitOn`), never the charged total — the
+     * affiliate already keeps the whole markup, so paying commission on it too would have
+     * the business funding an uplift it never received.
      */
-    public static function commissionOn(int $baseTotal, float $rate): int
+    public static function commissionOn(int $profitTotal, float $rate): int
     {
-        return (int) round($baseTotal * $rate / 100);
+        return (int) round(max(0, $profitTotal) * $rate / 100);
+    }
+
+    /**
+     * What BLESSLUXE makes on a line at its base price: (base − cost) × quantity, in cents.
+     * No cost on record means the profit is not known — 0, never the whole price.
+     */
+    public static function profitOn(int $basePrice, ?int $unitCost, int $quantity = 1): int
+    {
+        return $unitCost === null ? 0 : max(0, $basePrice - $unitCost) * max(0, $quantity);
     }
 
     /**
@@ -168,11 +185,14 @@ class AffiliatePricing
     {
         if (! self::isCurated($affiliate)) return null;
 
-        return DB::table('affiliate_products')
+        $picked = DB::table('affiliate_products')
             ->where('affiliate_id', $affiliate->id)
             ->where('is_active', true)
             ->orderBy('position')
             ->pluck('product_id')
             ->all();
+
+        // Their own pieces are always part of their line — listing one IS choosing it.
+        return array_values(array_unique(array_merge(DB::table('products')->where('owner_affiliate_id', $affiliate->id)->pluck('id')->all(), $picked)));
     }
 }

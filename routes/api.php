@@ -88,6 +88,7 @@ Route::prefix('store')->group(function () {
         Route::get ('/products',                  [ProductController::class, 'index']);
         Route::post('/products/batch',            [ProductController::class, 'batch']);
         Route::get ('/site-links',                [SiteLinksController::class, 'index']);
+        Route::get ('/fitting-room',              [\App\Http\Controllers\Api\FittingRoomController::class, 'offer']);
         // What the people in a series are saying. Reading is public — a stranger
         // sent the link should see a group that's alive.
         Route::get ('/series/{code}/talk',        [SeriesTalkController::class, 'index'])->middleware('throttle:series-read');
@@ -337,6 +338,18 @@ Route::middleware('web')->prefix('account')->group(function () {
     Route::post  ('/affiliate/look/generate',     [AffiliateLookController::class, 'generate'])->middleware('throttle:6,1');
 
     // Stock requests (with photos) and the conversation they land in.
+    // An affiliate's OWN pieces and series: the quick form, their sales, the buyer's collection reference, issues.
+    Route::get ('/affiliate/own',                      [\App\Http\Controllers\Api\AffiliateOwnController::class, 'show']);
+    Route::get ('/affiliate/own/quick/series/options', [\App\Http\Controllers\Api\AffiliateOwnController::class, 'options']);
+    Route::post('/affiliate/own/quick/series',         [\App\Http\Controllers\Api\AffiliateOwnController::class, 'storeSeries'])->middleware('throttle:own-list');
+    Route::post('/affiliate/own/quick/products',       [\App\Http\Controllers\Api\AffiliateOwnController::class, 'storeProduct'])->middleware('throttle:own-list');
+    Route::post('/affiliate/own/quick/series/read',    [\App\Http\Controllers\Api\AffiliateOwnController::class, 'read'])->middleware('throttle:own-ai');
+    Route::post('/affiliate/own/quick/series/weight',  [\App\Http\Controllers\Api\AffiliateOwnController::class, 'weight'])->middleware('throttle:own-ai');
+    Route::post('/affiliate/own/quick/series/colours', [\App\Http\Controllers\Api\AffiliateOwnController::class, 'colours'])->middleware('throttle:own-ai');
+    Route::put ('/affiliate/own/pieces/{id}',          [\App\Http\Controllers\Api\AffiliateOwnController::class, 'setPiece']);
+    Route::post('/affiliate/own/claim',                [\App\Http\Controllers\Api\AffiliateOwnController::class, 'claim'])->middleware('throttle:own-claim');
+    Route::post('/affiliate/own/issues',               [\App\Http\Controllers\Api\AffiliateOwnController::class, 'openIssue'])->middleware('throttle:own-list');
+
     Route::get ('/affiliate/requests',      [AffiliateStorefrontController::class, 'requests']);
     Route::post('/affiliate/requests',      [AffiliateStorefrontController::class, 'storeRequest']);
     Route::get ('/affiliate/messages',      [AffiliateStorefrontController::class, 'messages']);
@@ -390,6 +403,20 @@ Route::middleware('web')->prefix('account')->group(function () {
     Route::post  ('/products/{handle}/like',     [ProductEngagementController::class, 'like'])->middleware('throttle:product-tap');
     Route::post  ('/products/{handle}/comments', [ProductEngagementController::class, 'comment'])->middleware('throttle:product-engage');
     Route::delete('/product-comments/{id}',      [ProductEngagementController::class, 'destroy'])->middleware('throttle:product-engage');
+
+    // The Fitting Room: the customer's own photos, and paid fittings (store credit). Each checks the session itself.
+    Route::get   ('/fitting-room',               [\App\Http\Controllers\Api\FittingRoomController::class, 'show']);
+    Route::get   ('/fitting-room/pieces',        [\App\Http\Controllers\Api\FittingRoomController::class, 'pieces'])->middleware('throttle:fitting-read');
+    Route::post  ('/fitting-room/photos',        [\App\Http\Controllers\Api\FittingRoomController::class, 'addPhoto'])->middleware('throttle:fitting-make');
+    Route::delete('/fitting-room/photos/{id}',   [\App\Http\Controllers\Api\FittingRoomController::class, 'removePhoto']);
+    Route::post  ('/fitting-room/fit',           [\App\Http\Controllers\Api\FittingRoomController::class, 'fit'])->middleware('throttle:fitting-make');
+    Route::put   ('/fitting-room/results/{id}',  [\App\Http\Controllers\Api\FittingRoomController::class, 'keep']);
+    Route::delete('/fitting-room/results/{id}',  [\App\Http\Controllers\Api\FittingRoomController::class, 'removeResult']);
+    Route::get   ('/fitting-room/results/{id}/download', [\App\Http\Controllers\Api\FittingRoomController::class, 'download']);
+    Route::post  ('/fitting-room/videos',               [\App\Http\Controllers\Api\FittingRoomController::class, 'startVideo'])->middleware('throttle:fitting-make');
+    Route::get   ('/fitting-room/videos/{id}',          [\App\Http\Controllers\Api\FittingRoomController::class, 'video'])->middleware('throttle:fitting-read');
+    Route::delete('/fitting-room/videos/{id}',          [\App\Http\Controllers\Api\FittingRoomController::class, 'removeVideo']);
+    Route::get   ('/fitting-room/videos/{id}/download', [\App\Http\Controllers\Api\FittingRoomController::class, 'downloadVideo']);
 
     Route::get   ('/my-products',      [CustomerProductController::class, 'index']);
     Route::post  ('/my-products',      [CustomerProductController::class, 'store'])->middleware('throttle:30,1440');
@@ -506,11 +533,17 @@ Route::middleware('web')->prefix('admin')->group(function () {
         Route::delete('/affiliates/{id}',            [AdminAffiliateController::class, 'destroy']);
         Route::post  ('/affiliates/{id}/payouts',    [AdminAffiliateController::class, 'markPaid']);
         // Affiliate <-> admin conversation, and the stock requests landing in it.
+        Route::get   ('/affiliate-own',              [\App\Http\Controllers\Api\AffiliateOwnController::class, 'admin']);
+        Route::put   ('/affiliate-own',              [\App\Http\Controllers\Api\AffiliateOwnController::class, 'adminUpdate']);
+        Route::post  ('/affiliate-issues',           [\App\Http\Controllers\Api\AffiliateOwnController::class, 'adminOpen']);
+        Route::put   ('/affiliate-issues/{id}',      [\App\Http\Controllers\Api\AffiliateOwnController::class, 'adminResolve']);
         Route::get   ('/affiliate-inbox',            [AdminAffiliateController::class, 'inbox']);
         // Bless Hive moderation.
         Route::get   ('/payments',                   [AdminPaymentsController::class, 'index']);
         Route::put   ('/payments',                   [AdminPaymentsController::class, 'update']);
         Route::post  ('/payments/reconcile',         [AdminPaymentsController::class, 'reconcile']);
+        Route::get   ('/fitting-room',               [\App\Http\Controllers\Api\FittingRoomController::class, 'admin']);
+        Route::put   ('/fitting-room',               [\App\Http\Controllers\Api\FittingRoomController::class, 'adminUpdate']);
         Route::get   ('/store-credit',               [AdminPaymentsController::class, 'storeCredit']);
         Route::put   ('/store-credit',               [AdminPaymentsController::class, 'updateStoreCredit']);
         Route::get   ('/hive/reports',               [AdminHiveController::class, 'reports']);

@@ -37,7 +37,19 @@ class Product extends Model
      */
     public function scopeSoldSingly($query)
     {
-        return $query->where(fn ($w) => $w->whereNull('products.metadata->created_by')->orWhere('products.metadata->created_by', '!=', 'quick_series'));
+        return $query->where(fn ($w) => $w->whereNull('products.metadata->created_by')->orWhere('products.metadata->created_by', '!=', 'quick_series'))
+            ->shopsOwn();
+    }
+
+    /**
+     * An affiliate's OWN piece is advertised in their shop only (`owner_affiliate_id`): everywhere else
+     * it is left out of whatever lists products. Opening it by its link is not blocked.
+     */
+    public function scopeShopsOwn($query)
+    {
+        $viewer = \App\Services\AffiliatePricing::viewing()?->id;
+
+        return $query->where(fn ($w) => $w->whereNull('products.owner_affiliate_id')->when($viewer, fn ($q) => $q->orWhere('products.owner_affiliate_id', $viewer)));
     }
 
     public function isSeriesOnly(): bool

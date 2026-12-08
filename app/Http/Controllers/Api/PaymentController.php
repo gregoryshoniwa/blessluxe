@@ -90,7 +90,7 @@ class PaymentController extends Controller
         // left; a gateway is only needed for the remainder.
         $reference = Payments::reference();
         $beesWanted = (int) ($data['bees_to_use'] ?? $data[self::LEGACY_POINTS_FIELD] ?? 0);
-        $preview = $beesWanted > 0 && $customer ? Bees::previewDiscount($beesWanted, $subtotal, (int) $customer->loyalty_points) : ['bees' => 0, 'discount_cents' => 0];
+        $preview = $beesWanted > 0 && $customer ? Bees::previewDiscount($beesWanted, max(0, $subtotal - \App\Services\AffiliateOwn::ownSubtotal($lines)), (int) $customer->loyalty_points) : ['bees' => 0, 'discount_cents' => 0];
         $discountCents = $preview['bees'] > 0 ? (int) $preview['discount_cents'] : 0;
 
         $total = max(0, $subtotal - $discountCents);                 // the goods: what the order is worth

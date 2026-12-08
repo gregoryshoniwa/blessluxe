@@ -69,8 +69,10 @@ export default {
                     <li><strong class="text-black">Payment providers and their banks</strong> — the order reference, the amount and, for mobile money, the phone number you pay from.</li>
                     <li><strong class="text-black">Couriers</strong> — your name, phone number and delivery address.</li>
                     <li><strong class="text-black">Our suppliers</strong> — the piece and size ordered. Never your name or contact details.</li>
+                    <li><strong class="text-black">An affiliate, when the piece you bought is their own stock and is handed to you in Zimbabwe</strong> — your first name and phone number, so they can arrange the hand-over, and only until you have collected it. Nothing else, and never for any other purchase.</li>
                     <li><strong class="text-black">Meta (WhatsApp)</strong> — messages between you and our WhatsApp number travel through WhatsApp's business service.</li>
-                    <li><strong class="text-black">Google</strong> — what you say to LUXE is processed by Google's AI service to produce the answer; and Google sign-in, if you use it.</li>
+                    <li><strong class="text-black">Google</strong> — what you say to LUXE is processed by Google's AI service to produce the answer; a photo you add to the Fitting Room is sent to the same service to check it and to make each fitting; and Google sign-in, if you use it.</li>
+                    <li><strong class="text-black">fal.ai</strong> — only if you ask the Fitting Room for a video and choose one of the engines it runs: the fitting picture the video is made from. Nothing else about you.</li>
                     <li><strong class="text-black">Our hosting and storage providers</strong> — the servers, database, file storage and email delivery this site runs on.</li>
                 </ul>
                 <p class="mt-3">Some of these companies process information outside Zimbabwe. We use established providers that commit to protecting it. We will also disclose information where a law or a court requires it.</p>

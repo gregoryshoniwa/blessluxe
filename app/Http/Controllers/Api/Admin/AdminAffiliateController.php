@@ -113,7 +113,7 @@ class AdminAffiliateController extends Controller
                         $matchedCustomer,
                         kind:      'affiliate_approved',
                         title:     'You are now a BLESSLUXE affiliate',
-                        body:      "Share code {$a->code} and earn {$a->commission_rate}% on every order.",
+                        body:      "Share code {$a->code} and earn {$a->commission_rate}% of the profit on every sale.",
                         actionUrl: "/affiliate/{$a->code}/dashboard",
                     );
                 }

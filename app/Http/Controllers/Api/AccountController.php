@@ -326,6 +326,8 @@ class AccountController extends Controller
                     'variant_id'   => $i->variant_id,
                     'title'        => $i->title,
                     'variant_title'=> $i->variant_title,
+                    // A piece handed over by one of our sellers: the buyer reads this out only once they hold it.
+                    'collection_code' => $i->metadata['collection_code'] ?? null,
                     'quantity'     => (int) $i->quantity,
                     'unit_label'   => $this->money((int) $i->unit_price),
                     'total_label'  => $this->money(((int) $i->unit_price) * ((int) $i->quantity)),

@@ -163,15 +163,21 @@ class PackController extends Controller
         // pack is never something they chose — so their shop lists none. (A
         // direct link to a pack still opens: that is someone following a link
         // they were sent, not this shop advertising it.)
+        // …unless they picked the series' piece in "My shop": then its open series are part of their line.
         $viewing = \App\Services\AffiliatePricing::viewing($request);
-        if (\App\Services\AffiliatePricing::isCurated($viewing)) {
-            return ['packs' => [], 'categories' => [], 'pagination' => null, 'hidden_by_storefront' => true];
-        }
+        $picked = \App\Services\AffiliatePricing::curatedProductIds($viewing);
 
         $open = fn () => PackCampaign::query()
             ->where('status', 'open')
             ->whereNull('deleted_at')
-            ->where(fn ($q) => $q->whereNull('expires_at')->orWhere('expires_at', '>', now()));
+            ->where(fn ($q) => $q->whereNull('expires_at')->orWhere('expires_at', '>', now()))
+            // An affiliate's own series is listed in their shop only.
+            ->where(fn ($w) => $w->whereNull('owner_affiliate_id')->when($viewing, fn ($q) => $q->orWhere('owner_affiliate_id', $viewing->id)))
+            ->when($picked !== null, fn ($q) => $q->whereHas('slots', fn ($s) => $s->whereNull('deleted_at')->whereHas('variant', fn ($v) => $v->whereIn('product_id', $picked))));
+
+        if ($picked !== null && ! $open()->exists()) {
+            return ['packs' => [], 'categories' => [], 'pagination' => null, 'hidden_by_storefront' => true];
+        }
 
         // The filter tree is built from EVERYTHING open, not from this page of
         // results — a tab must never vanish because its series are on page two.
@@ -572,6 +578,7 @@ class PackController extends Controller
     public function reserve(Request $request, string $code, string $slotId)
     {
         [$customerId, $token] = self::holder($request);
+        $seller = \App\Services\AffiliatePricing::viewing($request);
 
         $campaign = PackCampaign::where('public_code', strtoupper($code))->whereNull('deleted_at')->first();
         if (! $campaign) return response()->json(['error' => 'Pack not found.'], 404);
@@ -584,7 +591,7 @@ class PackController extends Controller
         // abort(response()->json(...)) inside the transaction throws
         // HttpResponseException — DB::transaction rolls back, Laravel's
         // exception handler renders the JSON response. No try/catch needed.
-        $result = DB::transaction(function () use ($slotId, $campaign, $customerId, $token, $request) {
+        $result = DB::transaction(function () use ($slotId, $campaign, $customerId, $token, $request, $seller) {
             $slot = PackSlot::query()
                 ->where('id', $slotId)
                 ->where('pack_campaign_id', $campaign->id)
@@ -651,7 +658,9 @@ class PackController extends Controller
                         'pack_slot_id'     => $slot->id,
                         'pack_campaign_id' => $campaign->id,
                         'pack_public_code' => $campaign->public_code,
-                    ],
+                    // Taken inside an affiliate's shop: the size is theirs to earn on (a share of its
+                    // profit, like a single piece). A series has no markup — its price is the group's.
+                    ] + ($seller ? ['affiliate_code' => $seller->code, 'base_price' => $unitPrice] : []),
                 ]);
             }
             return ['slot' => $slot->fresh()];
@@ -782,7 +791,7 @@ class PackController extends Controller
                     ->where('id', $campaignId)
                     ->where('status', '!=', 'filled')            // once, however many pay in the same second
                     ->update(['status' => 'filled', 'updated_at' => now()]);
-                if ($flipped) self::tellEveryoneItFilled($campaignId);
+                if ($flipped) { self::tellEveryoneItFilled($campaignId); \App\Services\AffiliateOwn::seriesFilled($campaignId); }
             }
         }
 

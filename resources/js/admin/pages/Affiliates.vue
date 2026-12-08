@@ -2,11 +2,12 @@
 import { api } from '../../lib/api.js';
 import { confirmDialog, toast } from '../../lib/dialog.js';
 import IconButton from '../components/IconButton.vue';
+import AffiliateOwnPanel from '../components/AffiliateOwnPanel.vue';
 import { Pencil, Trash2, Check, LoaderCircle } from 'lucide-vue-next';
 
 export default {
     name: 'AdminAffiliates',
-    components: { IconButton, Pencil, Trash2, Check, LoaderCircle },
+    components: { AffiliateOwnPanel, IconButton, Pencil, Trash2, Check, LoaderCircle },
     data() {
         return {
             affiliates: [], pagination: null, loading: true,
@@ -115,6 +116,8 @@ export default {
             <button @click="startNew" class="bg-gold text-white px-5 py-2 text-xs font-semibold tracking-[0.3em] uppercase hover:bg-gold-dark">New Affiliate</button>
         </header>
 
+        <AffiliateOwnPanel />
+
         <!-- Approval mints a code and emails the affiliate, so confirm what happened. -->
         <p v-if="notice" class="bg-emerald-50 border border-emerald-200 text-sm text-emerald-800 p-3 mb-4">{{ notice }}</p>
         <p v-if="error && !showForm" class="bg-red-50 border border-red-200 text-sm text-red-700 p-3 mb-4">{{ error }}</p>
@@ -132,7 +135,7 @@ export default {
                 <input v-model="form.first_name" placeholder="First name" class="border border-zinc-300 px-3 py-2" />
                 <input v-model="form.last_name"  placeholder="Last name"  class="border border-zinc-300 px-3 py-2" />
                 <div>
-                    <label class="block text-xs tracking-widest uppercase text-zinc-500 mb-1">Commission (%)</label>
+                    <label class="block text-xs tracking-widest uppercase text-zinc-500 mb-1" title="Their share of the PROFIT (price minus cost) on each BLESSLUXE piece or series size they sell. They also keep any markup they add.">Share of profit (%)</label>
                     <input v-model.number="form.commission_rate" type="number" step="0.5" min="0" max="100" class="w-full border border-zinc-300 px-3 py-2" />
                 </div>
                 <div>
@@ -159,7 +162,7 @@ export default {
                     <tr>
                         <th class="px-5 py-3 text-left">Code</th>
                         <th class="px-5 py-3 text-left">Owner</th>
-                        <th class="px-5 py-3 text-left">Commission</th>
+                        <th class="px-5 py-3 text-left">Share of profit</th>
                         <th class="px-5 py-3 text-left">Earnings</th>
                         <th class="px-5 py-3 text-left">Status</th>
                         <th class="px-5 py-3"></th>

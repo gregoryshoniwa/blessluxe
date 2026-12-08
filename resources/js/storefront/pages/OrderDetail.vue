@@ -96,6 +96,10 @@ export default {
                                 <p class="font-display text-sm leading-tight line-clamp-1">{{ it.title }}</p>
                                 <p v-if="it.variant_title" class="text-xs text-black/55">{{ it.variant_title }}</p>
                                 <p class="text-xs text-black/55 mt-1">Qty {{ it.quantity }} · {{ it.unit_label }} each</p>
+                                <p v-if="it.collection_code" class="text-xs mt-2 border border-gold/40 bg-gold/5 px-2 py-1.5 inline-block">
+                                    Collection reference <strong class="tracking-widest">{{ it.collection_code }}</strong>
+                                    <span class="block text-black/55">Give it only when the piece is in your hands.</span>
+                                </p>
                             </div>
                             <p class="text-sm font-medium whitespace-nowrap">{{ it.total_label }}</p>
                         </li>

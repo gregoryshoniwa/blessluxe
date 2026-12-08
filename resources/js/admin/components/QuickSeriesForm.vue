@@ -57,10 +57,17 @@ export default {
         // one from it. Either way the form opens filled in (GET /api/admin/quick/form/{id}).
         editId: { type: String, default: '' },
         copyId: { type: String, default: '' },
+        // An AFFILIATE listing their own stock uses this same form from their dashboard: `api` is where
+        // it talks to, `seller` hides what is staff's (new sub-categories, the video upload) and asks for
+        // a courier, and `aiPrice` is what each AI helper costs them.
+        api: { type: String, default: '/api/admin/quick' },
+        seller: { type: Boolean, default: false },
+        aiPrice: { type: String, default: '' },
     },
     emits: ['saved'],
     data() {
         return {
+            courierId: '',
             opts: { catalogues: [], headings: [], suppliers: [], origins: [], open_days: [], defaults: {}, reader: true },
             cat: { open: false, heading_id: '', name: '', saving: false },
             form: blank(),
@@ -150,7 +157,7 @@ export default {
     },
     async mounted() {
         try {
-            this.opts = await api.get('/api/admin/quick/series/options');
+            this.opts = await api.get(`${this.api}/series/options`);
             this.form = blank(this.opts.defaults);
         } catch { toast('Could not load the form options.', { tone: 'error' }); }
         if (this.editId || this.copyId) await this.fillFrom(this.editId || this.copyId);
@@ -225,7 +232,7 @@ export default {
         /** After the piece exists: attach its clip through the product's own video endpoint. Never fails the save. */
         async attachVideo(productId) {
             const link = this.videoLink.trim();
-            if (!this.video && !link) return;
+            if (this.seller || (!this.video && !link)) return;
             try {
                 let body;
                 if (this.video) { body = new FormData(); body.append('video', this.video.file); } else body = { youtube_url: link };
@@ -269,7 +276,7 @@ export default {
                 // Small copies: naming a colour doesn't need the detail, and it keeps the read cheap.
                 // A picture the piece already has is fetched back; a new one is still on this computer.
                 for (const p of this.photos) fd.append('photos[]', await resizeImage(p.file || new File([await (await fetch(p.url)).blob()], 'photo.jpg', { type: 'image/jpeg' }), { max: 768, quality: 0.8 }), 'photo.jpg');
-                const r = await api.post('/api/admin/quick/series/colours', fd);
+                const r = await api.post(`${this.api}/series/colours`, fd);
                 this.form.ai_cost = Math.round(((this.form.ai_cost || 0) + (r.ai_cost || 0)) * 1e5) / 1e5;
                 if (!r.colours.length) { this.colourNote = 'No separate colours could be told apart in these photos — type them in if there are any.'; return; }
                 this.form.colours = r.colours.map((c) => ({ name: c.name, photo: this.photos[c.photo]?.url || null }));
@@ -307,7 +314,7 @@ export default {
                 fd.append('description', this.form.description || '');
                 const first = this.photos.find((p) => p.file);
                 if (first) fd.append('photo', first.file);
-                const r = await api.post('/api/admin/quick/series/weight', fd);
+                const r = await api.post(`${this.api}/series/weight`, fd);
                 this.form.weight = r.weight; this.form.run_weight = '';
                 this.form.ai_cost = (this.form.ai_cost || 0) + (r.ai_cost || 0);
                 this.weightNote = `AI estimate: about ${r.weight} kg${r.why ? ` — ${r.why}` : ''} Check it against the supplier's figure if you have one.`;
@@ -320,7 +327,7 @@ export default {
             try {
                 const fd = new FormData();
                 for (const s of this.shots) fd.append('shots[]', await resizeImage(s.file, { max: 1600, quality: 0.85 }), 'shot.jpg');
-                const { draft } = await api.post('/api/admin/quick/series/read', fd);
+                const { draft } = await api.post(`${this.api}/series/read`, fd);
                 const f = this.form;
                 f.ai_cost = Math.round(((f.ai_cost || 0) + (draft.ai_cost || 0)) * 1e5) / 1e5;
                 this.lastReadCost = draft.ai_cost || 0;
@@ -409,6 +416,7 @@ export default {
                 const f = this.form;
                 for (const k of ['title', 'description', 'reference', 'cost', 'margin', 'fixed', 'single_price', 'origin', 'open_days', 'ai_cost', 'weight', 'ship_rate']) fd.append(k, f[k] ?? '');
                 fd.append('supplier', JSON.stringify(f.supplier));
+                if (this.seller && this.courierId) fd.append('courier_id', this.courierId);
                 if (this.isProduct) {
                     const sizes = this.runs[0] || [];
                     fd.append('sizes', JSON.stringify(sizes));
@@ -439,7 +447,7 @@ export default {
                     else order.push({ url: p.url });
                 }
                 if (this.editing || order.some((o) => o.url)) fd.append('photo_order', JSON.stringify(order));
-                const r = await api.post(this.editing ? `/api/admin/quick/edit/${this.editId}` : `/api/admin/quick/${this.isProduct ? 'products' : 'series'}`, fd);
+                const r = await api.post(this.editing ? `${this.api}/edit/${this.editId}` : `${this.api}/${this.isProduct ? 'products' : 'series'}`, fd);
                 if (this.editing) {
                     if (this.video) toast('Saved — now uploading the video, keep this page open…');
                     await this.attachVideo(r.product_id);
@@ -466,6 +474,10 @@ export default {
 <template>
     <div class="grid lg:grid-cols-[minmax(0,1fr)_320px] gap-y-6 gap-x-0 lg:gap-x-6 items-start">
         <div class="space-y-4 min-w-0">
+            <p v-if="seller" class="border border-gold/40 bg-gold/5 px-4 py-3 text-sm text-zinc-700">
+                This piece is yours: it shows in your shop only, BLESSLUXE sells it through its checkout, and the whole price is paid out to you.
+                Everything here can be typed in by hand for free. <template v-if="aiPrice">The AI helpers — reading a post, finding colours, estimating weight — cost <strong>{{ aiPrice }}</strong> each from your store credit.</template>
+            </p>
             <!-- 0. Read a post -->
             <section
                 :class="['border-2 border-dashed p-5 transition-colors', pasteTarget === 'shots' ? 'border-gold bg-gold/5' : 'border-zinc-300 bg-white']"
@@ -521,7 +533,7 @@ export default {
                             <option value="">— Choose —</option>
                             <option v-for="c in opts.catalogues" :key="c.id" :value="c.id">{{ c.label }}</option>
                         </select>
-                        <button v-if="!cat.open" type="button" @click="cat.open = true" class="self-start text-xs text-gold-dark underline hover:text-black">+ New sub-category</button>
+                        <button v-if="!cat.open && !seller" type="button" @click="cat.open = true" class="self-start text-xs text-gold-dark underline hover:text-black">+ New sub-category</button>
                         <div v-else class="border border-zinc-200 bg-zinc-50 p-2 flex flex-col gap-2">
                             <select v-model="cat.heading_id" class="border border-zinc-300 px-2 py-2 text-sm bg-white" aria-label="Department">
                                 <option value="">Department…</option>
@@ -572,7 +584,7 @@ export default {
                 </div>
 
                 <!-- The piece's video: one clip or a YouTube link, optional -->
-                <div class="mt-5 pt-4 border-t border-zinc-100">
+                <div v-if="!seller" class="mt-5 pt-4 border-t border-zinc-100">
                     <p class="text-xs text-zinc-600 mb-2"><span class="font-medium text-zinc-800">Video</span> (optional) — drop, paste or choose the supplier's clip, or paste a YouTube link. It plays on the product page and when a shopper hovers the card.</p>
                     <div class="flex flex-wrap items-start gap-3">
                         <div v-if="video" class="w-24">
@@ -744,6 +756,16 @@ export default {
                         <input v-model="form.supplier.phone" maxlength="40" placeholder="Phone / WhatsApp" class="border border-zinc-300 px-3 py-2 text-sm min-w-0" />
                         <input v-model="form.supplier.link" maxlength="300" placeholder="Channel or group link" class="border border-zinc-300 px-3 py-2 text-sm min-w-0" />
                     </div>
+                    <template v-if="seller">
+                        <label class="flex flex-col gap-1 mt-3">
+                            <span class="text-xs text-zinc-600">Courier you prefer for this piece</span>
+                            <select v-model="courierId" class="border border-zinc-300 px-3 py-2 text-sm bg-white">
+                                <option value="">— No preference —</option>
+                                <option v-for="c in opts.couriers || []" :key="c.id" :value="c.id">{{ c.name }}</option>
+                            </select>
+                        </label>
+                        <p class="text-[11px] text-zinc-500 mt-2">You order from and pay your supplier yourself. For an import, BLESSLUXE pays the courier from the shipping the buyer paid at checkout.</p>
+                    </template>
                 </div>
                 <div>
                     <h3 class="text-xs tracking-widest uppercase text-zinc-500 mb-3"><span class="text-gold font-semibold">6</span> · Ships from</h3>

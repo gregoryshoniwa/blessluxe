@@ -202,7 +202,7 @@ class Alerts
             $out[] = ['title' => $p->title, 'handle' => $p->handle, 'thumbnail' => $p->thumbnail, 'price_label' => self::label(self::priceOf($p))];
         }
 
-        $series = PackCampaign::query()->where('status', 'open')->whereNull('deleted_at')->where('created_at', '>', $since)
+        $series = PackCampaign::query()->where('status', 'open')->whereNull('deleted_at')->whereNull('owner_affiliate_id')->where('created_at', '>', $since)
             ->where(fn ($q) => $q->whereNull('expires_at')->orWhere('expires_at', '>', now()))
             ->when($handle !== null, fn ($q) => $q->whereHas('slots.variant.product', $in))
             ->with(['definition:id,title', 'slots.variant.product:id,thumbnail', 'slots.variant.prices' => fn ($p) => $p->where('currency_code', 'usd')])->orderByDesc('id')->limit(40)->get();

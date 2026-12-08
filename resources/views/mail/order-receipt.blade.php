@@ -36,6 +36,9 @@
                                         @if ($l->variant_title)
                                             <p style="margin:2px 0 0;font-size:12px;color:#666;">{{ $l->variant_title }}</p>
                                         @endif
+                                        @if (! empty($l->metadata['collection_code']))
+                                            <p style="margin:6px 0 0;font-size:12px;color:#000;">Collection reference: <strong style="letter-spacing:.15em;">{{ $l->metadata['collection_code'] }}</strong><br><span style="color:#666;">Give it only when the piece is in your hands.</span></p>
+                                        @endif
                                     </td>
                                     <td align="right" style="padding:14px 12px;font-size:14px;">{{ $l->quantity }}</td>
                                     <td align="right" style="padding:14px 12px;font-size:14px;">${{ number_format(($l->unit_price * $l->quantity) / 100, 2) }}</td>

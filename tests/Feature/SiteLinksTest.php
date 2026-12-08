@@ -20,13 +20,13 @@ class SiteLinksTest extends TestCase
         $links = $this->getJson('/api/store/site-links')->assertOk()->json('links');
 
         // Only what is both built and launched.
-        $this->assertSame(['series'], array_column($links['header'], 'key'));
+        $this->assertSame(['series', 'fitting'], array_column($links['header'], 'key'));
         // Returns, Contact and Terms are real pages now, so they are offered.
         $this->assertSame(['faq', 'track', 'returns', 'contact', 'terms', 'privacy'], array_column($links['help'], 'key'));
         $this->assertSame(['affiliate'], array_column($links['company'], 'key'));
 
         // The ones the SPA has no route for are not offered to anyone.
-        foreach (['hive', 'showroom', 'shipping', 'about', 'careers'] as $key) {
+        foreach (['hive', 'showroom', 'sale', 'shipping', 'about', 'careers'] as $key) {
             $this->assertFalse(SiteLinks::shows($key), $key);
         }
     }
@@ -40,13 +40,13 @@ class SiteLinksTest extends TestCase
 
         Auth::forgetGuards();
         $links = $this->getJson('/api/store/site-links')->json('links');
-        $this->assertSame(['series', 'hive'], array_column($links['header'], 'key'));
+        $this->assertSame(['series', 'hive', 'fitting'], array_column($links['header'], 'key'));
         $this->assertContains('shipping', array_column($links['help'], 'key'));
 
         // Off again, and it leaves the menu.
         $this->actingAs(User::factory()->create(), 'web')->putJson('/api/admin/site-links', ['links' => ['hive' => false]])->assertOk();
         Auth::forgetGuards();
-        $this->assertSame(['series'], array_column($this->getJson('/api/store/site-links')->json('links.header'), 'key'));
+        $this->assertSame(['series', 'fitting'], array_column($this->getJson('/api/store/site-links')->json('links.header'), 'key'));
     }
 
     #[Test]

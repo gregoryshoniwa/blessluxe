@@ -30,6 +30,10 @@ class SiteLinks
         'series'    => ['Series',              '/shop/series',    'header',  true],
         'hive'      => ['Hive',                '/hive',           'header',  false],
         'showroom'  => ['Show Room',           '/showroom',       'header',  false],
+        'fitting'   => ['Fitting Room',        '/fitting-room',   'header',  true],
+        // Sale is a heading, not a page: this only says whether the header shows it (the owner took it
+        // out of the menu when the Fitting Room went in, Dec 2026). /shop?sale=true still opens.
+        'sale'      => ['Sale',                '/shop?sale=true', 'header',  false],
 
         // Footer — help.
         'faq'       => ['FAQ',                 '/faq',            'help',    true],

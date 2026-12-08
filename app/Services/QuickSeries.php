@@ -42,8 +42,16 @@ class QuickSeries
             'ship_rate' => (float) ($raw['ship_rate'] ?? self::SHIP_RATE)];
     }
 
+    /**
+     * Set while an AFFILIATE is using the quick form for their own stock (`['affiliate_id' =>, 'courier_id' =>]`):
+     * the piece is created theirs, its supplier is kept apart from the shop's, and the shop's own form defaults
+     * are left alone. Null for staff.
+     */
+    public static ?array $seller = null;
+
     private static function remember(int $margin, float $fixed, ?int $days, ?float $shipRate = null): void
     {
+        if (self::$seller) return;
         $days ??= self::settings()['open_days'];        // a product save mustn't reset the series deadline
         $shipRate ??= self::settings()['ship_rate'];    // …nor the transport rate, when this save didn't say one
         DB::table('settings')->updateOrInsert(['key' => self::KEY], ['value' => json_encode(['margin' => $margin, 'fixed' => $fixed, 'open_days' => $days, 'ship_rate' => $shipRate]), 'updated_at' => now()]);
@@ -352,6 +360,7 @@ TXT;
                             'id'                 => 'pcam_' . Str::random(16),
                             'pack_definition_id' => $def->id,
                             'host_kind'          => 'admin',
+                            'owner_affiliate_id' => self::$seller['affiliate_id'] ?? null,
                             'public_code'        => $code,
                             'status'             => 'open',
                             'title'              => $d['title'] . ($colour ? " · {$colour['name']}" : '') . (count($runs) > 1 ? " · sizes {$run[0]}–" . end($run) : ''),
@@ -515,6 +524,8 @@ TXT;
             'status'         => $publish ? 'published' : 'draft',
             'sourcing'       => $sourcing,
             'supplier_id'    => $supplier?->id,
+            'owner_affiliate_id' => self::$seller['affiliate_id'] ?? null,
+            'default_courier_id' => self::$seller['courier_id'] ?? null,
             'origin_country' => $d['origin'] ?? null,
             'metadata'       => array_filter([
                 'created_by'            => 'quick_' . ($d['kind'] ?? 'series'),
@@ -562,8 +573,10 @@ TXT;
     {
         $s = $d['supplier'] ?? [];
         $name = trim((string) ($s['name'] ?? ''));
-        $found = ! empty($s['id']) ? Supplier::find($s['id']) : null;
-        $found ??= $name !== '' ? Supplier::whereRaw('LOWER(name) = ?', [mb_strtolower($name)])->first() : null;
+        // An affiliate's suppliers and the shop's are separate lists: neither can pick up the other's by id or name.
+        $mine = fn () => Supplier::query()->when(self::$seller, fn ($q) => $q->where('affiliate_id', self::$seller['affiliate_id']), fn ($q) => $q->whereNull('affiliate_id'));
+        $found = ! empty($s['id']) ? $mine()->where('id', $s['id'])->first() : null;
+        $found ??= $name !== '' ? $mine()->whereRaw('LOWER(name) = ?', [mb_strtolower($name)])->first() : null;
         if (! $found && $name === '') return null;
 
         $fields = array_filter([
@@ -574,6 +587,6 @@ TXT;
         ]);
         if ($found) { $found->update($fields); return $found; }
 
-        return Supplier::create(['id' => 'sup_' . Str::random(16)] + $fields);
+        return Supplier::create(['id' => 'sup_' . Str::random(16), 'affiliate_id' => self::$seller['affiliate_id'] ?? null] + $fields);
     }
 }

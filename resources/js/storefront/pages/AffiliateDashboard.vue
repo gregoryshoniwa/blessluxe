@@ -2,12 +2,13 @@
 import { api } from '../../lib/api.js';
 import { Copy, ExternalLink, Wallet, TrendingUp, Calendar, ShoppingBag, LayoutGrid, MessageCircle, Crown, Palette } from 'lucide-vue-next';
 import StorefrontBuilder from '../components/affiliate/StorefrontBuilder.vue';
+import OwnPieces from '../components/affiliate/OwnPieces.vue';
 import AffiliateInbox from '../components/affiliate/AffiliateInbox.vue';
 import ShopDesignEditor from '../components/affiliate/ShopDesignEditor.vue';
 
 export default {
     name: 'AffiliateDashboard',
-    components: { Copy, ExternalLink, Wallet, TrendingUp, Calendar, ShoppingBag, LayoutGrid, MessageCircle, Crown, StorefrontBuilder, AffiliateInbox, ShopDesignEditor, Palette },
+    components: { Copy, ExternalLink, Wallet, TrendingUp, Calendar, ShoppingBag, LayoutGrid, MessageCircle, Crown, StorefrontBuilder, OwnPieces, AffiliateInbox, ShopDesignEditor, Palette },
     data() {
         return {
             data: null, loading: true, error: '', copied: false, needsLogin: false,
@@ -124,7 +125,7 @@ export default {
                         }]"
                     >{{ data.affiliate.status }}</span>
                 </div>
-                <p class="text-sm text-black/65 mt-2">Commission rate: <strong>{{ data.affiliate.commission_rate }}%</strong></p>
+                <p class="text-sm text-black/65 mt-2">Your share: <strong>{{ data.affiliate.commission_rate }}% of the profit</strong> on every BLESSLUXE piece and series size you sell</p>
             </header>
 
             <!-- Stat tiles -->
@@ -246,6 +247,7 @@ export default {
                     </div>
                 </div>
 
+                <OwnPieces @changed="refreshStorefront" />
                 <StorefrontBuilder @changed="refreshStorefront" />
             </section>
 

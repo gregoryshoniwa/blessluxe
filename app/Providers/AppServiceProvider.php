@@ -43,6 +43,10 @@ class AppServiceProvider extends ServiceProvider
             // Starting a top-up or a voucher payment; and trying a voucher code —
             // few a minute, so codes can't be guessed at speed.
             'credit-pay' => 10, 'credit-redeem' => 6,
+            // The Fitting Room: each fitting or photo check is a paid model call.
+            'fitting-make' => 8, 'fitting-read' => 120,
+            // An affiliate's own pieces: listing, the paid AI helpers, and guesses at a collection reference.
+            'own-list' => 12, 'own-ai' => 10, 'own-claim' => 6,
         ] as $name => $perMinute) {
             \Illuminate\Support\Facades\RateLimiter::for($name, fn (\Illuminate\Http\Request $request) => \Illuminate\Cache\RateLimiting\Limit::perMinute($perMinute)
                 ->by($name . '|' . (Auth::guard('customer')->id() ?: $request->ip())));

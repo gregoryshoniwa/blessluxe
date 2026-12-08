@@ -168,7 +168,7 @@ class SearchProductsTool extends AiTool
 
     private static function openSeries()
     {
-        return \App\Models\PackCampaign::query()->where('status', 'open')->whereNull('deleted_at')
+        return \App\Models\PackCampaign::query()->where('status', 'open')->whereNull('deleted_at')->whereNull('owner_affiliate_id')
             ->where(fn ($q) => $q->whereNull('expires_at')->orWhere('expires_at', '>', now()));
     }
 

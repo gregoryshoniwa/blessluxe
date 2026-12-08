@@ -89,6 +89,11 @@ class AffiliateStorefrontController extends Controller
                     'catalogues' => $p->catalogues->pluck('name'),
                     'base_price' => $base,
                     'base_label' => '$' . number_format($base / 100, 2),
+                    // Sold only as a series: picking it puts its open series in their shop (no markup on a series).
+                    'series_only' => $p->isSeriesOnly(),
+                    // Their share of the profit on one piece at our price — null while the piece has no cost on record.
+                    'earn_label' => ($cost = $p->variants->first()?->cost_price) === null ? null
+                        : '$' . number_format(AffiliatePricing::commissionOn(AffiliatePricing::profitOn($base, (int) $cost), (float) $me->commission_rate) / 100, 2),
                     'video'      => $this->videoShape($p),
                     // Sizes and stock, shown only here — an affiliate deciding
                     // what to carry needs to know what can actually be supplied.

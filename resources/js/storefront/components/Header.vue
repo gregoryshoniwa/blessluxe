@@ -50,7 +50,8 @@ export default {
             // The department you're in stays marked — the header is the only
             // place that says so since the shop's own tabs were removed.
             const q = this.$route.path === '/shop' ? this.$route.query : null;
-            return this.headings.map((h) => ({
+            // Sale left the menu when the Fitting Room went in; staff can bring it back at /admin/content.
+            return this.headings.filter((h) => !h.is_sale || this.showsLink('sale')).map((h) => ({
                 label: h.name,
                 handle: h.handle,
                 isSale: h.is_sale,
@@ -241,6 +242,15 @@ export default {
                             </div>
                         </div>
                     </div>
+
+                    <router-link
+                        v-if="showsLink('fitting')"
+                        to="/fitting-room"
+                        active-class="text-gold"
+                        class="font-body text-sm font-medium tracking-widest uppercase py-3 text-black hover:text-gold transition-colors whitespace-nowrap"
+                    >
+                        Fitting Room
+                    </router-link>
 
                     <router-link
                         v-if="showsLink('hive')"
