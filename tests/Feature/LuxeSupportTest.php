@@ -228,4 +228,23 @@ class LuxeSupportTest extends TestCase
         $this->assertFalse($r['success']);
         $this->assertStringContainsString("isn't one of ours", $r['error']);
     }
+
+    #[Test]
+    public function she_knows_the_fitting_room_and_affiliates_own_pieces_as_they_are_switched(): void
+    {
+        // Store credit off: the Fitting Room is "opening soon", with no price to quote.
+        $k = ShopKnowledge::block();
+        $this->assertStringContainsString('opening soon', $k);
+        $this->assertStringContainsString('OWN stock is not open yet', $k);
+        $this->assertStringContainsString('share of the PROFIT', $k);
+
+        \App\Services\StoreCredit::setConfig(['enabled' => true]);
+        \App\Services\FittingRoom::setConfig(['price_cents' => 75]);
+        \App\Services\AffiliateOwn::setConfig(['enabled' => true]);
+        $k = ShopKnowledge::block();
+        $this->assertStringContainsString('Each fitting costs $0.75', $k);
+        $this->assertStringContainsString('shows the LOOK, not the exact fit', $k);
+        $this->assertStringContainsString('COLLECTION REFERENCE', $k);
+        $this->assertStringNotContainsString('costs us', $k);
+    }
 }

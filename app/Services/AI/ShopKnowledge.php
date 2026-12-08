@@ -31,7 +31,7 @@ class ShopKnowledge
         try {
             return implode("\n\n", array_filter([
                 "## HOW BLESSLUXE WORKS — the shop's own rules, read live from its settings.\nAnswer sales and support questions from this. If something isn't covered here or by a tool, say you'll check and (on WhatsApp) call ask_for_person, or point them to the contact details below. Never invent a policy, a fee, a date or a phone number.",
-                self::buying(), self::delivery(), self::paying(), self::refunds(), self::credit(), self::bees(),
+                self::buying(), self::delivery(), self::paying(), self::refunds(), self::credit(), self::fittingRoom(), self::bees(),
                 self::tracking(), self::alerts(), self::accounts(), self::affiliates(), self::contact(),
             ]));
         } catch (\Throwable $e) {
@@ -111,6 +111,33 @@ class ShopKnowledge
             . '- A voucher can also be redeemed into the holder\'s own store credit from their account.';
     }
 
+    /** The Fitting Room: what it is, what it costs today, and what LUXE must not promise about it. */
+    private static function fittingRoom(): string
+    {
+        if (! SiteLinks::shows('fitting')) return '';
+        $f = \App\Services\FittingRoom::settings();
+        if (! $f['enabled']) return "### The Fitting Room\n- The Fitting Room (/fitting-room) is closed at the moment — don't send anyone there.";
+        if (! StoreCredit::settings()['enabled']) {
+            return "### The Fitting Room\n- The Fitting Room (/fitting-room) lets an account holder see pieces on their own photo with AI. It is paid for with store credit, which is not switched on yet — so say it is opening soon, and don't promise a date.";
+        }
+        $money = fn (int $c) => \App\Services\FittingRoom::money($c);
+        $looks = implode(', ', array_column(\App\Services\FittingRoom::LOOKS, 'name'));
+        $out = "### The Fitting Room — /fitting-room\n"
+            . "- An account holder uploads a photo of themselves, chooses up to " . \App\Services\FittingRoom::MAX_PIECES . " pieces (single pieces or series pieces), and AI shows the pieces on them. Suggest it when someone is unsure how a piece would look on them — you cannot do a fitting yourself, and you never see their photos.\n"
+            . "- Each fitting costs {$money($f['price_cents'])}, paid from STORE CREDIT (topped up at /account?tab=credit). Without enough credit nothing is made. A fitting that fails is not charged; \"Try again\" is a new fitting and is charged again.\n"
+            . "- They choose the setting: {$looks}. Results can be saved, downloaded or deleted; one that isn't saved is cleared after " . \App\Services\FittingRoom::KEEP_UNSAVED_DAYS . " days.\n"
+            . "- The photo must be of the person themselves, one adult, from at least the hips up; other photos are refused. Children's pieces can't be fitted. Photos and fittings are private to their account.\n"
+            . '- Be honest about it: the picture is made by AI and shows the LOOK, not the exact fit — for size, point them to the size guide or the piece\'s sizes.';
+        $engines = array_values(array_filter(\App\Services\FittingRoom::videoEngines(), fn ($e) => $e['ready']));
+        if ($f['videos'] && $engines) {
+            $list = implode(', ', array_map(fn ($e) => "{$e['name']} {$e['price_label']}", $engines));
+            $moves = implode(', ', array_map(fn ($m) => mb_strtolower($m['name']), \App\Services\FittingRoom::MOVES));
+            $out .= "\n- A fitting can be turned into a " . \App\Services\FittingRoom::VIDEO_SECONDS . "-second VIDEO of them in the outfit ({$moves}). They choose which engine makes it, each at its own price: {$list}. It takes about two minutes, is paid from store credit when it starts, and is refunded if it can't be made. Nobody speaks in it.";
+        }
+
+        return $out;
+    }
+
     private static function bees(): string
     {
         $b = Bees::settings();
@@ -159,7 +186,23 @@ class ShopKnowledge
             . "- Anyone can apply to sell BLESSLUXE pieces through their own link: the programme is at /affiliate and the form at /affiliate/apply (they need an account). The team reviews applications.\n"
             . "- An approved affiliate gets a share code and link, a dashboard of their sales and payouts, a direct chat with the team, and can pick and price their own line and design their own shop.\n"
             . "- The commission rate is agreed personally with each affiliate — NEVER quote a percentage. An affiliate sees their own rate on their dashboard.\n"
-            . '- To an affiliate asking about a payout or a sale: their dashboard has it; anything beyond that is for the team.';
+            . "- What an affiliate earns on a BLESSLUXE piece or series size sold in their shop is a share of the PROFIT on it (not of its price), plus the whole of any markup they add themselves. A piece whose cost isn't on record earns nothing until the team enters it.\n"
+            . self::ownPieces()
+            . '- To an affiliate asking about a payout or a sale: their dashboard has it, and they tell the team where to pay in the dashboard\'s Messages; anything beyond that is for the team.';
+    }
+
+    /** Affiliates' own stock: what to tell an affiliate, and what to tell a buyer holding a collection reference. */
+    private static function ownPieces(): string
+    {
+        $o = \App\Services\AffiliateOwn::settings();
+        if (! $o['enabled']) return "- Affiliates listing their OWN stock is not open yet — don't offer it.\n";
+        $ai = \App\Services\AffiliateOwn::money($o['ai_cents']);
+
+        return "- An affiliate can also list their OWN pieces and series (dashboard → My shop → Add a piece / Add a series), naming their supplier and the courier they prefer. These show in THEIR shop only and go live at once. The whole price is paid out to them; they order from and pay their own supplier. No Bees are earned or spent on these pieces.\n"
+            . "- When that money becomes theirs: an IMPORT, when the buyer pays (BLESSLUXE keeps the shipping the buyer paid and pays the courier); a piece ALREADY IN ZIMBABWE, when the affiliate enters the buyer's collection reference in My shop; a SERIES size, when the series fills.\n"
+            . "- The form's AI helpers (reading a supplier's post, finding colours, estimating weight) cost an affiliate {$ai} a use from their store credit; everything can be typed by hand for free.\n"
+            . "- A return or refund on one of their pieces: the affiliate opens an issue on that sale in My shop and the team follows it up. The sale is held while the issue is open.\n"
+            . "- TO A BUYER: every piece is sold by BLESSLUXE, whoever supplies it — same checkout, same returns. If their order shows a 6-digit COLLECTION REFERENCE, the piece is handed over in person: they give that reference ONLY once the piece is in their hands, never before and never to anyone on the phone. You cannot see or look up a reference — it is on their order page and receipt.\n";
     }
 
     private static function contact(): string
