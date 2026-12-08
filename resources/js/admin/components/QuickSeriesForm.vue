@@ -3,6 +3,7 @@ import { api } from '../../lib/api.js';
 import { toast } from '../../lib/dialog.js';
 import { resizeImage } from '../../lib/image-resize.js';
 import { Sparkles, Upload, X, ArrowLeft, ArrowRight, Plus, Video } from 'lucide-vue-next';
+import PhotoCover from './PhotoCover.vue';
 
 const VIDEO_TYPES = ['video/mp4', 'video/webm', 'video/quicktime'];
 const YOUTUBE = /^https?:\/\/(www\.|m\.)?(youtube\.com|youtu\.be)\/\S+$/i;
@@ -48,7 +49,7 @@ function blank(defaults = {}) {
 
 export default {
     name: 'QuickSeriesForm',
-    components: { Sparkles, Upload, X, ArrowLeft, ArrowRight, Plus, Video },
+    components: { Sparkles, Upload, X, ArrowLeft, ArrowRight, Plus, Video, PhotoCover },
     props: {
         // 'series' — a size run strangers fill together; 'product' — sold piece by piece.
         mode: { type: String, default: 'series' },
@@ -65,6 +66,8 @@ export default {
             form: blank(),
             shots: [],            // screenshots for the reader: { file, url }
             photos: [],           // the product photos: { file, url }
+            covering: null,       // the photo whose logo is being covered (PhotoCover), or null
+            lastCover: [],        // where the last cover was drawn — a supplier's label is usually in the same place
             weighing: false, weightNote: '',   // the AI's rough weight for one piece
             video: null,          // the piece's one clip: { file, url }
             videoLink: '',        // …or a YouTube link instead
@@ -274,6 +277,17 @@ export default {
             } catch (e) {
                 this.colourNote = e?.payload?.error || 'The colours couldn\'t be read just now — type them in.';
             } finally { this.findingColours = false; }
+        },
+        /** The covered picture takes the original's place (and its colour, if it showed one); the original is never uploaded. */
+        covered(file, boxes) {
+            const i = this.photos.indexOf(this.covering);
+            this.covering = null;
+            if (i < 0) return;
+            const old = this.photos[i], url = URL.createObjectURL(file);
+            for (const c of this.form.colours) if (c.photo === old.url) c.photo = url;
+            if (old.file) URL.revokeObjectURL(old.url);
+            this.photos.splice(i, 1, { file, url });
+            this.lastCover = boxes;
         },
         move(list, i, by) { const [x] = list.splice(i, 1); list.splice(i + by, 0, x); },
         /** The post's own pictures are often the product photos too. */
@@ -536,12 +550,14 @@ export default {
                 @drop.prevent="onDrop('photos', $event)"
             >
                 <h3 class="text-xs tracking-widest uppercase text-zinc-500 mb-1"><span class="text-gold font-semibold">2</span> · Photos</h3>
-                <p class="text-xs text-zinc-500 mb-3">The first is the cover. Drop, paste or choose — up to 10.</p>
+                <p class="text-xs text-zinc-500 mb-3">The first is the cover. Drop, paste or choose — up to 10. A supplier's logo or label on a photo? Press "Hide a logo" on it.</p>
+                <PhotoCover v-if="covering" :photo="covering" :start="lastCover" @done="covered" @close="covering = null" />
                 <div class="flex flex-wrap gap-3">
                     <div v-for="(p, i) in photos" :key="p.url" class="w-24">
                         <div class="relative aspect-[3/4] bg-zinc-100 border border-zinc-200 overflow-hidden">
                             <img :src="p.url" alt="" class="w-full h-full object-cover object-top" />
                             <span v-if="i === 0" class="absolute top-1 left-1 bg-black/70 text-white text-[9px] tracking-widest uppercase px-1.5 py-0.5">Cover</span>
+                            <button class="absolute bottom-0 inset-x-0 bg-black/70 hover:bg-black text-white text-[10px] py-1.5" title="Cover a supplier's logo, label or price on this photo" @click.stop="covering = p">Hide a logo</button>
                         </div>
                         <div class="flex justify-between mt-1 text-zinc-500">
                             <button :disabled="i === 0" @click.stop="move(photos, i, -1)" class="w-8 h-8 inline-flex items-center justify-center hover:text-black disabled:opacity-30" aria-label="Earlier"><ArrowLeft class="w-4 h-4" /></button>
