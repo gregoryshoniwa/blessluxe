@@ -62,6 +62,8 @@ class AffiliateOwnController extends Controller
             'open_days'  => QuickSeries::OPEN_DAYS,
             // Their own sums, not the shop's last-used markup.
             'defaults'   => ['margin' => 30, 'fixed' => 0, 'open_days' => QuickSeries::settings()['open_days'], 'ship_rate' => QuickSeries::settings()['ship_rate']],
+            // Without this the form says the AI isn't set up at all (it did, the first day).
+            'reader'     => (new \App\Services\AI\GeminiService())->isConfigured(),
             'video_max_bytes' => 0,
             'couriers'   => Couriers::active()->map(fn ($c) => ['id' => $c->id, 'name' => $c->name])->values(),
         ];

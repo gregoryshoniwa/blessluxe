@@ -507,7 +507,7 @@ export default {
                     </div>
                     <button @click.stop="useShotsAsPhotos" class="self-end text-xs text-zinc-500 underline hover:text-black">Use these as the photos too</button>
                 </div>
-                <p v-if="!opts.reader" class="text-xs text-amber-700 mt-3">The AI reader isn't set up on this server (no GOOGLE_AI_API_KEY). Fill the steps by hand.</p>
+                <p v-if="!opts.reader" class="text-xs text-amber-700 mt-3">{{ seller ? 'The AI reader is not available at the moment. Fill the steps in by hand.' : "The AI reader isn't set up on this server (no GOOGLE_AI_API_KEY). Fill the steps by hand." }}</p>
                 <p v-if="lastReadCost != null" class="text-xs text-zinc-500 mt-3">
                     This read cost <strong class="text-zinc-700">{{ aiMoney(lastReadCost) }}</strong><template v-if="form.ai_cost > lastReadCost"> · {{ aiMoney(form.ai_cost) }} for this series so far</template>
                     — included in the totals on the right.

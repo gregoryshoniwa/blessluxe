@@ -85,7 +85,9 @@ class AffiliateOwnTest extends TestCase
         $this->assertSame(['aff_1', 'published'], [$p->owner_affiliate_id, $p->status]);
         $this->assertSame('aff_1', DB::table('suppliers')->where('id', $p->supplier_id)->value('affiliate_id'));
         // Staff's own supplier list doesn't pick hers up; her form lists only hers.
-        $this->assertSame(['Mbare Fabrics'], $this->jane()->getJson('/api/account/affiliate/own/quick/series/options')->json('suppliers.*.name'));
+        $opts = $this->jane()->getJson('/api/account/affiliate/own/quick/series/options')->assertOk()->json();
+        $this->assertSame(['Mbare Fabrics'], array_column($opts['suppliers'], 'name'));
+        $this->assertTrue($opts['reader'], 'the form must be told the AI reader is there, or it hides every AI button');
 
         // Not in the main shop…
         Auth::forgetGuards();
