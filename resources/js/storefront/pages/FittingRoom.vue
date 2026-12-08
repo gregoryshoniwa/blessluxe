@@ -207,9 +207,11 @@ export default {
             </div>
         </div>
 
-        <div v-else class="lg:grid lg:grid-cols-[minmax(0,1fr)_22rem] lg:gap-8">
-            <!-- The frame, and the gallery under it -->
-            <div class="min-w-0">
+        <!-- Phone: the frame, then the steps (photo → pieces → setting → fit), then what was made.
+             Desktop: the frame and what was made on the left, the steps beside them. -->
+        <div v-else class="lg:grid lg:grid-cols-[minmax(0,1fr)_22rem] lg:gap-x-8 lg:items-start">
+            <!-- The frame -->
+            <div class="min-w-0 lg:col-start-1 lg:row-start-1">
                 <div class="relative bg-cream-dark border border-black/10 flex items-center justify-center h-[62dvh] min-h-[22rem] md:h-[72dvh]">
                     <video v-if="clip" :key="clip.id" :src="clip.url" controls playsinline loop class="max-w-full max-h-full"></video>
                     <img v-else-if="shown" :src="shown" alt="" class="max-w-full max-h-full object-contain" />
@@ -252,9 +254,15 @@ export default {
                 </div>
                 <p v-if="result && !result.saved" class="mt-2 text-xs text-black/50">A fitting you don't save is cleared after two weeks.</p>
 
-                <!-- Your photos -->
-                <section class="mt-6">
-                    <h2 class="text-xs tracking-widest uppercase text-black/50 mb-2">Your photos</h2>
+            </div>
+
+            <!-- What to try on, and the button -->
+            <aside class="mt-6 lg:mt-0 min-w-0 lg:col-start-2 lg:row-start-1 lg:row-span-2">
+                <div class="border border-black/10 bg-white p-5 lg:sticky lg:top-28">
+                    <!-- 1. Your photo -->
+                <section>
+                    <h2 class="font-display tracking-widest uppercase">Your photo</h2>
+                    <p class="text-xs text-black/50 mt-1 mb-3">Choose the one to dress, or add a new one.</p>
                     <div class="flex flex-wrap gap-3">
                         <div v-for="p in photos" :key="p.id" class="relative">
                             <button @click="choosePhoto(p)" :class="['block w-20 h-[6.67rem] border-2 overflow-hidden', photoId === p.id && !result ? 'border-gold' : 'border-transparent hover:border-black/30']" :aria-pressed="photoId === p.id">
@@ -276,38 +284,7 @@ export default {
                     <p v-if="uploadError" class="mt-2 text-sm text-red-600" role="alert">{{ uploadError }}</p>
                 </section>
 
-                <!-- Your fittings -->
-                <section v-if="results.length" class="mt-8">
-                    <h2 class="text-xs tracking-widest uppercase text-black/50 mb-2">Your fittings</h2>
-                    <div class="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-6 gap-3">
-                        <button v-for="r in results" :key="r.id" @click="resultId = r.id; clipId = null" :class="['relative aspect-[3/4] border-2 overflow-hidden', resultId === r.id && !clip ? 'border-gold' : 'border-transparent hover:border-black/30']">
-                            <img :src="r.url" alt="A fitting" class="w-full h-full object-cover object-top" loading="lazy" />
-                            <BookmarkCheck v-if="r.saved" class="absolute top-1 right-1 w-4 h-4 text-white drop-shadow" />
-                        </button>
-                    </div>
-                </section>
-
-                <!-- Your videos -->
-                <section v-if="clips.length" class="mt-8">
-                    <h2 class="text-xs tracking-widest uppercase text-black/50 mb-2">Your videos</h2>
-                    <ul class="flex flex-wrap gap-3">
-                        <li v-for="c in clips" :key="c.id">
-                            <button @click="showClip(c)" :disabled="c.status !== 'ready'" :class="['w-28 h-[9.3rem] border-2 flex flex-col items-center justify-center gap-1 text-center px-2 bg-cream-dark', clipId === c.id ? 'border-gold' : 'border-transparent hover:border-black/30']">
-                                <Film :class="['w-5 h-5', c.status === 'making' ? 'text-gold animate-pulse' : 'text-black/60']" />
-                                <span class="text-[11px] tracking-widest uppercase">{{ c.status === 'making' ? 'Being made…' : c.move }}</span>
-                                <span class="text-[10px] text-black/50">{{ c.engine }} · {{ c.seconds }}s</span>
-                            </button>
-                        </li>
-                    </ul>
-                    <p v-if="makingClips.length" class="mt-2 text-xs text-black/50">A video takes about two minutes. It appears here by itself.</p>
-                </section>
-            </div>
-
-            <!-- (videos sit under the fittings, in the left column — see below) -->
-            <!-- What to try on, and the button -->
-            <aside class="mt-8 lg:mt-0 min-w-0">
-                <div class="border border-black/10 bg-white p-5 lg:sticky lg:top-28">
-                    <h2 class="font-display tracking-widest uppercase">Pieces to try on</h2>
+                    <h2 class="mt-6 pt-5 border-t border-black/10 font-display tracking-widest uppercase">Pieces to try on</h2>
                     <p class="text-xs text-black/50 mt-1">Up to {{ maxPieces }} — a top and a skirt, say.</p>
 
                     <ul class="mt-4 space-y-2">
@@ -356,6 +333,35 @@ export default {
                     </div>
                 </div>
             </aside>
+
+            <!-- What was made -->
+            <div class="min-w-0 lg:col-start-1 lg:row-start-2">
+                <!-- Your fittings -->
+                <section v-if="results.length" class="mt-8">
+                    <h2 class="text-xs tracking-widest uppercase text-black/50 mb-2">Your fittings</h2>
+                    <div class="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-6 gap-3">
+                        <button v-for="r in results" :key="r.id" @click="resultId = r.id; clipId = null" :class="['relative aspect-[3/4] border-2 overflow-hidden', resultId === r.id && !clip ? 'border-gold' : 'border-transparent hover:border-black/30']">
+                            <img :src="r.url" alt="A fitting" class="w-full h-full object-cover object-top" loading="lazy" />
+                            <BookmarkCheck v-if="r.saved" class="absolute top-1 right-1 w-4 h-4 text-white drop-shadow" />
+                        </button>
+                    </div>
+                </section>
+
+                <!-- Your videos -->
+                <section v-if="clips.length" class="mt-8">
+                    <h2 class="text-xs tracking-widest uppercase text-black/50 mb-2">Your videos</h2>
+                    <ul class="flex flex-wrap gap-3">
+                        <li v-for="c in clips" :key="c.id">
+                            <button @click="showClip(c)" :disabled="c.status !== 'ready'" :class="['w-28 h-[9.3rem] border-2 flex flex-col items-center justify-center gap-1 text-center px-2 bg-cream-dark', clipId === c.id ? 'border-gold' : 'border-transparent hover:border-black/30']">
+                                <Film :class="['w-5 h-5', c.status === 'making' ? 'text-gold animate-pulse' : 'text-black/60']" />
+                                <span class="text-[11px] tracking-widest uppercase">{{ c.status === 'making' ? 'Being made…' : c.move }}</span>
+                                <span class="text-[10px] text-black/50">{{ c.engine }} · {{ c.seconds }}s</span>
+                            </button>
+                        </li>
+                    </ul>
+                    <p v-if="makingClips.length" class="mt-2 text-xs text-black/50">A video takes about two minutes. It appears here by itself.</p>
+                </section>
+            </div>
         </div>
 
         <!-- Making a video of a fitting -->

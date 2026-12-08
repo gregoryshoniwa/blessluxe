@@ -810,10 +810,10 @@ export default {
                 <h3 class="text-xs tracking-widest uppercase text-zinc-500 mb-3"><span class="text-gold font-semibold">7</span> · Sizes and stock</h3>
                 <div class="flex flex-wrap gap-2 mb-4">
                     <button @click="form.sourcing = 'local'" :class="['px-3 py-2 text-sm border text-left', form.sourcing === 'local' ? 'border-gold bg-gold/10' : 'border-zinc-300 hover:border-zinc-500']">
-                        <span class="font-medium">In stock here</span><span class="block text-xs text-zinc-500">Counted per size · "Available now"</span>
+                        <span class="font-medium">In stock here</span><span class="block text-xs text-zinc-500">Counted per size · "Ready in a day"</span>
                     </button>
                     <button @click="form.sourcing = 'import'" :class="['px-3 py-2 text-sm border text-left', form.sourcing === 'import' ? 'border-gold bg-gold/10' : 'border-zinc-300 hover:border-zinc-500']">
-                        <span class="font-medium">Import to order</span><span class="block text-xs text-zinc-500">No stock kept · "3–5 days"</span>
+                        <span class="font-medium">Import to order</span><span class="block text-xs text-zinc-500">No stock kept · "About 7 days"</span>
                     </button>
                 </div>
                 <div class="flex flex-wrap gap-1.5 mb-3">
