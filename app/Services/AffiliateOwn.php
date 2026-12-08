@@ -39,7 +39,7 @@ use Illuminate\Support\Str;
 class AffiliateOwn
 {
     public const KEY = 'affiliate_own';
-    public const DEFAULTS = ['enabled' => false, 'ai_cents' => 10];
+    public const DEFAULTS = ['enabled' => false, 'ai_cents' => 5];
     public const LIMITS = ['ai_cents' => [1, 500]];
     public const KINDS = ['return', 'refund', 'other'];
     public const WRONG_CODES_A_DAY = 15;

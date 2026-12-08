@@ -38,7 +38,7 @@ export default {
             } catch { this.error = 'Could not load the tutorials.'; } finally { this.loading = false; }
         },
         ensure(t) {
-            if (!this.choose[t.id]) this.choose[t.id] = { formats: ['portrait'], style: 'presenter', files: [] };
+            if (!this.choose[t.id]) this.choose[t.id] = { formats: ['portrait'], style: 'presenter', engine: 'google', files: [] };
         },
         replace(t) {
             const at = this.tutorials.findIndex((x) => x.id === t.id);
@@ -79,7 +79,18 @@ export default {
             const c = this.choose[t.id];
             c.formats = c.formats.includes(f) ? c.formats.filter((x) => x !== f) : [...c.formats, f];
         },
-        cost(t) { return (this.choose[t.id]?.formats.length || 0) * t.estimate; },
+        /** The engine chosen for this tutorial, as the server described it (its cost, and why it can't be used). */
+        engineOf(t) { return (t.engines || []).find((e) => e.id === this.choose[t.id]?.engine) || null; },
+        /** Why the chosen engine can't make this one — too long for it, no key, a line that won't fit, or no picture to work from. */
+        engineProblem(t) {
+            const e = this.engineOf(t);
+            if (!e) return '';
+            if (e.problem) return e.problem;
+            if (e.one_pass && this.choose[t.id].style === 'cartoon') return `${e.name} works from a picture, and the cartoon style has none — choose Presenter or Website, or Google.`;
+
+            return '';
+        },
+        cost(t) { return (this.choose[t.id]?.formats.length || 0) * (this.engineOf(t)?.estimate ?? t.estimate); },
         async create(t) {
             const c = this.choose[t.id];
             if (!c.formats.length) { this.error = 'Choose portrait, landscape or both.'; return; }
@@ -90,6 +101,7 @@ export default {
                 const fd = new FormData();
                 for (const f of c.formats) fd.append('formats[]', f);
                 fd.append('style', c.style);
+                fd.append('engine', c.engine || 'google');
                 for (const file of c.files) fd.append('screenshots[]', file);
                 this.replace((await api.post(`/api/admin/tutorials/${t.id}/videos`, fd)).tutorial);
                 c.files = [];
@@ -202,12 +214,18 @@ export default {
                             <input type="file" multiple accept="image/jpeg,image/png,image/webp" class="mt-1 block text-sm" @change="choose[t.id].files = [...($event.target.files || [])].slice(0, 4)" />
                             <span class="block text-zinc-500 mt-0.5">The video shows these on a phone or laptop. Small text can come out blurred or changed — watch it before posting.</span>
                         </label>
-                        <p v-if="t.timing_problem" class="text-xs text-red-700">{{ t.timing_problem }}</p>
+                        <label v-if="(t.engines || []).length > 1" class="block text-xs text-zinc-600">Made by
+                            <select v-model="choose[t.id].engine" class="mt-1 block w-full sm:w-96 min-w-0 border border-zinc-300 px-3 py-2 text-sm bg-white">
+                                <option v-for="e in t.engines" :key="e.id" :value="e.id">{{ e.name }} · about {{ money(e.estimate) }}{{ e.one_pass ? ' · one pass' : (t.seconds > 15 ? ' · two parts' : '') }}{{ e.problem && e.id !== 'google' ? ' — not for this one' : '' }}</option>
+                            </select>
+                            <span class="block text-zinc-500 mt-0.5">The other engines make the whole video in one go from a picture (a stylist's portrait, or your screenshots), and each has a longest length.</span>
+                        </label>
+                        <p v-if="engineProblem(t)" class="text-xs text-red-700">{{ engineProblem(t) }}</p>
                         <div class="flex flex-wrap items-center gap-3">
-                            <button class="bg-gold text-white px-4 py-2 text-xs font-semibold tracking-widest uppercase disabled:opacity-40 inline-flex items-center gap-2" :disabled="!enabled || !!busy[t.id] || !choose[t.id].formats.length || !!t.timing_problem" @click="create(t)">
+                            <button class="bg-gold text-white px-4 py-2 text-xs font-semibold tracking-widest uppercase disabled:opacity-40 inline-flex items-center gap-2" :disabled="!enabled || !!busy[t.id] || !choose[t.id].formats.length || !!engineProblem(t)" @click="create(t)">
                                 <Clapperboard class="w-4 h-4" /> {{ busy[t.id] || 'Create' }}
                             </button>
-                            <span class="text-xs text-zinc-500">{{ t.seconds }} seconds · about {{ money(cost(t)) }}{{ t.seconds > 15 ? ' · made in two parts, about three minutes' : ' · about a minute' }}</span>
+                            <span class="text-xs text-zinc-500">{{ t.seconds }} seconds · about {{ money(cost(t)) }}{{ engineOf(t)?.one_pass ? ' · one pass, a few minutes' : (t.seconds > 15 ? ' · made in two parts, about three minutes' : ' · about a minute') }}</span>
                         </div>
                     </div>
 
@@ -216,7 +234,7 @@ export default {
                         <p class="text-xs tracking-widest uppercase text-zinc-500">Videos</p>
                         <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                             <div v-for="v in t.videos" :key="v.id" class="border border-zinc-200 p-2 text-xs">
-                                <p class="font-medium mb-1">{{ v.format === 'portrait' ? 'Portrait' : 'Landscape' }} · {{ v.style }} · {{ v.seconds }}s</p>
+                                <p class="font-medium mb-1">{{ v.format === 'portrait' ? 'Portrait' : 'Landscape' }} · {{ v.style }} · {{ v.seconds }}s<span v-if="v.engine" class="font-normal text-zinc-500"> · {{ v.engine }}</span></p>
                                 <p v-if="v.status === 'making'" class="flex items-center gap-1.5 text-zinc-600 py-6 justify-center"><RefreshCw class="w-3.5 h-3.5 animate-spin" /> {{ v.stage === 2 ? 'Making the second part…' : 'Making it…' }}</p>
                                 <video v-else-if="v.url" :src="v.url" controls playsinline preload="metadata" :class="['w-full bg-black', v.format === 'portrait' ? 'aspect-[9/16] max-h-96 object-contain' : 'aspect-video']"></video>
                                 <p v-if="v.error" :class="['mt-1', v.status === 'failed' ? 'text-red-700' : 'text-amber-800']">{{ v.error }}</p>

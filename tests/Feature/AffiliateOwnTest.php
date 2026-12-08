@@ -46,7 +46,7 @@ class AffiliateOwnTest extends TestCase
         Affiliate::create(['id' => 'aff_2', 'code' => 'TOM20', 'email' => 'tom@test.test', 'first_name' => 'Tom', 'commission_rate' => 20, 'status' => 'active']);
         DB::table('headings')->insert(['id' => 'h_w', 'name' => 'Women', 'handle' => 'women', 'created_at' => now(), 'updated_at' => now()]);
         DB::table('catalogues')->insert(['id' => 'c_w', 'heading_id' => 'h_w', 'name' => 'Dresses', 'handle' => 'dresses', 'created_at' => now(), 'updated_at' => now()]);
-        AffiliateOwn::setConfig(['enabled' => true]);
+        AffiliateOwn::setConfig(['enabled' => true, 'ai_cents' => 10]);
     }
 
     private function jane(): static { Auth::forgetGuards(); return $this->actingAs(Customer::find('cust_jane'), 'customer'); }

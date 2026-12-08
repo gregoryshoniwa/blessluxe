@@ -108,12 +108,14 @@ class AffiliateOwnController extends Controller
             return response()->json(['error' => $e->getMessage(), 'needs' => 'funds'], 402);
         }
         $failed = true;
+        QuickSeries::$seller = ['affiliate_id' => $a->id, 'courier_id' => null];   // books the AI's cost as an affiliate's use
         try {
             $r = $run();
             $failed = $r instanceof \Symfony\Component\HttpFoundation\Response && $r->getStatusCode() >= 400;
 
             return $r;
         } finally {
+            QuickSeries::$seller = null;
             if ($failed) AffiliateOwn::refundAi($a, $key);
         }
     }

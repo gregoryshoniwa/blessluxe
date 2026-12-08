@@ -65,6 +65,8 @@ class FittingRoomTest extends TestCase
         }
         $this->piece('prod_1', 'Linen dress', 'Women');
         StoreCredit::setConfig(['enabled' => true]);
+        // The tests' own prices, so the shop's defaults can change without rewriting every sum here.
+        FittingRoom::setConfig(['price_cents' => 50, 'video_prices' => ['google' => 100, 'h3' => 120, 'horse' => 200, 'seedance' => 350]]);
     }
 
     private function piece(string $id, string $title, string $heading, array $meta = []): void
@@ -282,5 +284,32 @@ class FittingRoomTest extends TestCase
         $this->assertSame(75, FittingRoom::settings()['price_cents']);
         $admin->putJson('/api/admin/fitting-room', ['video_prices' => ['seedance' => 400]])->assertOk()->assertJsonPath('settings.video_prices.seedance', 400)->assertJsonPath('settings.video_prices.h3', 120);
         $admin->putJson('/api/admin/fitting-room', ['video_prices' => ['h3' => 10]])->assertStatus(422);
+    }
+
+    #[Test]
+    public function staff_see_what_the_ai_took_in_against_what_it_cost(): void
+    {
+        $this->fund('cust_1', 400);
+        $photo = $this->photo();
+        $fit = $this->as('cust_1')->postJson('/api/account/fitting-room/fit', ['photo_id' => $photo, 'product_ids' => ['prod_1']])->json('result.id');      // paid 50c
+        $clip = $this->as('cust_1')->postJson('/api/account/fitting-room/videos', ['fitting_id' => $fit, 'engine' => 'h3', 'move' => 'turn'])->json('clip.id');   // paid $1.20
+        $this->clipDone = true;
+        $this->as('cust_1')->getJson("/api/account/fitting-room/videos/$clip")->assertJsonPath('clip.status', 'ready');
+        // A fitting that fails is refunded: no income from it.
+        $this->renders = false;
+        $this->as('cust_1')->postJson('/api/account/fitting-room/fit', ['photo_id' => $photo, 'product_ids' => ['prod_1']])->assertStatus(422);
+
+        Auth::forgetGuards();
+        $this->getJson('/api/admin/ai-profit')->assertUnauthorized();
+        $r = $this->actingAs(User::create(['name' => 'Admin', 'email' => 'admin@test.test', 'password' => bcrypt('secret')]), 'web')->getJson('/api/admin/ai-profit')->assertOk()->json();
+
+        $rows = collect($r['rows'])->keyBy('name');
+        $this->assertSame([1, '$0.50'], [$rows['Fittings (pictures)']['count'], $rows['Fittings (pictures)']['income']]);
+        $this->assertSame(['$1.20', '$0.40', '$0.80', 67], [$rows['Videos · MiniMax H3 Max Turbo']['income'], $rows['Videos · MiniMax H3 Max Turbo']['cost'], $rows['Videos · MiniMax H3 Max Turbo']['profit'], $rows['Videos · MiniMax H3 Max Turbo']['margin']]);
+        $this->assertSame('$1.70', $r['total']['income']);
+        $cost = (float) DB::table('ai_usage_logs')->where('surface', 'fitting_room')->sum('cost');
+        $this->assertEqualsWithDelta(1.70 - $cost, $r['total']['profit_value'], 0.01);
+        $this->assertCount(6, $r['by_month']);
+        $this->assertEqualsWithDelta(1.70, end($r['by_month'])['income'], 0.001);
     }
 }

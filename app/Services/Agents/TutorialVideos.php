@@ -32,9 +32,33 @@ class TutorialVideos
     public const STYLES = ['presenter', 'cartoon', 'website'];
     public const MAX_SECONDS = 25;
 
-    public static function estimate(array $tutorial): float
+    public static function estimate(array $tutorial, string $engine = 'google'): float
     {
-        return GeminiService::videoEstimate(self::seconds($tutorial));
+        $rate = Video::ENGINES[$engine]['rate'] ?? null;
+
+        return $rate === null ? GeminiService::videoEstimate(self::seconds($tutorial)) : round(self::seconds($tutorial) * $rate, 2);
+    }
+
+    /**
+     * Who can make this tutorial: Google (two parts, any style), or one of the reels' other engines
+     * through fal.ai, which make it in ONE pass — so the script must fit the engine's longest clip — and
+     * work FROM A PICTURE (a stylist's portrait for the presenter style, screenshots for the website
+     * style): the cartoon style, which has none, is Google's only.
+     */
+    public static function engines(array $tutorial): array
+    {
+        $seconds = self::seconds($tutorial);
+
+        return collect(Video::ENGINES)->map(function ($e, $id) use ($tutorial, $seconds) {
+            $fal = $id !== 'google';
+            $why = match (true) {
+                $fal && ! \App\Services\AI\Fal::configured() => 'No key for it on this server.',
+                $fal && $seconds > $e['max'] => "Makes at most {$e['max']} seconds; this script is {$seconds}.",
+                default => self::timingProblem($tutorial, $fal),
+            };
+
+            return ['id' => $id, 'name' => $e['name'], 'estimate' => self::estimate($tutorial, $id), 'one_pass' => $fal, 'problem' => $why];
+        })->values()->all();
     }
 
     /**
@@ -53,10 +77,10 @@ class TutorialVideos
     }
 
     /** Why this script's narration would NOT be said in time — null when every line fits. */
-    public static function timingProblem(array $tutorial): ?string
+    public static function timingProblem(array $tutorial, bool $onePass = false): ?string
     {
-        $split = self::split($tutorial);
         $total = self::seconds($tutorial);
+        $split = $onePass ? [$total, 0] : self::split($tutorial);
         if (! $split) return 'The video is made in two parts joined between ' . max(4, $total - 10) . ' and 15 seconds, and no scene ends there. Make one scene end in that range, so no line is split across the join.';
         [$first, $more] = $split;
         foreach (array_values((array) $tutorial['scenes']) as $n => $s) {
@@ -94,13 +118,17 @@ class TutorialVideos
      *
      * @return string the new video's id
      */
-    public static function start(array $tutorial, string $format, string $style, array $screenshots = []): string
+    public static function start(array $tutorial, string $format, string $style, array $screenshots = [], string $engine = 'google'): string
     {
-        if (! isset(self::FORMATS[$format]) || ! in_array($style, self::STYLES, true)) throw new \RuntimeException('Choose a format and a style.');
+        if (! isset(self::FORMATS[$format]) || ! in_array($style, self::STYLES, true) || ! isset(Video::ENGINES[$engine])) throw new \RuntimeException('Choose a format, a style and who makes it.');
         if ($style === 'website' && ! $screenshots) throw new \RuntimeException('The website style is made from screenshots of the shop — add at least one.');
-        if ($why = self::timingProblem($tutorial)) throw new \RuntimeException($why . ' Nothing has been paid for.');
+        $fal = $engine !== 'google';
+        $cfg = Video::ENGINES[$engine];
         $seconds = self::seconds($tutorial);
-        Agents::requireBudget(GeminiService::videoEstimate($seconds) + 0.05);
+        if ($fal && ! \App\Services\AI\Fal::configured()) throw new \RuntimeException("{$cfg['name']} has no key on this server.");
+        if ($fal && $seconds > $cfg['max']) throw new \RuntimeException("{$cfg['name']} makes at most {$cfg['max']} seconds and this script is {$seconds}. Shorten the script, or choose another engine. Nothing has been paid for.");
+        if ($why = self::timingProblem($tutorial, $fal)) throw new \RuntimeException($why . ' Nothing has been paid for.');
+        Agents::requireBudget(self::estimate($tutorial, $engine) + 0.05);
 
         $refs = [];
         foreach (array_slice($screenshots, 0, 4) as $url) if ($r = Media::asReference($url)) $refs[] = $r;
@@ -109,6 +137,29 @@ class TutorialVideos
             // face and the words agree (the first video paired a male stylist with "a woman scrolls…").
             $p = Personas::active()->sortBy(fn ($x) => [($x->gender ?? 'woman') === 'woman' ? 0 : 1, $x->last_used_at?->timestamp ?? 0])->first();
             if ($p && ($face = Media::asReference($p->portrait_url))) { $refs[] = $face; $presenter = $p; }
+        }
+        if ($fal) {
+            if (! $refs) throw new \RuntimeException("{$cfg['name']} works from a picture: approve a stylist for the presenter style, or use the website style with screenshots. The cartoon style is made by Google only. Nothing has been paid for.");
+            // Each engine names its reference pictures its own way; say what each one IS.
+            $names = [];
+            foreach ($refs as $i => $_) {
+                $isFace = isset($presenter) && $i === count($refs) - 1;
+                $names[] = sprintf($cfg['ref'], $i + 1) . ($isFace ? ' is the presenter: the exact same person, not a lookalike, in every scene' : ' is a real screenshot of the BLESSLUXE website, to be shown exactly as it is');
+            }
+            $job = \App\Services\AI\Fal::start($cfg['endpoint'], [
+                'prompt' => 'THE PICTURES: ' . implode('; ', $names) . ".\n\n" . self::prompt($tutorial, $format, $style, 0, $seconds, count($refs), $presenter ?? null),
+                $cfg['images'] => array_map(fn ($r) => "data:{$r['mime']};base64,{$r['base64']}", $refs),
+                'resolution' => $cfg['resolution'], 'aspect_ratio' => self::FORMATS[$format],
+                'duration' => $cfg['duration'] === 'string' ? (string) $seconds : $seconds,
+            ]);
+            $id = (string) Str::ulid();
+            DB::table('tutorial_videos')->insert([
+                'id' => $id, 'tutorial_id' => $tutorial['id'], 'format' => $format, 'style' => $style, 'status' => 'making', 'job' => 'fal:' . $job['id'],
+                'engine' => $engine, 'fal_job' => json_encode($job), 'stage' => 2, 'seconds' => $seconds, 'first' => $seconds,
+                'screenshots' => $screenshots ? json_encode(array_values($screenshots)) : null, 'created_at' => now(), 'updated_at' => now(),
+            ]);
+
+            return $id;
         }
         [$first] = self::split($tutorial);
 
@@ -139,6 +190,22 @@ class TutorialVideos
         try {
             $v = DB::table('tutorial_videos')->where('id', $videoId)->first();
             if ($v->status !== 'making' || ! $v->job) return $v;
+            if (($v->engine ?? 'google') !== 'google') {
+                // One pass through fal: there, or not yet, or failed. Its cost is seconds × the engine's rate.
+                $r = \App\Services\AI\Fal::status((array) json_decode((string) $v->fal_job, true));
+                if ($r['status'] === 'ready') {
+                    $cfg = Video::ENGINES[$v->engine] ?? [];
+                    $cost = round((int) $v->seconds * (float) ($cfg['rate'] ?? 0), 4);
+                    \App\Models\AiUsageLog::create(['surface' => Agents::SURFACE, 'kind' => 'video', 'model' => $cfg['endpoint'] ?? 'fal', 'units' => (int) $v->seconds, 'cost' => $cost]);
+                    $save(['url' => Media::put(self::FOLDER, 'mp4', $r['bytes']), 'cost' => $cost, 'job' => null, 'fal_job' => null, 'status' => 'ready', 'error' => null]);
+                } elseif ($r['status'] === 'failed') {
+                    $save(['job' => null, 'fal_job' => null, 'status' => 'failed', 'error' => Str::limit((string) ($r['error'] ?? 'The video could not be made.'), 300)]);
+                } elseif (\Illuminate\Support\Carbon::parse($v->updated_at)->lt(now()->subMinutes(15))) {
+                    $save(['job' => null, 'fal_job' => null, 'status' => 'failed', 'error' => 'It took too long and was given up on.']);
+                }
+
+                return DB::table('tutorial_videos')->where('id', $videoId)->first();
+            }
             GeminiService::$usageContext = ['surface' => Agents::SURFACE];
             $r = (new GeminiService())->videoStatus($v->job);
             $tutorial = Tutorials::find((string) $v->tutorial_id);

@@ -1,6 +1,7 @@
 <script>
 import { api } from '../../lib/api.js';
 import { toast, toastError } from '../../lib/dialog.js';
+import AiProfitPanel from '../components/AiProfitPanel.vue';
 
 /**
  * Payment gateways. Two tables: which gateways are ON, and which payment
@@ -9,6 +10,7 @@ import { toast, toastError } from '../../lib/dialog.js';
  */
 export default {
     name: 'AdminPayments',
+    components: { AiProfitPanel },
     data() { return { settings: null, methods: [], preview: [], recent: [], pendingCount: 0, loading: true, saving: false, reconciling: false, credit: null, creditForm: null, savingCredit: false, fitting: null, fittingPrice: 0.5, fittingOn: true, savingFitting: false, fittingVideos: true, fittingVideoPrices: {} }; },
     computed: {
         gatewayList() { return this.settings ? Object.values(this.settings.gateways) : []; },
@@ -154,6 +156,8 @@ export default {
                     </p>
                 </div>
             </section>
+
+            <AiProfitPanel />
 
             <!-- The Fitting Room -->
             <section v-if="fitting" class="bg-white border border-zinc-200 mb-6">

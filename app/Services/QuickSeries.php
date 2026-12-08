@@ -49,6 +49,12 @@ class QuickSeries
      */
     public static ?array $seller = null;
 
+    /** Where an AI call from the form is booked: staff's own use, or an affiliate's paid one (AiProfit reads it). */
+    public static function surface(): string
+    {
+        return self::$seller ? AiProfit::AFFILIATE_SURFACE : 'quick_series';
+    }
+
     private static function remember(int $margin, float $fixed, ?int $days, ?float $shipRate = null): void
     {
         if (self::$seller) return;
@@ -167,7 +173,7 @@ Reply with JSON only:
 "confidence_note" says, in one short sentence, anything you were unsure of (null if nothing).
 TXT;
 
-        GeminiService::$usageContext = ['surface' => 'quick_series'];
+        GeminiService::$usageContext = ['surface' => self::surface()];
         $spent = 0.0;                      // a retried read costs twice — both are counted
         $ask = function () use ($system, $images, &$spent) {
             GeminiService::$lastUsage = null;
@@ -258,7 +264,7 @@ For each photo that clearly shows the garment in ONE colourway, name that colour
 
 Reply with JSON only: {"colours":[{"photo": 0, "name": "Black"}]}
 TXT;
-        GeminiService::$usageContext = ['surface' => 'quick_series'];
+        GeminiService::$usageContext = ['surface' => self::surface()];
         GeminiService::$lastUsage = null;
         try {
             $raw = (new GeminiService())->generateText($system, 'Name the colour in each photo.', ['images' => $images, 'json_mode' => true, 'temperature' => 0.1]);

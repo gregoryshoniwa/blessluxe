@@ -184,7 +184,7 @@ class QuickSeriesController extends Controller
         ]);
         if (! (new GeminiService())->isConfigured()) return response()->json(['error' => 'The AI reader isn\'t set up on this server.'], 422);
         $photo = $request->file('photo');
-        GeminiService::$usageContext = ['surface' => 'quick_series'];
+        GeminiService::$usageContext = ['surface' => QuickSeries::surface()];
 
         try {
             return QuickSeries::estimateWeight($data['title'], $data['description'] ?? null,

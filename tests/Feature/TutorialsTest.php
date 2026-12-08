@@ -136,4 +136,54 @@ class TutorialsTest extends TestCase
         $this->assertCount(2, $sent['input']);                                     // the screenshot, then the words
         $this->assertStringContainsString('do not invent new screens', end($sent['input'])['text']);
     }
+
+    #[Test]
+    public function every_built_in_script_can_be_said_in_time_and_the_new_features_have_one(): void
+    {
+        foreach (Tutorials::DEFINITIONS as $key => $d) {
+            $this->assertNull(\App\Services\Agents\TutorialVideos::timingProblem($d), $key);
+        }
+        foreach (['fitting-room', 'fitting-video', 'collection-reference', 'affiliate-own'] as $key) $this->assertArrayHasKey($key, Tutorials::DEFINITIONS);
+    }
+
+    #[Test]
+    public function another_engine_makes_it_in_one_pass_from_a_picture_or_says_why_it_cannot(): void
+    {
+        config(['services.fal.key' => 'fal-test']);
+        Http::swap(new \Illuminate\Http\Client\Factory());
+        $sent = [];
+        Http::fake(function (Sent $r) use (&$sent) {
+            if (str_contains($r->url(), 'queue.fal.run')) {
+                if ($r->method() === 'POST') { $sent[] = [$r->url(), $r->data()]; return Http::response(['request_id' => 'fal_1', 'status_url' => 'https://queue.fal.run/x/requests/fal_1/status', 'response_url' => 'https://queue.fal.run/x/requests/fal_1']); }
+
+                return Http::response(str_ends_with($r->url(), '/status') ? ['status' => 'COMPLETED'] : ['video' => ['url' => 'https://v3.fal.media/files/clip.mp4']]);
+            }
+
+            return Http::response('FAL-MP4');
+        });
+        Agents::setConfig(['enabled' => true]);
+        $t = collect($this->getJson('/api/admin/tutorials')->json('tutorials'))->firstWhere('key', 'fitting-room');
+        $engines = collect($t['engines'])->keyBy('id');
+        // 22 seconds: too long for the 15-second engines, fine for Seedance (22 × $0.3024).
+        $this->assertStringContainsString('at most 15 seconds', $engines['h3']['problem']);
+        $this->assertNull($engines['seedance']['problem']);
+        $this->assertSame(6.65, $engines['seedance']['estimate']);
+
+        $shot = fn () => \Illuminate\Http\UploadedFile::fake()->image('page.png', 400, 800);
+        // No picture to work from (cartoon), or an engine it is too long for: refused before anything is paid.
+        $this->post("/api/admin/tutorials/{$t['id']}/videos", ['formats' => ['portrait'], 'style' => 'cartoon', 'engine' => 'seedance'], ['Accept' => 'application/json'])->assertStatus(422);
+        $this->post("/api/admin/tutorials/{$t['id']}/videos", ['formats' => ['portrait'], 'style' => 'website', 'engine' => 'h3', 'screenshots' => [$shot()]], ['Accept' => 'application/json'])->assertStatus(422);
+        $this->assertSame([], $sent);
+
+        $v = $this->post("/api/admin/tutorials/{$t['id']}/videos", ['formats' => ['portrait'], 'style' => 'website', 'engine' => 'seedance', 'screenshots' => [$shot()]], ['Accept' => 'application/json'])
+            ->assertOk()->json('tutorial.videos.0');
+        $this->assertSame(['making', 'Seedance 2.5 Flash'], [$v['status'], $v['engine']]);
+        $this->assertStringContainsString('seedance', $sent[0][0]);
+        $this->assertSame('22', $sent[0][1]['duration']);
+        $this->assertStringContainsString('@Image1 is a real screenshot', $sent[0][1]['prompt']);
+
+        // Collected in one go, and its cost is on the agents' books.
+        $this->getJson("/api/admin/tutorials/videos/{$v['id']}")->assertOk()->assertJsonPath('video.status', 'ready')->assertJsonPath('video.cost', 6.653);
+        $this->assertEqualsWithDelta(6.6528, (float) DB::table('ai_usage_logs')->where('surface', 'agents')->where('kind', 'video')->sum('cost'), 0.001);
+    }
 }

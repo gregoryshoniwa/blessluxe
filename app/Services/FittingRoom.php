@@ -17,7 +17,7 @@ use Illuminate\Support\Str;
  *
  * EVERY FITTING IS PAID FOR, from the customer's store credit, before the model
  * is asked — a render costs us about 8–10 cents whether or not it is liked. The
- * price is staff's (`fitting_room.price_cents`, 50 cents to begin with). A fitting
+ * price is staff's (`fitting_room.price_cents`, 25 cents to begin with — the owner wanted it enticing, not dear). A fitting
  * that fails gives the money back, once. "Try again" is a new fitting and is
  * charged again; the page says so on the button.
  *
@@ -34,8 +34,8 @@ class FittingRoom
 {
     public const KEY = 'fitting_room';
     public const SURFACE = 'fitting_room';
-    public const DEFAULTS = ['enabled' => true, 'price_cents' => 50, 'videos' => true, 'video_prices' => ['google' => 100, 'h3' => 120, 'horse' => 200, 'seedance' => 350]];
-    public const LIMITS = ['price_cents' => [10, 1000], 'video_price' => [50, 2000]];
+    public const DEFAULTS = ['enabled' => true, 'price_cents' => 25, 'videos' => true, 'video_prices' => ['google' => 60, 'h3' => 70, 'horse' => 120, 'seedance' => 250]];
+    public const LIMITS = ['price_cents' => [10, 1000], 'video_price' => [40, 2000]];
 
     /**
      * How the picture is staged — the customer's choice, all at the one price. `mine` keeps their
@@ -52,7 +52,7 @@ class FittingRoom
      * A short VIDEO made from a fitting: the same person in the same outfit, moving. Made by the engine
      * the customer chooses — Google's, or one of three through fal.ai (the reels' engines, `Video::ENGINES`)
      * — each at its own price, because each costs us differently (seconds × the engine's rate; Google ≈ 7
-     * cents a second). The default prices leave at least half as profit; staff set them at /admin/payments.
+     * cents a second). The default prices are kept low on purpose (about 40% over cost); staff set them at /admin/payments.
      * A clip takes a minute or two, so it is started, paid for, and collected when the page asks.
      */
     public const VIDEO_SECONDS = 5;

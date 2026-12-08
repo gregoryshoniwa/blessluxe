@@ -544,6 +544,7 @@ Route::middleware('web')->prefix('admin')->group(function () {
         Route::post  ('/payments/reconcile',         [AdminPaymentsController::class, 'reconcile']);
         Route::get   ('/fitting-room',               [\App\Http\Controllers\Api\FittingRoomController::class, 'admin']);
         Route::put   ('/fitting-room',               [\App\Http\Controllers\Api\FittingRoomController::class, 'adminUpdate']);
+        Route::get   ('/ai-profit',                  [\App\Http\Controllers\Api\FittingRoomController::class, 'profit']);
         Route::get   ('/store-credit',               [AdminPaymentsController::class, 'storeCredit']);
         Route::put   ('/store-credit',               [AdminPaymentsController::class, 'updateStoreCredit']);
         Route::get   ('/hive/reports',               [AdminHiveController::class, 'reports']);

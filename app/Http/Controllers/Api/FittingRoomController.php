@@ -155,6 +155,12 @@ class FittingRoomController extends Controller
         return ['settings' => FittingRoom::settings(), 'limits' => FittingRoom::LIMITS, 'engines' => FittingRoom::videoEngines(), 'totals' => FittingRoom::totals(), 'credit_on' => (bool) \App\Services\StoreCredit::settings()['enabled']];
     }
 
+    /** GET /api/admin/ai-profit?period=month|last|all — what the paid AI features took in against what the AI cost. */
+    public function profit(Request $request)
+    {
+        return \App\Services\AiProfit::report((string) $request->query('period', 'month'));
+    }
+
     public function adminUpdate(Request $request)
     {
         $d = $request->validate(['enabled' => ['sometimes', 'boolean'], 'price_cents' => ['sometimes', 'integer', 'between:' . implode(',', FittingRoom::LIMITS['price_cents'])],
