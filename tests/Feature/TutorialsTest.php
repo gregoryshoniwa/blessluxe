@@ -170,6 +170,79 @@ class TutorialsTest extends TestCase
     }
 
     #[Test]
+    public function a_person_chooses_which_stylist_presents_it_or_a_new_face(): void
+    {
+        Agents::setConfig(['enabled' => true]);
+        $png = base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==');
+        $make = fn (string $name, string $status = 'active') => \App\Models\Persona::create(['name' => $name, 'gender' => 'woman', 'look' => 'A woman of about thirty.', 'status' => $status,
+            'portrait_url' => \App\Services\Media::put('agents/personas', 'png', $png)]);
+        $tari = $make('Tari'); $rudo = $make('Rudo'); $draft = $make('Preview', 'preview');
+
+        $d = $this->getJson('/api/admin/tutorials')->assertOk()->json();
+        $this->assertSame(['Rudo', 'Tari'], array_column($d['presenters'], 'name'));    // approved ones only
+        $id = $d['tutorials'][0]['id'];
+
+        // The one chosen is the one sent, and the video says who is in it.
+        $t = $this->postJson("/api/admin/tutorials/$id/videos", ['formats' => ['portrait'], 'style' => 'presenter', 'presenter' => (string) $rudo->id])->assertOk()->json('tutorial');
+        $this->assertSame('Rudo', $t['videos'][0]['presenter']);
+        $this->assertStringContainsString('the person in the reference portrait', json_encode($this->starts()[0]));
+
+        // A new face: no portrait goes, nobody is named.
+        $before = count($this->starts());
+        $t = $this->postJson("/api/admin/tutorials/$id/videos", ['formats' => ['portrait'], 'style' => 'presenter', 'presenter' => 'none'])->assertOk()->json('tutorial');
+        $this->assertContains(null, array_column($t['videos'], 'presenter'));
+        $this->assertStringNotContainsString('the person in the reference portrait', json_encode($this->starts()[$before]));
+
+        // One that isn't approved (or doesn't exist) is refused before anything is asked for.
+        $before = count($this->starts());
+        $this->postJson("/api/admin/tutorials/$id/videos", ['formats' => ['portrait'], 'style' => 'presenter', 'presenter' => (string) $draft->id])->assertStatus(422);
+        $this->assertCount($before, $this->starts());
+    }
+
+    #[Test]
+    public function talking_to_the_camera_is_one_pass_with_an_approved_stylist_and_never_a_testimonial(): void
+    {
+        config(['services.fal.key' => 'fal-test']);
+        Http::swap(new \Illuminate\Http\Client\Factory());
+        $sent = [];
+        Http::fake(function (Sent $r) use (&$sent) {
+            if ($r->method() === 'POST') { $sent[] = [$r->url(), $r->data()]; return Http::response(['request_id' => 'fal_1', 'status_url' => 'https://queue.fal.run/x/requests/fal_1/status', 'response_url' => 'https://queue.fal.run/x/requests/fal_1']); }
+
+            return Http::response(['status' => 'IN_PROGRESS']);
+        });
+        Agents::setConfig(['enabled' => true]);
+        $id = Tutorials::all()[0]['id'];
+        $go = fn (array $with) => $this->postJson("/api/admin/tutorials/$id/videos", ['formats' => ['portrait'], 'style' => 'talking'] + $with);
+
+        // No stylist to be the face, Google, or "a new face": each refused before anything is asked for.
+        $go(['engine' => 'seedance'])->assertStatus(422);
+        $png = base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==');
+        $tari = \App\Models\Persona::create(['name' => 'Tari', 'gender' => 'woman', 'look' => 'A woman of about thirty.', 'status' => 'active', 'portrait_url' => \App\Services\Media::put('agents/personas', 'png', $png)]);
+        $go(['engine' => 'google'])->assertStatus(422);
+        $go(['engine' => 'seedance', 'presenter' => 'none'])->assertStatus(422);
+        $this->assertSame([], $sent);
+
+        // With her: one pass, her portrait goes, and SHE says the lines — no narrator.
+        $t = $go(['engine' => 'seedance', 'presenter' => (string) $tari->id])->assertOk()->json('tutorial');
+        $this->assertSame('Tari', $t['videos'][0]['presenter']);
+        $this->assertCount(1, $sent);
+        $prompt = $sent[0][1]['prompt'];
+        $this->assertCount(1, $sent[0][1]['image_urls']);
+        $this->assertStringContainsString('SPEAKS EVERY LINE TO THE CAMERA', $prompt);
+        $this->assertStringContainsString('(she says: "Wait. Don\'t send that money yet.")', $prompt);
+        $this->assertStringNotContainsString('does NOT speak', $prompt);
+        $this->assertStringNotContainsString('narration', $prompt);
+
+        // She is AI: a script that has her vouch from experience is refused. No built-in script does.
+        foreach (Tutorials::DEFINITIONS as $key => $d) $this->assertFalse(\App\Services\Agents\Guard::testimonial(implode(' ', array_column($d['scenes'], 'voice'))), $key);
+        $scenes = Tutorials::find($id)['scenes'];
+        $scenes[1]['voice'] = 'I ordered mine last week.';
+        Tutorials::update($id, ['scenes' => $scenes]);
+        $go(['engine' => 'seedance', 'presenter' => (string) $tari->id])->assertStatus(422);
+        $this->assertCount(1, $sent);
+    }
+
+    #[Test]
     public function another_engine_makes_it_in_one_pass_from_a_picture_or_says_why_it_cannot(): void
     {
         config(['services.fal.key' => 'fal-test']);

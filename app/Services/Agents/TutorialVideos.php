@@ -13,6 +13,8 @@ use Illuminate\Support\Str;
  * Makes a tutorial into a video: portrait (9:16, Reels/TikTok/Shorts) or
  * landscape (16:9, YouTube), in one of three styles —
  *
+ *   talking    the presenter TALKS TO THE CAMERA, lip-synced, like a creator on her phone — the
+ *              reels' other engines only (one pass), and only with an approved stylist's face
  *   presenter  a real-looking presenter (the shop's approved stylist when there
  *              is one) shows and gestures while a NARRATOR speaks the script;
  *              they don't lip-sync, which the video model can't do reliably.
@@ -32,7 +34,7 @@ class TutorialVideos
 {
     public const FOLDER = 'agents/tutorials';
     public const FORMATS = ['portrait' => '9:16', 'landscape' => '16:9'];
-    public const STYLES = ['presenter', 'cartoon', 'website'];
+    public const STYLES = ['presenter', 'talking', 'cartoon', 'website'];
     public const MAX_SECONDS = 30;
     /** Google: the first part, and each part added to it. */
     public const FIRST_PART = 15;
@@ -145,15 +147,33 @@ class TutorialVideos
     }
 
     /**
+     * Who can present one: the approved stylists (see Personas — invented people, or an AI-made
+     * model the owner uploaded; never a real person).
+     *
+     * @return list<array{id: string, name: string, gender: string, portrait: string}>
+     */
+    public static function presenters(): array
+    {
+        return Personas::active()->sortBy('name')->map(fn ($p) => ['id' => (string) $p->id, 'name' => (string) $p->name, 'gender' => (string) ($p->gender ?? 'woman'), 'portrait' => (string) $p->portrait_url])->values()->all();
+    }
+
+    /**
      * Begin one video. $screenshots are our own stored image addresses (website style).
      *
      * @return string the new video's id
      */
-    public static function start(array $tutorial, string $format, string $style, array $screenshots = [], string $engine = 'google'): string
+    public static function start(array $tutorial, string $format, string $style, array $screenshots = [], string $engine = 'google', ?string $presenterId = null): string
     {
         if (! isset(self::FORMATS[$format]) || ! in_array($style, self::STYLES, true) || ! isset(Video::ENGINES[$engine])) throw new \RuntimeException('Choose a format, a style and who makes it.');
         if ($style === 'website' && ! $screenshots) throw new \RuntimeException('The website style is made from screenshots of the shop — add at least one.');
         $fal = $engine !== 'google';
+        $talking = $style === 'talking';
+        // On-camera speech from a picture is what the one-pass engines do; Google only lip-syncs when
+        // extending a clip it made. And she speaks with a face that is an approved stylist's.
+        if ($talking && ! $fal) throw new \RuntimeException('Talking to the camera is made by the other engines (MiniMax, Happy Horse, Seedance) — choose one under "Made by". Nothing has been paid for.');
+        if ($talking && $presenterId === 'none') throw new \RuntimeException('Talking to the camera needs one of your approved stylists — choose who presents it. Nothing has been paid for.');
+        // She is AI: what she SAYS on camera is never a testimonial.
+        if ($talking && Guard::testimonial(implode(' ', array_column((array) $tutorial['scenes'], 'voice')))) throw new \RuntimeException('The script has her vouch from experience (buying, wearing or recommending it). The presenter is AI — she can explain the shop, not review it. Change that line. Nothing has been paid for.');
         $cfg = Video::ENGINES[$engine];
         $seconds = self::seconds($tutorial);
         if ($fal && ! \App\Services\AI\Fal::configured()) throw new \RuntimeException("{$cfg['name']} has no key on this server.");
@@ -163,12 +183,23 @@ class TutorialVideos
 
         $refs = [];
         foreach (array_slice($screenshots, 0, 4) as $url) if ($r = Media::asReference($url)) $refs[] = $r;
-        if ($style === 'presenter') {
+        if ($style === 'presenter' || $talking) {
             // The scripts are written with a woman presenter ("she"): a woman stylist first, so the
             // face and the words agree (the first video paired a male stylist with "a woman scrolls…").
-            $p = Personas::active()->sortBy(fn ($x) => [($x->gender ?? 'woman') === 'woman' ? 0 : 1, $x->last_used_at?->timestamp ?? 0])->first();
+            // A person may choose WHO presents it (an approved stylist), or nobody in particular
+            // ('none': the model invents a presenter); with no choice, the stylists take turns.
+            if ($presenterId === 'none') {
+                $p = null;
+            } elseif ($presenterId) {
+                $p = Personas::active()->firstWhere('id', $presenterId);
+                if (! $p) throw new \RuntimeException('That stylist is not approved any more — choose another presenter. Nothing has been paid for.');
+            } else {
+                $p = Personas::active()->sortBy(fn ($x) => [($x->gender ?? 'woman') === 'woman' ? 0 : 1, $x->last_used_at?->timestamp ?? 0])->first();
+            }
             if ($p && ($face = Media::asReference($p->portrait_url))) { $refs[] = $face; $presenter = $p; }
+            elseif ($p && $presenterId) throw new \RuntimeException("{$p->name}'s portrait could not be read — choose another presenter. Nothing has been paid for.");
         }
+        if ($talking && ! isset($presenter)) throw new \RuntimeException('Talking to the camera needs an approved stylist to be the face — approve or upload one on the Marketing agents page. Nothing has been paid for.');
         if ($fal) {
             if (! $refs) throw new \RuntimeException("{$cfg['name']} works from a picture: approve a stylist for the presenter style, or use the website style with screenshots. The cartoon style is made by Google only. Nothing has been paid for.");
             // Each engine names its reference pictures its own way; say what each one IS.
@@ -186,7 +217,7 @@ class TutorialVideos
             $id = (string) Str::ulid();
             DB::table('tutorial_videos')->insert([
                 'id' => $id, 'tutorial_id' => $tutorial['id'], 'format' => $format, 'style' => $style, 'status' => 'making', 'job' => 'fal:' . $job['id'],
-                'engine' => $engine, 'fal_job' => json_encode($job), 'stage' => 2, 'seconds' => $seconds, 'first' => $seconds,
+                'engine' => $engine, 'fal_job' => json_encode($job), 'stage' => 2, 'seconds' => $seconds, 'first' => $seconds, 'presenter' => isset($presenter) ? $presenter->name : null,
                 'screenshots' => $screenshots ? json_encode(array_values($screenshots)) : null, 'created_at' => now(), 'updated_at' => now(),
             ]);
 
@@ -204,7 +235,7 @@ class TutorialVideos
         $id = (string) Str::ulid();
         DB::table('tutorial_videos')->insert([
             'id' => $id, 'tutorial_id' => $tutorial['id'], 'format' => $format, 'style' => $style, 'status' => 'making', 'job' => $job,
-            'stage' => 1, 'seconds' => $seconds, 'first' => $first, 'cuts' => json_encode($cuts), 'screenshots' => $screenshots ? json_encode(array_values($screenshots)) : null,
+            'stage' => 1, 'seconds' => $seconds, 'first' => $first, 'cuts' => json_encode($cuts), 'presenter' => isset($presenter) ? $presenter->name : null, 'screenshots' => $screenshots ? json_encode(array_values($screenshots)) : null,
             'created_at' => now(), 'updated_at' => now(),
         ]);
 
@@ -301,19 +332,23 @@ class TutorialVideos
     public static function prompt(array $t, string $format, string $style, int $from, int $to, int $images = 0, $presenter = null, bool $continuing = false): string
     {
         $scenes = array_values(array_filter((array) $t['scenes'], fn ($s) => (int) $s['to'] > $from && (int) $s['from'] < $to));
-        $lines = implode("\n", array_map(fn ($s) => '[' . max(0, (int) $s['from'] - $from) . '-' . (min($to, (int) $s['to']) - $from) . 's] ' . trim($s['visual']) . (trim((string) ($s['voice'] ?? '')) !== '' && (int) $s['from'] >= $from ? ' (narration: "' . \App\Services\AI\AiConfig::spoken(trim($s['voice'])) . '")' : ''), $scenes));
+        $lines = implode("\n", array_map(fn ($s) => '[' . max(0, (int) $s['from'] - $from) . '-' . (min($to, (int) $s['to']) - $from) . 's] ' . trim($s['visual']) . (trim((string) ($s['voice'] ?? '')) !== '' && (int) $s['from'] >= $from ? ' (' . ($style === 'talking' ? 'she says' : 'narration') . ': "' . \App\Services\AI\AiConfig::spoken(trim($s['voice'])) . '")' : ''), $scenes));
         // Only lines whose scene STARTS in this part are said here, so nothing is said twice.
         $voice = self::voiceOf($t, $from, $to);
         $pacing = $voice !== '' ? ' ' . Speech::pacing($voice, $to - $from, $continuing ? 0.3 : Speech::LEAD) . ' Each line is said during its own scene.' : '';
         $shape = $format === 'portrait' ? 'Vertical 9:16, framed for a phone screen (Reels, TikTok, Shorts).' : 'Landscape 16:9, framed for YouTube, with room on both sides.';
+        $their = ($presenter->gender ?? 'woman') === 'man' ? 'his' : 'her';
         $look = match ($style) {
+            'talking' => "A 100% photorealistic creator video, filmed the way a real person films herself for followers: selfie-style on the phone's front camera at arm's length or propped up (the phone that is filming is never seen), handheld, natural daylight, at home or in a bright boutique. The presenter is the person in the reference portrait — the exact same person, not a lookalike, the same face, skin tone, hair and build in every shot; the reference may be a sheet of several views: take ONLY who the person is from it, never its layout, text or clothing. Wherever the scenes say \"a woman\", \"she\", \"a man\" or \"he\", it means THIS presenter. THE PRESENTER SPEAKS EVERY LINE TO THE CAMERA: looking straight into the lens, face and mouth fully visible, {$their} lips moving in perfect sync with the words, with real expressions and small natural gestures — never stiff, never posed. When a scene cuts away to something else (a screen, a hand, a parcel), the same voice simply carries on over it and the video comes back to {$their} face.",
             'cartoon' => 'A bright, friendly, premium 2D/3D animated explainer in a clean modern style — rounded shapes, soft shadows, smooth motion — in the brand colours gold, cream and black, with warm Zimbabwean characters (adults only). Playful, clear and easy to follow.',
             'website' => 'A clean, modern product-demo look: the reference screenshots are the BLESSLUXE website, shown on a phone screen held in a hand (portrait) or a laptop on a tidy desk (landscape) in soft daylight. Scroll and tap through them smoothly, zooming gently into the part being explained. Keep the screenshots exactly as they are — do not invent new screens, buttons or words.',
             default => 'A 100% photorealistic, warm, premium brand film: a friendly, stylish Zimbabwean presenter' . ($presenter ? ' — the person in the reference portrait, the same face throughout; wherever the scenes say "a woman", "she", "a man" or "he", it means THIS presenter —' : '') . ' in a bright, elegant boutique or studio, explaining with natural gestures, holding a phone, pointing, smiling at the camera. Soft cinematic light, smooth camera moves, shallow depth of field. The presenter does NOT speak on camera — their lips do not move; the voice is a narrator.',
         };
-        $sound = $voice !== ''
+        $sound = $voice !== '' && $style === 'talking'
+            ? "SOUND: ONE voice — the presenter's own, the person on screen, the same from the first second to the last — talking the way a creator talks to followers, with a soft Southern African English accent: lively, warm, a smile in the voice, real ups and downs. Not an announcer, never flat or robotic. The first line lands hard, like stopping a friend in the street; a beat after a question; the last line bright and inviting. The words are exactly: \"" . \App\Services\AI\AiConfig::spoken($voice) . "\"{$pacing} " . \App\Services\AI\AiConfig::SAY_NAME . " Under it only the quiet of the room, or very low, light instrumental music. No other voices, no singing."
+            : ($voice !== ''
             ? "SOUND: ONE voice, the same from the first second to the last — a young Zimbabwean woman talking the way she would to a friend, with a soft Southern African English accent: lively, warm, a smile in her voice, real ups and downs. NOT an announcer, not a read-out list, never flat or robotic. She lands the first line hard, like she has just stopped you in the street; she pauses for a beat after a question; she leans on the one word that matters in each line; the last line is bright and inviting. She says: \"" . \App\Services\AI\AiConfig::spoken($voice) . "\"{$pacing} " . \App\Services\AI\AiConfig::SAY_NAME . " Under it, light, upbeat, modern instrumental music at a low level. No other voices, no singing."
-            : 'SOUND: the same light, upbeat instrumental music continues. No voices.';
+            : 'SOUND: the same light, upbeat instrumental music continues. No voices.');
         // Made-up apps with garbled words were the most visible fault of the first video: unless the
         // screens ARE the point (website style, from real screenshots), a screen shows no writing.
         $screens = $style === 'website' ? '' : 'Any phone or laptop screen shows only a soft blur of gold and cream shapes — never readable words, numbers, buttons or logos.';

@@ -69,6 +69,15 @@ class Guard
     }
 
     /** The free checks. Safe to run on every save. */
+    /**
+     * Words that have an AI person vouch from experience — buying, owning, wearing, recommending.
+     * Anything an AI face SAYS on camera goes through this (influencer reels, talking tutorials).
+     */
+    public static function testimonial(string $said): bool
+    {
+        return (bool) preg_match('/\b(i|we)\s+(just\s+)?(bought|ordered|purchased|got mine|received mine|have been wearing|wore|tested|tried it last|love mine)\b|\bmy (order|purchase|delivery)\b|\bthe (whole )?process was\b|\b(i|i\'d|i would) (highly )?recommend\b/i', $said);
+    }
+
     public static function rules(ContentItem $item): array
     {
         $issues = [];
@@ -104,7 +113,7 @@ class Guard
         }
         if (! $item->image_url) $issues[] = 'There is no picture for this post.';
         // An AI person never gives a testimonial: no claim of buying, owning, wearing or reviewing it.
-        if (preg_match('/\b(i|we)\s+(just\s+)?(bought|ordered|purchased|got mine|received mine|have been wearing|wore|tested|tried it last|love mine)\b|\bmy (order|purchase|delivery)\b|\bthe (whole )?process was\b|\b(i|i\'d|i would) (highly )?recommend\b/i', (string) $item->reel_talk)) {
+        if (self::testimonial((string) $item->reel_talk)) {
             $issues[] = 'The influencer line sounds like a personal testimonial (buying, owning, wearing or recommending it). The stylist is AI — she can present the piece, not vouch for it from experience.';
         }
 

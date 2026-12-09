@@ -20,7 +20,7 @@ class AdminTutorialsController extends Controller
     public function index()
     {
         return ['tutorials' => array_map(fn ($t) => self::shape($t), Tutorials::all()), 'enabled' => Agents::settings()['enabled'], 'left' => round(Agents::left(), 2),
-            'channels' => \App\Services\Agents\TutorialPosts::channels()];
+            'channels' => \App\Services\Agents\TutorialPosts::channels(), 'presenters' => TutorialVideos::presenters()];
     }
 
     /** PUT /api/admin/tutorials/{id} — staff edit a script. */
@@ -62,6 +62,7 @@ class AdminTutorialsController extends Controller
             'formats.*'     => [Rule::in(array_keys(TutorialVideos::FORMATS))],
             'style'         => ['required', Rule::in(TutorialVideos::STYLES)],
             'engine'        => ['nullable', Rule::in(array_keys(\App\Services\Agents\Video::ENGINES))],
+            'presenter'     => ['nullable', 'string', 'max:40'],        // a stylist's id, 'none', or nothing (they take turns)
             'screenshots'   => ['nullable', 'array', 'max:4'],
             'screenshots.*' => ['file', 'image', 'mimes:jpg,jpeg,png,webp', 'max:8192'],
         ]);
@@ -71,7 +72,7 @@ class AdminTutorialsController extends Controller
 
         $made = [];
         try {
-            foreach (array_unique($data['formats']) as $format) $made[] = TutorialVideos::start($t, $format, $data['style'], $shots, $data['engine'] ?? 'google');
+            foreach (array_unique($data['formats']) as $format) $made[] = TutorialVideos::start($t, $format, $data['style'], $shots, $data['engine'] ?? 'google', $data['presenter'] ?? null);
         } catch (OutOfBudget $e) {
             if (! $made) foreach ($shots as $s) Media::delete($s);
             return response()->json(['error' => $e->getMessage() . ' Raise the cap on the Marketing agents page.'] + ['tutorial' => self::shape(Tutorials::find($id))], 422);
@@ -177,7 +178,7 @@ class AdminTutorialsController extends Controller
 
     private static function videoShape(object $v): array
     {
-        return ['id' => $v->id, 'format' => $v->format, 'style' => $v->style, 'status' => $v->status, 'engine' => \App\Services\Agents\Video::ENGINES[$v->engine ?? 'google']['name'] ?? 'Google Omni', 'stage' => (int) $v->stage, 'seconds' => (int) $v->seconds,
+        return ['id' => $v->id, 'format' => $v->format, 'style' => $v->style, 'status' => $v->status, 'engine' => \App\Services\Agents\Video::ENGINES[$v->engine ?? 'google']['name'] ?? 'Google Omni', 'stage' => (int) $v->stage, 'seconds' => (int) $v->seconds, 'presenter' => $v->presenter ?? null,
             'url' => $v->url, 'error' => $v->error, 'cost' => round((float) $v->cost, 3), 'posts' => (object) \App\Services\Agents\TutorialPosts::posts((string) $v->id), 'made_at' => \Illuminate\Support\Carbon::parse($v->created_at)->toIso8601String()];
     }
 }

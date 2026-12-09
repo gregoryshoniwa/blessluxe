@@ -21,6 +21,7 @@ import TikTokPost from '../components/TikTokPost.vue';
 
 const STYLES = [
     { id: 'presenter', label: 'Presenter', hint: 'A real-looking presenter (your stylist, if you have one) shows it while a narrator explains.' },
+    { id: 'talking', label: 'Talks to camera', hint: 'Your stylist says the script herself, to the camera, like a creator on her phone. Made by the other engines only.' },
     { id: 'cartoon', label: 'Cartoon', hint: 'A bright animated explainer in the brand colours.' },
     { id: 'website', label: 'The website', hint: 'Your own screenshots on a phone or laptop, scrolled and tapped. Add 1–4 screenshots.' },
 ];
@@ -31,7 +32,7 @@ export default {
     data() {
         return { tutorials: [], enabled: true, left: 0, loading: true, error: '', note: '', open: {}, editing: {}, choose: {}, busy: {}, timers: {}, STYLES,
             // Posting: the channels' connections, the one open posting panel, and what is being sent.
-            channels: null, posting: null, sending: '', postError: '', postTimers: {}, showSetup: false };
+            channels: null, presenters: [], posting: null, sending: '', postError: '', postTimers: {}, showSetup: false };
     },
     mounted() {
         this.load();
@@ -50,12 +51,12 @@ export default {
             this.loading = true;
             try {
                 const d = await api.get('/api/admin/tutorials');
-                this.tutorials = d.tutorials; this.enabled = d.enabled; this.left = d.left; this.channels = d.channels;
+                this.tutorials = d.tutorials; this.enabled = d.enabled; this.left = d.left; this.channels = d.channels; this.presenters = d.presenters || [];
                 for (const t of this.tutorials) { this.ensure(t); this.watch(t); t.videos.forEach((v) => this.watchPosts(v)); }
             } catch { this.error = 'Could not load the tutorials.'; } finally { this.loading = false; }
         },
         ensure(t) {
-            if (!this.choose[t.id]) this.choose[t.id] = { formats: ['portrait'], style: 'presenter', engine: 'google', files: [] };
+            if (!this.choose[t.id]) this.choose[t.id] = { formats: ['portrait'], style: 'presenter', engine: 'google', presenter: '', files: [] };
         },
         replace(t) {
             const at = this.tutorials.findIndex((x) => x.id === t.id);
@@ -103,6 +104,11 @@ export default {
             const e = this.engineOf(t);
             if (!e) return '';
             if (e.problem) return e.problem;
+            if (this.choose[t.id].style === 'talking') {
+                if (!e.one_pass) return 'Talking to the camera is made by the other engines — choose MiniMax, Happy Horse or Seedance under "Made by". A full 30-second script fits Seedance only.';
+                if (!this.presenters.length) return 'Talking to the camera needs an approved stylist to be the face — add or upload one on the Marketing agents page.';
+                if (this.choose[t.id].presenter === 'none') return 'Talking to the camera needs one of your stylists — choose who presents it.';
+            }
             if (e.one_pass && this.choose[t.id].style === 'cartoon') return `${e.name} works from a picture, and the cartoon style has none — choose Presenter or Website, or Google.`;
 
             return '';
@@ -119,6 +125,7 @@ export default {
                 for (const f of c.formats) fd.append('formats[]', f);
                 fd.append('style', c.style);
                 fd.append('engine', c.engine || 'google');
+                if (['presenter', 'talking'].includes(c.style) && c.presenter) fd.append('presenter', c.presenter);
                 for (const file of c.files) fd.append('screenshots[]', file);
                 this.replace((await api.post(`/api/admin/tutorials/${t.id}/videos`, fd)).tutorial);
                 c.files = [];
@@ -296,11 +303,32 @@ export default {
                                 {{ f === 'portrait' ? 'Portrait 9:16 · Reels, TikTok, Shorts' : 'Landscape 16:9 · YouTube' }}
                             </button>
                         </div>
-                        <div class="grid gap-2 sm:grid-cols-3">
+                        <div class="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
                             <label v-for="s in STYLES" :key="s.id" :class="['border px-3 py-2 text-sm cursor-pointer', choose[t.id].style === s.id ? 'border-gold bg-gold/5' : 'border-zinc-300 hover:bg-zinc-50']">
                                 <span class="flex items-center gap-2 font-medium"><input v-model="choose[t.id].style" type="radio" :value="s.id" class="w-4 h-4" /> {{ s.label }}</span>
                                 <span class="block text-xs text-zinc-500 mt-0.5">{{ s.hint }}</span>
                             </label>
+                        </div>
+                        <!-- Who presents it: one of the approved stylists, by choice -->
+                        <div v-if="['presenter', 'talking'].includes(choose[t.id].style)" class="text-xs text-zinc-600">
+                            <p class="mb-1.5">Who presents it</p>
+                            <div class="flex flex-wrap gap-2">
+                                <button v-if="presenters.length" type="button" :aria-pressed="choose[t.id].presenter === ''" :class="['border px-3 py-2 text-sm text-left min-h-11', choose[t.id].presenter === '' ? 'border-gold bg-gold/5' : 'border-zinc-300 hover:bg-zinc-50']" @click="choose[t.id].presenter = ''">
+                                    <span class="block font-medium text-zinc-900">Take turns</span><span class="block text-zinc-500">whoever is next</span>
+                                </button>
+                                <button v-for="p in presenters" :key="p.id" type="button" :aria-pressed="choose[t.id].presenter === p.id" :class="['border p-1.5 pr-3 text-sm text-left flex items-center gap-2 min-h-11', choose[t.id].presenter === p.id ? 'border-gold bg-gold/5' : 'border-zinc-300 hover:bg-zinc-50']" @click="choose[t.id].presenter = p.id">
+                                    <img :src="p.portrait" :alt="p.name" class="w-10 h-12 object-cover object-top bg-zinc-100" loading="lazy" />
+                                    <span class="font-medium text-zinc-900">{{ p.name }}</span>
+                                </button>
+                                <button v-if="presenters.length && choose[t.id].style === 'presenter'" type="button" :aria-pressed="choose[t.id].presenter === 'none'" :class="['border px-3 py-2 text-sm text-left min-h-11', choose[t.id].presenter === 'none' ? 'border-gold bg-gold/5' : 'border-zinc-300 hover:bg-zinc-50']" @click="choose[t.id].presenter = 'none'">
+                                    <span class="block font-medium text-zinc-900">A new face</span><span class="block text-zinc-500">invented for this video</span>
+                                </button>
+                            </div>
+                            <p class="text-zinc-500 mt-1.5">
+                                <template v-if="!presenters.length">{{ choose[t.id].style === 'talking' ? 'No stylist is approved yet, and talking to the camera needs one. ' : 'No stylist is approved yet, so the presenter is invented each time. ' }}</template>
+                                <template v-else-if="choose[t.id].style === 'talking'">She says the whole script herself — listen to it right through before posting. </template>
+                                <router-link to="/admin/agents" class="underline">Add or upload a presenter on the Marketing agents page</router-link> — an AI-made model only, never a real person's photo. The scripts say "she"; a man you choose is shown in her place.
+                            </p>
                         </div>
                         <label v-if="choose[t.id].style === 'website'" class="block text-xs text-zinc-600">Screenshots of the page this explains (from your phone or computer)
                             <input type="file" multiple accept="image/jpeg,image/png,image/webp" class="mt-1 block text-sm" @change="choose[t.id].files = [...($event.target.files || [])].slice(0, 4)" />
@@ -326,7 +354,7 @@ export default {
                         <p class="text-xs tracking-widest uppercase text-zinc-500">Videos</p>
                         <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                             <div v-for="v in t.videos" :key="v.id" class="border border-zinc-200 p-2 text-xs">
-                                <p class="font-medium mb-1">{{ v.format === 'portrait' ? 'Portrait' : 'Landscape' }} · {{ v.style }} · {{ v.seconds }}s<span v-if="v.engine" class="font-normal text-zinc-500"> · {{ v.engine }}</span></p>
+                                <p class="font-medium mb-1">{{ v.format === 'portrait' ? 'Portrait' : 'Landscape' }} · {{ v.style }}<template v-if="v.presenter"> · with {{ v.presenter }}</template> · {{ v.seconds }}s<span v-if="v.engine" class="font-normal text-zinc-500"> · {{ v.engine }}</span></p>
                                 <p v-if="v.status === 'making'" class="flex items-center gap-1.5 text-zinc-600 py-6 justify-center"><RefreshCw class="w-3.5 h-3.5 animate-spin" /> {{ v.stage === 2 ? 'Making the second part…' : 'Making it…' }}</p>
                                 <video v-else-if="v.url" :src="v.url" controls playsinline preload="metadata" :class="['w-full bg-black', v.format === 'portrait' ? 'aspect-[9/16] max-h-96 object-contain' : 'aspect-video']"></video>
                                 <p v-if="v.error" :class="['mt-1', v.status === 'failed' ? 'text-red-700' : 'text-amber-800']">{{ v.error }}</p>
