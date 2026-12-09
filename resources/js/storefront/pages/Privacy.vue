@@ -1,5 +1,6 @@
 <script>
 import { api } from '../../lib/api.js';
+import { analytics, reopen } from '../analytics.js';
 
 /**
  * The privacy policy, written against what this application actually collects
@@ -14,8 +15,9 @@ import { api } from '../../lib/api.js';
 export default {
     name: 'PrivacyPage',
     data() {
-        return { info: {} };
+        return { info: {}, analytics };
     },
+    methods: { reopen },
     computed: {
         company() { return this.info.company_name || 'BLESSLUXE'; },
         updated() { return 'December 2026'; },   // a real date: change it when the policy changes
@@ -71,7 +73,7 @@ export default {
                     <li><strong class="text-black">Our suppliers</strong> — the piece and size ordered. Never your name or contact details.</li>
                     <li><strong class="text-black">An affiliate, when the piece you bought is their own stock and is handed to you in Zimbabwe</strong> — your first name and phone number, so they can arrange the hand-over, and only until you have collected it. Nothing else, and never for any other purchase.</li>
                     <li><strong class="text-black">Meta (WhatsApp and Messenger)</strong> — messages between you and our WhatsApp number or our Facebook Page travel through Meta's business services. If you message our Page, Meta gives us your first and last name as they appear on Facebook; LUXE answers there too, so what you write is processed by Google's AI service like any other chat with LUXE.</li>
-                    <li><strong class="text-black">Google</strong> — what you say to LUXE is processed by Google's AI service to produce the answer; a photo you add to the Fitting Room is sent to the same service to check it and to make each fitting; and Google sign-in, if you use it.</li>
+                    <li><strong class="text-black">Google</strong> — if you agreed to analytics, the page visits described under Cookies; what you say to LUXE is processed by Google's AI service to produce the answer; a photo you add to the Fitting Room is sent to the same service to check it and to make each fitting; and Google sign-in, if you use it.</li>
                     <li><strong class="text-black">fal.ai</strong> — only if you choose one of the engines it runs in the Fitting Room: your photo and the pieces you picked, when you ask it to make the fitting picture; or the fitting picture itself, when you ask for a video of it. Nothing else about you.</li>
                     <li><strong class="text-black">Our hosting and storage providers</strong> — the servers, database, file storage and email delivery this site runs on.</li>
                 </ul>
@@ -91,7 +93,7 @@ export default {
 
             <section>
                 <h2 class="font-display text-lg tracking-widest uppercase text-black mb-3">7. Cookies</h2>
-                <p>We use the cookies the shop cannot work without: one that keeps you signed in and holds your bag, and one that protects forms from being forged. We do not use advertising or cross-site tracking cookies. A video or post from another platform shown in the Hive loads nothing from that platform until you tap it.</p>
+                <p>We use the cookies the shop cannot work without: one that keeps you signed in and holds your bag, and one that protects forms from being forged. We do not use advertising cookies. <template v-if="analytics.available">If, and only if, you press OK on the bar that asks, we switch on Google Analytics, which sets its own cookies and tells Google which pages of this shop your browser visits, roughly where you are, your device and browser, and whether you added to your bag or bought — so we can see how the shop is used. It is not switched on if you press No thanks, and you can <button type="button" class="underline" @click="reopen">change your choice</button> at any time.</template> A video or post from another platform shown in the Hive loads nothing from that platform until you tap it.</p>
             </section>
 
             <section>

@@ -120,6 +120,9 @@ return [
     | (App settings → Basic — it signs every webhook). The verify token is any
     | long random string of OURS, typed once into Meta's webhook form.
     */
+    // Google Analytics on the storefront (never the admin), loaded only after the visitor agrees. Empty = none.
+    'google_tag' => ['id' => env('GOOGLE_TAG_ID')],
+
     'messenger' => [
         // LUXE on the Page's Messenger. The Page and token are meta_social's; the app is WhatsApp's unless said otherwise.
         'app_secret'   => env('MESSENGER_APP_SECRET') ?: env('WHATSAPP_APP_SECRET'),

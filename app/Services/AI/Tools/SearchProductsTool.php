@@ -17,7 +17,7 @@ class SearchProductsTool extends AiTool
                 'properties' => [
                     'query'      => ['type' => 'string', 'description' => 'Free-text search'],
                     'category'   => ['type' => 'string', 'description' => 'Heading or catalogue handle (women, men, children, sale, dresses, …).'],
-                    'colors'     => ['type' => 'array', 'items' => ['type' => 'string'], 'description' => 'Colour filter'],
+                    'colors'     => ['type' => 'array', 'items' => ['type' => 'string'], 'description' => 'The colour(s) the shopper asked for. Each result then says `in_colour_asked`: yes, no or not on record.'],
                     'sizes'      => ['type' => 'array', 'items' => ['type' => 'string'], 'description' => 'Size filter'],
                     'price_min'  => ['type' => 'number', 'description' => 'Minimum price in dollars'],
                     'price_max'  => ['type' => 'number', 'description' => 'Maximum price in dollars'],
@@ -62,7 +62,9 @@ class SearchProductsTool extends AiTool
             'variants.prices' => fn ($qq) => $qq->where('currency_code', 'usd'),
         ]);
 
-        $products = $q->limit($limit)->get()->map(function ($p) {
+        $wanted = array_values(array_filter(array_map(fn ($c) => trim((string) $c), (array) ($params['colors'] ?? []))));
+        $products = $q->limit($limit)->get()->map(function ($p) use ($wanted) {
+            $colours = \App\Services\AI\Colours::fromVariants($p->variants->pluck('title'));
             $price = optional($p->variants->first()?->prices->first())->amount;
             $inStock = $p->variants->contains(fn ($v) => ! $v->manage_inventory || $v->inventory_quantity > 0);
             return [
@@ -75,10 +77,10 @@ class SearchProductsTool extends AiTool
                 'price_label'=> $price !== null ? '$' . number_format($price / 100, 2) : null,
                 'inStock'    => $inStock,
                 'shipping'   => $p->sourcing === 'import' ? self::shippingWords($p) : 'already in Zimbabwe — no shipping to pay',
-            ];
+            ] + \App\Services\AI\Colours::fields($colours) + ($wanted ? ['in_colour_asked' => \App\Services\AI\Colours::has($colours, $wanted)] : []);
         })->all();
 
-        $series = self::series($query, $category, $limit);
+        $series = self::series($query, $category, $limit, $wanted);
 
         return $this->ok([
             'products' => $products,
@@ -86,6 +88,8 @@ class SearchProductsTool extends AiTool
             // Group buys: most of the shop's range lives here. Each is joined on its own page, never added to a bag.
             'series'       => $series,
             'series_count' => count($series),
+            // Colour is only what `colours` says. Asked for one: `in_colour_asked` is yes / no / not on record for each piece.
+            'colour_rule'  => 'Only name a colour listed in a piece\'s `colours`. If the colour they asked for is not listed, say plainly that it doesn\'t come in that colour and name the colours it does come in. Never offer a piece as being in a colour it isn\'t listed in.',
             // What is really on offer, by department — so "nothing matched" is never mistaken for "we don't sell it".
             'on_offer'     => self::onOffer(),
         ]);
@@ -96,7 +100,7 @@ class SearchProductsTool extends AiTool
      * two series with the same picture — the nearest to shipping speaks for it).
      * None inside an affiliate's hand-picked shop: series are BLESSLUXE's own.
      */
-    private static function series(string $query, string $category, int $limit): array
+    private static function series(string $query, string $category, int $limit, array $wanted = []): array
     {
         if (self::curated()) return [];
 
@@ -130,7 +134,8 @@ class SearchProductsTool extends AiTool
                 'claimed'     => $paid . ' of ' . $slots->count(),
                 'shipping'    => self::shippingWords($slots->first()?->variant?->product),
                 'closes'      => $c->expires_at?->toFormattedDateString(),
-            ];
+            ] + \App\Services\AI\Colours::fields($colours = \App\Services\AI\Colours::ofSeries($c, $slots->map(fn ($s) => (string) $s->variant?->title)))
+              + ($wanted ? ['in_colour_asked' => \App\Services\AI\Colours::has($colours, $wanted)] : []);
         }
         // The fullest first — the one closest to shipping is the one worth joining.
         usort($out, fn ($a, $b) => $b['_paid'] <=> $a['_paid']);

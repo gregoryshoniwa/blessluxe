@@ -1,6 +1,7 @@
 <script>
 import { api } from '../../lib/api.js';
 import { checkoutStore } from '../checkout-store.js';
+import { track } from '../analytics.js';
 import { Loader2 } from 'lucide-vue-next';
 import { marksFor } from '../../lib/payment-marks.js';
 
@@ -70,6 +71,8 @@ export default {
                     // A top-up or a voucher bought nothing from the bag — leave the bag alone.
                     if (this.kind === 'credit_topup') { this.$router.replace('/account?tab=credit'); return; }
                     if (this.kind === 'gift_voucher') { this.$router.replace('/gift-voucher?sent=1'); return; }
+                    // What the gateway collected (cents). Sent once: the page leaves right after.
+                    track('purchase', { transaction_id: s.reference, currency: (s.currency_code || 'usd').toUpperCase(), value: Number(s.amount || 0) / 100 });
                     checkoutStore.clear();
                     window.dispatchEvent(new CustomEvent('blessluxe:cart-updated'));
                     this.$router.replace('/account?tab=transactions');

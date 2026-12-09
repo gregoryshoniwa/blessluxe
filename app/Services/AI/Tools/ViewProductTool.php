@@ -52,7 +52,7 @@ class ViewProductTool extends AiTool
                 'price'       => $price,
                 'price_label' => $price !== null ? '$' . number_format($price / 100, 2) : null,
                 'inStock'     => $product->variants->contains(fn ($v) => ! $v->manage_inventory || $v->inventory_quantity > 0),
-            ],
+            ] + \App\Services\AI\Colours::fields(\App\Services\AI\Colours::fromVariants($product->variants->pluck('title'))),
             'variants' => $product->variants->map(fn ($v) => [
                 'id'                 => $v->id,
                 'title'              => $v->title,

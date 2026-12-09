@@ -124,7 +124,7 @@ class ContextBuilder
                 ->filter(fn ($c) => \App\Services\WhatsApp::phone($c->phone) === $phone)->values();
             if ($matches->count() === 1) $account = $matches->first();
         } catch (\Throwable) { /* no match is a fine answer */ }
-        $first = trim((string) ($account?->first_name ?: explode(' ', $name)[0]));
+        $first = trim((string) ($account?->first_name ?: Colours::givenName($name)));
 
         // Orders placed with this number (the checkout's contact or delivery phone).
         $orders = Order::query()->orderByDesc('created_at')->limit(60)->get(['order_number', 'status', 'total', 'created_at', 'metadata', 'shipping_address'])

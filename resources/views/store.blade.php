@@ -15,6 +15,10 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="csrf-token" content="{{ csrf_token() }}">
+    {{-- Google Analytics: only the id travels here. Nothing from Google loads until the visitor says OK (analytics.js). --}}
+    @if (config('services.google_tag.id'))
+        <meta name="google-tag" content="{{ config('services.google_tag.id') }}">
+    @endif
     <link rel="icon" href="/icon.png">
     {{-- Bless Hive installs as an app ("Add to Home Screen"). --}}
     <link rel="manifest" href="/hive.webmanifest">

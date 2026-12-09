@@ -636,7 +636,7 @@ class WhatsApp
 
     private static function firstName(string $name): string
     {
-        return Str::limit(trim(explode(' ', trim($name))[0] ?? ''), 40, '') ?: 'there';
+        return Str::limit(\App\Services\AI\Colours::givenName($name), 40, '') ?: 'there';
     }
 
     /** The token must never reach a log line or a stored error. */

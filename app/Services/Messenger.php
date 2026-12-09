@@ -180,7 +180,7 @@ class Messenger
     /** Who she is talking to: a first name from their Facebook profile at most. Never an account, never an order. */
     private static function who(?object $contact, string $psid, string $exceptMid): string
     {
-        $first = trim(explode(' ', trim((string) ($contact->name ?? '')))[0]);
+        $first = \App\Services\AI\Colours::givenName((string) ($contact->name ?? ''));
         $before = DB::table('messenger_messages')->where('psid', $psid)->where('direction', 'in')->where('mid', '!=', $exceptMid)->exists();
 
         return "## WHO THIS IS (Facebook Messenger)\n"

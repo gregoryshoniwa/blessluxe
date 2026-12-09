@@ -2,6 +2,7 @@
 import { api } from '../../lib/api.js';
 import { toast } from '../../lib/dialog.js';
 import { checkoutStore } from '../checkout-store.js';
+import { track } from '../analytics.js';
 import { gatewayMark, marksFor } from '../../lib/payment-marks.js';
 import { Lock, ArrowRight, Loader2, Smartphone, ShieldCheck, Sparkles, CreditCard, Wallet, Landmark, Shield, Check, Ticket, X } from 'lucide-vue-next';
 
@@ -256,6 +257,7 @@ export default {
                     credit_to_use: this.creditCents,
                     voucher_code: this.voucher?.code,
                 };
+                track('begin_checkout', { currency: 'USD' });
                 const data = await api.post('/api/store/payments/initiate', payload);
                 // Store credit paid for all of it: the order already exists.
                 if (data.paid) {

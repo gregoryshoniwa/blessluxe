@@ -15,6 +15,7 @@
  */
 import { reactive } from 'vue';
 import { api } from '../lib/api.js';
+import { track } from './analytics.js';
 
 export const state = reactive({
     items: [],
@@ -54,6 +55,7 @@ export const cart = {
         const { cart: c } = await api.post('/api/store/cart/line-items', { variant_id: variantId, quantity });
         absorb(c);
         this.show();
+        track('add_to_cart', { currency: 'USD', items: [{ item_id: variantId, quantity }] });
 
         return c;
     },
