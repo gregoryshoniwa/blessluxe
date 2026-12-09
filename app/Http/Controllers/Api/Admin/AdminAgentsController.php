@@ -19,6 +19,7 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
+use App\Services\Agents\Lookbooks;
 
 /**
  * /admin/agents — the switch, the budget, and the queue of drafts waiting for
@@ -317,6 +318,76 @@ class AdminAgentsController extends Controller
         \App\Services\Agents\Stories::discard($item);
 
         return ['item' => self::shape($item->fresh())];
+    }
+
+    // ─── Lookbooks: several approved pieces in one album ───────────
+
+    /** GET /api/admin/agents/lookbooks */
+    public function lookbooks()
+    {
+        return [
+            'lookbooks' => DB::table('lookbooks')->where('status', '!=', 'rejected')->orderByDesc('created_at')->limit(12)->get()->map(fn ($l) => Lookbooks::shape($l))->all(),
+            'ready' => count(Lookbooks::candidates()),
+            'min' => Lookbooks::MIN,
+        ];
+    }
+
+    /** POST /api/admin/agents/lookbooks — the Director puts one together from approved drafts. One small text call. */
+    public function makeLookbook()
+    {
+        try {
+            $made = Lookbooks::make((string) Auth::guard('web')->id());
+        } catch (OutOfBudget $e) {
+            return response()->json(['error' => $e->getMessage() . ' Raise the cap or wait for next month.'], 422);
+        } catch (\Throwable $e) {
+            return response()->json(['error' => $e->getMessage()], 422);
+        }
+
+        return ['lookbook' => $made] + $this->lookbooks();
+    }
+
+    /** PUT /api/admin/agents/lookbooks/{id} { title?, intro?, remove?, status? } — the words, taking a piece out, approving or turning down. */
+    public function updateLookbook(Request $request, string $id)
+    {
+        $l = DB::table('lookbooks')->where('id', $id)->first();
+        abort_unless($l, 404);
+        if ($l->status === 'posted') return response()->json(['error' => 'It has been posted, so it can no longer be changed.'], 422);
+        $data = $request->validate([
+            'title'  => ['sometimes', 'string', 'min:2', 'max:80'],
+            'intro'  => ['sometimes', 'nullable', 'string', 'max:300'],
+            'remove' => ['sometimes', 'string'],
+            'status' => ['sometimes', Rule::in(['review', 'approved', 'rejected'])],
+        ]);
+        $patch = [];
+        if (isset($data['title'])) $patch['title'] = trim($data['title']);
+        if (array_key_exists('intro', $data)) $patch['intro'] = trim((string) $data['intro']) ?: null;
+        if (isset($data['remove'])) {
+            $ids = array_values(array_filter((array) json_decode((string) $l->item_ids, true), fn ($i) => $i !== $data['remove']));
+            if (count($ids) < Lookbooks::MIN) return response()->json(['error' => 'A lookbook needs at least ' . Lookbooks::MIN . ' pieces.'], 422);
+            $patch['item_ids'] = json_encode($ids);
+        }
+        // Changed words are looked at again by a person before anything is posted.
+        if ($patch && $l->status === 'approved' && ! isset($data['status'])) $patch['status'] = 'review';
+        if ($patch) DB::table('lookbooks')->where('id', $id)->update($patch + ['updated_at' => now()]);
+
+        if (isset($data['status'])) {
+            if ($data['status'] === 'approved') {
+                $issues = Lookbooks::find($id)['issues'];
+                if ($issues) return response()->json(['error' => $issues[0], 'lookbook' => Lookbooks::find($id)], 422);
+            }
+            DB::table('lookbooks')->where('id', $id)->update(['status' => $data['status'], 'updated_at' => now()]);
+        }
+
+        return ['lookbook' => Lookbooks::find($id)];
+    }
+
+    /** POST /api/admin/agents/lookbooks/{id}/publish { platform } — one platform per request, like drafts. */
+    public function publishLookbook(Request $request, string $id)
+    {
+        $platform = $request->validate(['platform' => ['required', Rule::in(Publisher::PLATFORMS)]])['platform'];
+        $r = Lookbooks::publish($id, $platform, (string) Auth::guard('web')->id());
+
+        return ['result' => $r, 'lookbook' => Lookbooks::find($id)];
     }
 
     // ─── Personas: the shop's AI stylists ──────────────────────────

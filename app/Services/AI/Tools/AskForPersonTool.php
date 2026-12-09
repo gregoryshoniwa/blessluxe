@@ -7,7 +7,7 @@ use App\Services\Notifications;
 use Illuminate\Support\Facades\DB;
 
 /**
- * WhatsApp only (see ToolRegistry::CHANNEL_ONLY): the shopper wants a person,
+ * WhatsApp and Messenger only (see ToolRegistry::CHANNEL_ONLY): the shopper wants a person,
  * or has a problem LUXE can't settle. Flags the chat in the staff inbox, rings
  * the admin bell once per request, and LUXE steps back until staff hand it back.
  */
@@ -17,7 +17,7 @@ class AskForPersonTool extends AiTool
     {
         return [
             'name' => 'ask_for_person',
-            'description' => 'Hand this WhatsApp chat to a member of the BLESSLUXE team. Use when the shopper asks for a person, is upset, or has a payment, refund or delivery problem you cannot solve with your other tools.',
+            'description' => 'Hand this chat to a member of the BLESSLUXE team. Use when the shopper asks for a person, is upset, or has a payment, refund or delivery problem you cannot solve with your other tools.',
             'parameters' => [
                 'type' => 'object',
                 'properties' => [
@@ -29,8 +29,12 @@ class AskForPersonTool extends AiTool
 
     public function execute(array $params, AgentContext $context): array
     {
+        $handed = $this->ok(['handed_over' => true, 'say' => 'Tell them a member of the team has been told and will reply in this chat. Do not promise a time.']);
+        if ($psid = $context->extra['messenger_psid'] ?? null) {
+            return \App\Services\Messenger::askForPerson((string) $psid, trim((string) ($params['reason'] ?? ''))) ? $handed : $this->fail('Unknown chat.');
+        }
         $phone = $context->extra['whatsapp_phone'] ?? null;
-        if (! $phone) return $this->fail('This only works in a WhatsApp chat.');
+        if (! $phone) return $this->fail('This only works in a WhatsApp or Messenger chat.');
 
         $contact = DB::table('whatsapp_contacts')->where('phone', $phone)->first();
         if (! $contact) return $this->fail('Unknown chat.');

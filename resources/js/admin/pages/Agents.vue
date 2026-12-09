@@ -34,6 +34,7 @@ export default {
             reelStyle: 'show_first',     // show_first: try-on then she talks · talk_first: she talks, then her voice over the try-on
             reelSound: 'music',          // music, or just the room
             storyTimers: {}, storyMusic: 'afro',
+            books: null, bookBusy: '', bookOpen: '',   // lookbooks: several approved pieces in one album
             reelTimers: {},              // item id => the poll that is asking after its reel
             tiktokOpen: '',              // the draft whose TikTok posting screen is open
             youtube: null,               // the draft whose reel is being sent to YouTube: { id, title, privacy, busy, error }
@@ -63,6 +64,7 @@ export default {
     async mounted() {
         await this.loadState();
         await this.loadItems();
+        this.loadBooks();
         // Back from signing in at TikTok: say how it went, then take it out of the address.
         const back = this.$route.query.tiktok;
         if (back) {
@@ -154,6 +156,35 @@ export default {
             const r = await api.del(`/api/admin/agents/items/${item.id}/reel`);
             this.replace(r.item); this.view[item.id].showReel = false;
         },
+
+        // ─── Lookbooks ──────────────────────────────────────────
+        async loadBooks() { try { this.books = await api.get('/api/admin/agents/lookbooks'); } catch { /* the rest of the page still works */ } },
+        putBook(b) { const i = this.books.lookbooks.findIndex(x => x.id === b.id); if (i >= 0) this.books.lookbooks[i] = b; else this.books.lookbooks.unshift(b); },
+        async makeBook() {
+            this.error = ''; this.bookBusy = 'make';
+            try {
+                const r = await api.post('/api/admin/agents/lookbooks', {});
+                this.books = { lookbooks: r.lookbooks, ready: r.ready, min: r.min }; this.bookOpen = r.lookbook.id;
+                this.loadState();
+            } catch (e) { this.fail(e, 'The lookbook could not be made.'); } finally { this.bookBusy = ''; }
+        },
+        async changeBook(b, patch) {
+            this.error = ''; this.bookBusy = b.id;
+            try {
+                const r = await api.put(`/api/admin/agents/lookbooks/${b.id}`, patch);
+                if (patch.status === 'rejected') this.books.lookbooks = this.books.lookbooks.filter(x => x.id !== b.id);
+                else this.putBook(r.lookbook);
+            } catch (e) { if (e.payload?.lookbook) this.putBook(e.payload.lookbook); this.fail(e, 'Could not change the lookbook.'); } finally { this.bookBusy = ''; }
+        },
+        async postBook(b, platform) {
+            this.error = ''; this.bookBusy = b.id + platform;
+            try {
+                const r = await api.post(`/api/admin/agents/lookbooks/${b.id}/publish`, { platform });
+                this.putBook(r.lookbook);
+                if (r.result.status === 'failed') this.error = r.result.error;
+            } catch (e) { this.fail(e, 'The lookbook could not be posted.'); } finally { this.bookBusy = ''; }
+        },
+        bookPost(b, platform) { return b.posts?.[platform]; },
 
         // ─── Stylists ───────────────────────────────────────────
         async addPersona() {
@@ -710,6 +741,80 @@ export default {
                     <span v-if="!state.settings.enabled && !personaForm.file" class="text-xs text-amber-800 self-center">Switch the agents on first.</span>
                 </div>
             </form>
+        </section>
+
+        <!-- ═════ Lookbooks: several pieces in one album ═════ -->
+        <section v-if="state && books" class="bg-white border border-zinc-200 p-4 sm:p-5 mb-6">
+            <div class="flex flex-wrap items-start justify-between gap-3 mb-3">
+                <div>
+                    <h2 class="font-medium">Lookbooks</h2>
+                    <p class="text-xs text-zinc-500 max-w-2xl">Several pieces in one post: an album on Facebook, a swipe-through on Instagram. The Director chooses which of your approved drafts go together and writes a title and a line; every picture is one you already approved, and each piece's name, price and link are written from the shop's records. Nothing is posted until you approve it.</p>
+                </div>
+                <button class="border border-zinc-300 px-3 py-2 text-sm flex items-center gap-1.5 hover:bg-zinc-50 disabled:opacity-50" :disabled="bookBusy === 'make' || books.ready < books.min || !state.settings.enabled" @click="makeBook">
+                    <ImagePlus class="w-4 h-4" /> {{ bookBusy === 'make' ? 'Choosing the pieces…' : 'Make a lookbook (under 1¢)' }}
+                </button>
+            </div>
+            <p v-if="books.ready < books.min" class="text-xs text-zinc-500">A lookbook needs at least {{ books.min }} approved drafts from the last month whose pieces can still be bought — there {{ books.ready === 1 ? 'is 1' : `are ${books.ready}` }} so far.</p>
+
+            <div v-for="b in books.lookbooks" :key="b.id" class="border border-zinc-200 mt-3">
+                <button class="w-full flex items-center gap-3 p-3 text-left hover:bg-zinc-50" @click="bookOpen = bookOpen === b.id ? '' : b.id">
+                    <span class="flex -space-x-3 shrink-0">
+                        <img v-for="p in b.pieces.slice(0, 4)" :key="p.id" :src="p.image_url" alt="" class="w-10 h-12 object-cover object-top border border-white bg-zinc-100" />
+                    </span>
+                    <span class="min-w-0 flex-1">
+                        <span class="block text-sm font-medium truncate">{{ b.title }}</span>
+                        <span class="block text-xs text-zinc-500">{{ b.pieces.length }} pieces · {{ b.status === 'review' ? 'to review' : b.status === 'approved' ? 'ready to post' : 'posted' }} · {{ when(b.created_at) }}</span>
+                    </span>
+                    <ChevronDown class="w-4 h-4 text-zinc-400 shrink-0 transition-transform" :class="bookOpen === b.id ? 'rotate-180' : ''" />
+                </button>
+
+                <div v-if="bookOpen === b.id" class="border-t border-zinc-200 p-3 sm:p-4 space-y-3">
+                    <div class="flex gap-3 overflow-x-auto scroll-strip">
+                        <div v-for="(p, n) in b.pieces" :key="p.id" class="w-32 shrink-0">
+                            <img :src="p.image_url" alt="" class="w-32 aspect-[4/5] object-cover object-top bg-zinc-100" />
+                            <p class="text-xs mt-1 truncate">{{ n + 1 }}. {{ p.title }}</p>
+                            <p class="text-xs text-zinc-500">{{ p.price }}<span v-if="p.series"> · series</span></p>
+                            <button v-if="b.status !== 'posted' && b.pieces.length > books.min" class="text-xs text-zinc-500 underline" :disabled="bookBusy === b.id" @click="changeBook(b, { remove: p.id })">Take out</button>
+                        </div>
+                    </div>
+                    <p v-if="b.dropped" class="text-xs text-amber-800">{{ b.dropped }} piece{{ b.dropped === 1 ? '' : 's' }} sold out or came off sale since this was made and {{ b.dropped === 1 ? 'is' : 'are' }} left out.</p>
+                    <p v-for="i in b.issues" :key="i" class="text-xs bg-amber-50 border border-amber-200 text-amber-900 px-3 py-2">{{ i }}</p>
+
+                    <div v-if="b.status !== 'posted'" class="grid sm:grid-cols-2 gap-3">
+                        <label class="block text-xs text-zinc-500">Title
+                            <input v-model="b.title" maxlength="80" class="mt-1 w-full border border-zinc-300 px-3 py-2 text-sm text-zinc-900" @change="changeBook(b, { title: b.title })" />
+                        </label>
+                        <label class="block text-xs text-zinc-500">The line under it (no prices — they are written below it for you)
+                            <input v-model="b.intro" maxlength="300" class="mt-1 w-full border border-zinc-300 px-3 py-2 text-sm text-zinc-900" @change="changeBook(b, { intro: b.intro })" />
+                        </label>
+                    </div>
+
+                    <details class="text-xs">
+                        <summary class="cursor-pointer text-zinc-600">What will be posted</summary>
+                        <div class="grid sm:grid-cols-2 gap-3 mt-2">
+                            <div><p class="text-zinc-500 mb-1">Facebook</p><pre class="whitespace-pre-wrap break-words bg-zinc-50 border border-zinc-200 p-3 font-sans">{{ b.captions.facebook }}</pre></div>
+                            <div><p class="text-zinc-500 mb-1">Instagram</p><pre class="whitespace-pre-wrap break-words bg-zinc-50 border border-zinc-200 p-3 font-sans">{{ b.captions.instagram }}</pre></div>
+                        </div>
+                    </details>
+
+                    <div class="flex flex-wrap items-center gap-2">
+                        <template v-if="b.status === 'review'">
+                            <button class="bg-zinc-900 text-white px-4 py-2 text-sm flex items-center gap-1.5 disabled:opacity-50" :disabled="bookBusy === b.id || b.issues.length > 0" @click="changeBook(b, { status: 'approved' })"><Check class="w-4 h-4" /> Approve</button>
+                            <button class="border border-zinc-300 px-4 py-2 text-sm flex items-center gap-1.5" :disabled="bookBusy === b.id" @click="changeBook(b, { status: 'rejected' })"><X class="w-4 h-4" /> Turn down</button>
+                        </template>
+                        <template v-else>
+                            <template v-for="pf in ['facebook', 'instagram']" :key="pf">
+                                <a v-if="bookPost(b, pf)?.status === 'posted'" :href="bookPost(b, pf).permalink || undefined" target="_blank" rel="noopener" class="text-sm text-emerald-700 underline">On {{ PLATFORM_NAMES[pf] }}</a>
+                                <button v-else class="border border-zinc-300 px-4 py-2 text-sm flex items-center gap-1.5 hover:bg-zinc-50 disabled:opacity-50" :disabled="!!bookBusy || !state.connections[pf]?.connected" :title="state.connections[pf]?.error || ''" @click="postBook(b, pf)">
+                                    <Send class="w-4 h-4" /> {{ bookBusy === b.id + pf ? 'Posting…' : `Post the album to ${PLATFORM_NAMES[pf]}` }}
+                                </button>
+                            </template>
+                            <button v-if="b.status === 'approved'" class="text-xs text-zinc-500 underline" :disabled="!!bookBusy" @click="changeBook(b, { status: 'rejected' })">Turn down</button>
+                        </template>
+                    </div>
+                    <p v-for="pf in ['facebook', 'instagram']" :key="pf + 'e'" v-show="bookPost(b, pf)?.status === 'failed'" class="text-xs text-red-700">{{ PLATFORM_NAMES[pf] }}: {{ bookPost(b, pf)?.error }}</p>
+                </div>
+            </div>
         </section>
 
         <!-- ═════ The drafts ═════ -->

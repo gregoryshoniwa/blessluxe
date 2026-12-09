@@ -120,6 +120,13 @@ return [
     | (App settings → Basic — it signs every webhook). The verify token is any
     | long random string of OURS, typed once into Meta's webhook form.
     */
+    'messenger' => [
+        // LUXE on the Page's Messenger. The Page and token are meta_social's; the app is WhatsApp's unless said otherwise.
+        'app_secret'   => env('MESSENGER_APP_SECRET') ?: env('WHATSAPP_APP_SECRET'),
+        'verify_token' => env('MESSENGER_VERIFY_TOKEN') ?: env('WHATSAPP_VERIFY_TOKEN'),
+        'luxe'         => (bool) env('MESSENGER_LUXE', true),
+    ],
+
     'whatsapp' => [
         'token'           => env('WHATSAPP_TOKEN'),
         'phone_number_id' => env('WHATSAPP_PHONE_NUMBER_ID'),

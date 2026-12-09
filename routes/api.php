@@ -72,6 +72,9 @@ Route::prefix('store')->group(function () {
     Route::get ('/whatsapp',         [\App\Http\Controllers\Api\WhatsAppController::class, 'info']);
     Route::get ('/whatsapp/webhook', [\App\Http\Controllers\Api\WhatsAppController::class, 'verify']);
     Route::post('/whatsapp/webhook', [\App\Http\Controllers\Api\WhatsAppController::class, 'receive']);
+    // Facebook Messenger: the same rules — Meta calls these, trusted only by signature.
+    Route::get ('/messenger/webhook', [\App\Http\Controllers\Api\MessengerController::class, 'verify']);
+    Route::post('/messenger/webhook', [\App\Http\Controllers\Api\MessengerController::class, 'receive']);
 
     // Session-backed for the same reason as /products below: the menu and the
     // category tiles are narrowed to an affiliate's own line when browsing a
@@ -602,6 +605,10 @@ Route::middleware('web')->prefix('admin')->group(function () {
         Route::post  ('/agents/items/{id}/story',  [\App\Http\Controllers\Api\Admin\AdminAgentsController::class, 'startStory'])->middleware('throttle:10,1');
         Route::get   ('/agents/items/{id}/story',  [\App\Http\Controllers\Api\Admin\AdminAgentsController::class, 'story']);
         Route::delete('/agents/items/{id}/story',  [\App\Http\Controllers\Api\Admin\AdminAgentsController::class, 'removeStory']);
+        Route::get   ('/agents/lookbooks',              [\App\Http\Controllers\Api\Admin\AdminAgentsController::class, 'lookbooks']);
+        Route::post  ('/agents/lookbooks',              [\App\Http\Controllers\Api\Admin\AdminAgentsController::class, 'makeLookbook'])->middleware('throttle:10,1');
+        Route::put   ('/agents/lookbooks/{id}',         [\App\Http\Controllers\Api\Admin\AdminAgentsController::class, 'updateLookbook']);
+        Route::post  ('/agents/lookbooks/{id}/publish', [\App\Http\Controllers\Api\Admin\AdminAgentsController::class, 'publishLookbook']);
         // The shop's AI stylists.
         Route::post('/agents/personas',                [\App\Http\Controllers\Api\Admin\AdminAgentsController::class, 'storePersona']);
         Route::put ('/agents/personas/{id}',           [\App\Http\Controllers\Api\Admin\AdminAgentsController::class, 'updatePersona']);

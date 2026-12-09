@@ -183,6 +183,72 @@ class Publisher
         ));
     }
 
+    // ─── Albums (lookbooks) ────────────────────────────────────────
+
+    /**
+     * Several pictures as ONE Facebook post: each uploaded unpublished, then attached to a feed post.
+     *
+     * @param  list<ContentItem>  $items
+     * @return array{0: string, 1: string}
+     */
+    public static function albumToFacebook(array $items, string $text): array
+    {
+        $page = (string) config('services.meta_social.page_id');
+        $pageToken = self::api()->get(self::graph($page), ['fields' => 'access_token'])->json('access_token');
+        if (! $pageToken) throw new \RuntimeException('The token cannot post to this Page. It needs the Page assigned to it and the pages_manage_posts permission.');
+
+        $attached = [];
+        foreach ($items as $item) {
+            $bytes = Media::get($item->image_url);
+            if (! $bytes) continue;
+            $r = Http::timeout(40)->connectTimeout(5)->acceptJson()
+                ->attach('source', $bytes, 'look.' . (str_contains((new \finfo(FILEINFO_MIME_TYPE))->buffer($bytes) ?: '', 'png') ? 'png' : 'jpg'))
+                ->post(self::graph($page, 'photos'), ['published' => 'false', 'access_token' => $pageToken]);
+            if (! $r->successful() || ! $r->json('id')) throw new \RuntimeException('Facebook refused a picture: ' . ($r->json('error.message') ?: 'HTTP ' . $r->status()));
+            $attached[] = json_encode(['media_fbid' => (string) $r->json('id')]);
+        }
+        if (count($attached) < 2) throw new \RuntimeException('The pictures could not be read.');
+
+        $post = Http::timeout(40)->connectTimeout(5)->acceptJson()->asForm()->post(self::graph($page, 'feed'), ['message' => $text, 'attached_media' => $attached, 'access_token' => $pageToken]);
+        $postId = (string) $post->json('id');
+        if (! $post->successful() || $postId === '') throw new \RuntimeException('Facebook refused the post: ' . ($post->json('error.message') ?: 'HTTP ' . $post->status()));
+        $permalink = Http::timeout(15)->acceptJson()->get(self::graph($postId), ['fields' => 'permalink_url', 'access_token' => $pageToken])->json('permalink_url');
+
+        return [$postId, $permalink ?: 'https://www.facebook.com/' . $postId];
+    }
+
+    /**
+     * Several pictures as ONE Instagram carousel: a child container per picture (Instagram fetches
+     * each itself, so: production only), a CAROUSEL container over them, then published.
+     *
+     * @param  list<ContentItem>  $items
+     * @return array{0: string, 1: ?string}
+     */
+    public static function albumToInstagram(array $items, string $text, string $igId): array
+    {
+        $why = fn ($r) => $r->json('error.error_user_msg') ?: $r->json('error.message') ?: 'HTTP ' . $r->status();
+        $children = [];
+        foreach (array_slice($items, 0, 10) as $item) {
+            $made = self::api()->timeout(40)->post(self::graph($igId, 'media'), ['image_url' => self::instagramPicture($item), 'is_carousel_item' => 'true']);
+            if (! $made->successful() || ! $made->json('id')) throw new \RuntimeException('Instagram refused a picture: ' . $why($made));
+            $children[] = (string) $made->json('id');
+        }
+        $parent = self::api()->timeout(40)->post(self::graph($igId, 'media'), ['media_type' => 'CAROUSEL', 'children' => implode(',', $children), 'caption' => Str::limit($text, 2200, '')]);
+        $container = (string) $parent->json('id');
+        if (! $parent->successful() || $container === '') throw new \RuntimeException('Instagram refused the carousel: ' . $why($parent));
+        for ($i = 0; $i < 6; $i++) {
+            $state = (string) self::api()->get(self::graph($container), ['fields' => 'status_code'])->json('status_code');
+            if ($state === 'FINISHED' || $state === '') break;
+            if ($state === 'ERROR' || $state === 'EXPIRED') throw new \RuntimeException('Instagram could not process the pictures.');
+            usleep(app()->runningUnitTests() ? 0 : 2000000);
+        }
+        $published = self::api()->timeout(60)->post(self::graph($igId, 'media_publish'), ['creation_id' => $container]);
+        $id = (string) $published->json('id');
+        if (! $published->successful() || $id === '') throw new \RuntimeException('Instagram did not publish it: ' . $why($published));
+
+        return [$id, self::api()->get(self::graph($id), ['fields' => 'permalink'])->json('permalink') ?: null];
+    }
+
     // ─── Stories ───────────────────────────────────────────────────
 
     /**
@@ -565,7 +631,7 @@ class Publisher
     }
 
     /** No token ever reaches a log line or a stored error. */
-    private static function scrub(string $s): string
+    public static function scrub(string $s): string
     {
         $token = (string) config('services.meta_social.token');
         $s = preg_replace('/access_token=[^&\s"]+/', 'access_token=<token>', $s);

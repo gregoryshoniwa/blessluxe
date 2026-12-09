@@ -29,6 +29,9 @@ class ContextBuilder
         } elseif ($waPhone) {
             // Nobody is "signed in" on WhatsApp, but the number is proven by WhatsApp itself: she may know them by it.
             $chunks[] = $this->whatsappContactBlock((string) $waPhone);
+        } elseif (is_string($context->extra['who'] ?? null)) {
+            // A channel that knows a little about who is writing (Messenger: a first name) says so itself.
+            $chunks[] = $context->extra['who'];
         } else {
             $chunks[] = "## GUEST (not signed in)\nDo not claim to know their name, email, or account unless they said it in this chat. If they tell you their name, use it for the rest of this conversation.";
         }

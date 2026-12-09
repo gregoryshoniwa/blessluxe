@@ -38,7 +38,7 @@ export default {
         <div class="space-y-9 text-sm leading-relaxed text-black/75">
             <section>
                 <h2 class="font-display text-lg tracking-widest uppercase text-black mb-3">1. Who is responsible</h2>
-                <p>This shop is run by {{ company }} ("we", "us"), trading in Zimbabwe. We decide what personal information is collected here and are responsible for it under Zimbabwe's Cyber and Data Protection Act. This policy covers blessluxe.com, our WhatsApp number and the emails and messages we send.</p>
+                <p>This shop is run by {{ company }} ("we", "us"), trading in Zimbabwe. We decide what personal information is collected here and are responsible for it under Zimbabwe's Cyber and Data Protection Act. This policy covers blessluxe.com, our WhatsApp number, our Facebook Page's messages and the emails and messages we send.</p>
             </section>
 
             <section>
@@ -48,7 +48,7 @@ export default {
                     <li><strong class="text-black">Your orders.</strong> What you bought, what you paid, where it went, and any return you ask for. If you buy without an account we keep the name, email and phone number you give at checkout, because it is the only way to reach you about that order.</li>
                     <li><strong class="text-black">Payments.</strong> You pay on a licensed payment provider's system. We receive whether the payment succeeded, the amount, a reference and the method used. We never see or store your card number, PIN or wallet password.</li>
                     <li><strong class="text-black">Store credit, vouchers and Bees.</strong> The balance and every movement on it, so it can be shown to you and corrected if something goes wrong.</li>
-                    <li><strong class="text-black">Messages.</strong> What you write to us and what we answer — on WhatsApp, in the affiliate inbox and in a series' group chat — including photos you send.</li>
+                    <li><strong class="text-black">Messages.</strong> What you write to us and what we answer — on WhatsApp, on Facebook Messenger, in the affiliate inbox and in a series' group chat — including photos you send.</li>
                     <li><strong class="text-black">LUXE, our shopping assistant.</strong> What you type or say to LUXE and what it answers, and a short memory of your preferences if you are signed in, so it does not ask twice.</li>
                     <li><strong class="text-black">The Hive.</strong> Your page, the photos, videos, comments and questions you post, who you follow, and — only if you choose to enter them — your sizes and measurements. Measurements are private unless you change that yourself.</li>
                     <li><strong class="text-black">Ratings, hearts and reviews</strong> you leave on a piece.</li>
@@ -70,7 +70,7 @@ export default {
                     <li><strong class="text-black">Couriers</strong> — your name, phone number and delivery address.</li>
                     <li><strong class="text-black">Our suppliers</strong> — the piece and size ordered. Never your name or contact details.</li>
                     <li><strong class="text-black">An affiliate, when the piece you bought is their own stock and is handed to you in Zimbabwe</strong> — your first name and phone number, so they can arrange the hand-over, and only until you have collected it. Nothing else, and never for any other purchase.</li>
-                    <li><strong class="text-black">Meta (WhatsApp)</strong> — messages between you and our WhatsApp number travel through WhatsApp's business service.</li>
+                    <li><strong class="text-black">Meta (WhatsApp and Messenger)</strong> — messages between you and our WhatsApp number or our Facebook Page travel through Meta's business services. If you message our Page, Meta gives us your first and last name as they appear on Facebook; LUXE answers there too, so what you write is processed by Google's AI service like any other chat with LUXE.</li>
                     <li><strong class="text-black">Google</strong> — what you say to LUXE is processed by Google's AI service to produce the answer; a photo you add to the Fitting Room is sent to the same service to check it and to make each fitting; and Google sign-in, if you use it.</li>
                     <li><strong class="text-black">fal.ai</strong> — only if you choose one of the engines it runs in the Fitting Room: your photo and the pieces you picked, when you ask it to make the fitting picture; or the fitting picture itself, when you ask for a video of it. Nothing else about you.</li>
                     <li><strong class="text-black">Our hosting and storage providers</strong> — the servers, database, file storage and email delivery this site runs on.</li>
