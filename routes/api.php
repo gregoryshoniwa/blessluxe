@@ -410,6 +410,7 @@ Route::middleware('web')->prefix('account')->group(function () {
     Route::post  ('/fitting-room/photos',        [\App\Http\Controllers\Api\FittingRoomController::class, 'addPhoto'])->middleware('throttle:fitting-make');
     Route::delete('/fitting-room/photos/{id}',   [\App\Http\Controllers\Api\FittingRoomController::class, 'removePhoto']);
     Route::post  ('/fitting-room/fit',           [\App\Http\Controllers\Api\FittingRoomController::class, 'fit'])->middleware('throttle:fitting-make');
+    Route::get   ('/fitting-room/results/{id}',  [\App\Http\Controllers\Api\FittingRoomController::class, 'result'])->middleware('throttle:fitting-read');
     Route::put   ('/fitting-room/results/{id}',  [\App\Http\Controllers\Api\FittingRoomController::class, 'keep']);
     Route::delete('/fitting-room/results/{id}',  [\App\Http\Controllers\Api\FittingRoomController::class, 'removeResult']);
     Route::get   ('/fitting-room/results/{id}/download', [\App\Http\Controllers\Api\FittingRoomController::class, 'download']);

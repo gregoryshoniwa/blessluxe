@@ -32,6 +32,7 @@ class FittingRoomTest extends TestCase
     private int $images = 0;
     private bool $clipDone = false;
     private array $falBody = [];
+    private bool $falFails = false;
 
     protected function setUp(): void
     {
@@ -46,9 +47,11 @@ class FittingRoomTest extends TestCase
             if (str_contains($request->url(), 'queue.fal.run')) {
                 if ($request->method() === 'POST') { $this->falBody = $request->data(); return Http::response(['request_id' => 'fal_1', 'status_url' => 'https://queue.fal.run/x/requests/fal_1/status', 'response_url' => 'https://queue.fal.run/x/requests/fal_1']); }
 
-                return Http::response(str_ends_with($request->url(), '/status') ? ['status' => $this->clipDone ? 'COMPLETED' : 'IN_PROGRESS'] : ['video' => ['url' => 'https://v3.fal.media/files/clip.mp4']]);
+                if ($this->falFails && ! str_ends_with($request->url(), '/status')) return Http::response(['detail' => 'The model refused it.'], 422);
+
+                return Http::response(str_ends_with($request->url(), '/status') ? ['status' => $this->clipDone ? 'COMPLETED' : 'IN_PROGRESS'] : (isset($this->falBody['image_urls']) && ! isset($this->falBody['duration']) ? ['images' => [['url' => 'https://v3.fal.media/files/fit.png']]] : ['video' => ['url' => 'https://v3.fal.media/files/clip.mp4']]));
             }
-            if (str_contains($request->url(), 'fal.media')) return Http::response('FAL-MP4');
+            if (str_contains($request->url(), 'fal.media')) return Http::response(str_ends_with($request->url(), '.png') ? base64_decode(self::PNG) : 'FAL-MP4');
             if (str_contains(json_encode($request->data()), 'responseModalities')) {
                 $this->images++;
 
@@ -194,6 +197,65 @@ class FittingRoomTest extends TestCase
         $this->assertSame([], $routes);
         // Staff can only set the welcome amount inside its bounds.
         $this->assertSame(500, \App\Services\AiCredit::setConfig(['welcome_cents' => 99999])['welcome_cents']);
+    }
+
+    #[Test]
+    public function a_picture_can_be_made_by_the_other_engine_which_is_waited_for(): void
+    {
+        FittingRoom::$pictureWait = 0;
+        $this->fund('cust_1', 200);
+        $photo = $this->photo();
+        $this->as('cust_1')->getJson('/api/account/fitting-room')->assertJsonPath('picture_engines.0.id', 'google')->assertJsonPath('picture_engines.1.id', 'seedream');
+
+        // Paid when it starts; not there yet, so the page is told to keep asking.
+        $r = $this->as('cust_1')->postJson('/api/account/fitting-room/fit', ['photo_id' => $photo, 'product_ids' => ['prod_1'], 'engine' => 'seedream'])->assertOk()->assertJsonPath('result.status', 'making');
+        $id = $r->json('result.id');
+        $this->assertSame(150, StoreCredit::balance('cust_1'));
+        $this->assertSame(0, $this->images, 'Google was not asked for the picture');
+        $this->assertCount(2, $this->falBody['image_urls']);
+        $this->assertStringContainsString('change ONLY the clothes of the person in Figure 1', $this->falBody['prompt']);
+        $this->assertStringContainsString('Linen dress (Figure 2)', $this->falBody['prompt']);
+        $this->assertStringContainsString('never its model', $this->falBody['prompt']);
+        $this->as('cust_1')->getJson('/api/account/fitting-room')->assertJsonPath('pending.0', $id)->assertJsonCount(0, 'results');
+        $this->as('cust_1')->getJson("/api/account/fitting-room/results/$id")->assertOk()->assertJsonPath('result.status', 'making');
+        // Somebody else can't ask after it.
+        $this->as('cust_2')->getJson("/api/account/fitting-room/results/$id")->assertStatus(404);
+
+        // There: kept once, its cost on the books once, however often the page asks.
+        $this->clipDone = true;
+        $d = $this->as('cust_1')->getJson("/api/account/fitting-room/results/$id")->assertOk()->assertJsonPath('result.status', 'ready')->assertJsonPath('result.engine', 'seedream');
+        $this->assertNotEmpty($d->json('result.url'));
+        $this->assertCount(1, $d->json('results'));
+        $this->as('cust_1')->getJson("/api/account/fitting-room/results/$id")->assertOk();
+        $this->assertSame(1, DB::table('ai_usage_logs')->where('surface', 'fitting_room')->where('kind', 'image')->count());
+        $this->assertSame(150, StoreCredit::balance('cust_1'));
+        FittingRoom::$pictureWait = null;
+    }
+
+    #[Test]
+    public function a_queued_picture_that_fails_or_never_comes_gives_the_money_back_once(): void
+    {
+        FittingRoom::$pictureWait = 0;
+        $this->fund('cust_1', 200);
+        $photo = $this->photo();
+
+        // Never comes: given up on after a few minutes.
+        $id = $this->as('cust_1')->postJson('/api/account/fitting-room/fit', ['photo_id' => $photo, 'product_ids' => ['prod_1'], 'engine' => 'seedream'])->assertOk()->json('result.id');
+        $this->assertSame(150, StoreCredit::balance('cust_1'));
+        $this->travel(FittingRoom::PICTURE_GIVE_UP + 1)->minutes();
+        $this->as('cust_1')->getJson("/api/account/fitting-room/results/$id")->assertOk()->assertJsonPath('result.status', 'failed');
+        $this->as('cust_1')->getJson("/api/account/fitting-room/results/$id")->assertOk();
+        $this->assertSame(200, StoreCredit::balance('cust_1'));
+
+        // Refused by the model: the same.
+        $this->clipDone = true; $this->falFails = true;
+        $this->as('cust_1')->postJson('/api/account/fitting-room/fit', ['photo_id' => $photo, 'product_ids' => ['prod_1'], 'engine' => 'seedream'])->assertStatus(422);
+        $this->assertSame(200, StoreCredit::balance('cust_1'));
+
+        // An engine that isn't one is simply Google's.
+        $this->as('cust_1')->postJson('/api/account/fitting-room/fit', ['photo_id' => $photo, 'product_ids' => ['prod_1'], 'engine' => 'other'])->assertOk()->assertJsonPath('result.status', 'ready')->assertJsonPath('result.engine', 'google');
+        $this->assertSame(1, $this->images);
+        FittingRoom::$pictureWait = null;
     }
 
     #[Test]

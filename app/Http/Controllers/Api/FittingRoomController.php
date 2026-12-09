@@ -68,9 +68,9 @@ class FittingRoomController extends Controller
     public function fit(Request $request)
     {
         $me = $this->me();
-        $d = $request->validate(['photo_id' => ['required', 'string', 'max:40'], 'look' => ['nullable', 'string', 'max:20'], 'product_ids' => ['required', 'array', 'min:1', 'max:' . FittingRoom::MAX_PIECES], 'product_ids.*' => ['string', 'max:60']]);
+        $d = $request->validate(['photo_id' => ['required', 'string', 'max:40'], 'look' => ['nullable', 'string', 'max:20'], 'engine' => ['nullable', 'string', 'max:20'], 'product_ids' => ['required', 'array', 'min:1', 'max:' . FittingRoom::MAX_PIECES], 'product_ids.*' => ['string', 'max:60']]);
         try {
-            $result = FittingRoom::fit($me, $d['photo_id'], $d['product_ids'], $d['look'] ?? 'mine');
+            $result = FittingRoom::fit($me, $d['photo_id'], $d['product_ids'], $d['look'] ?? 'mine', $d['engine'] ?? 'google');
         } catch (NotEnoughCredit $e) {
             return response()->json(['error' => $e->getMessage(), 'needs' => 'funds'], 402);
         } catch (\RuntimeException $e) {
@@ -78,6 +78,16 @@ class FittingRoomController extends Controller
         }
 
         return ['result' => $result] + FittingRoom::state($me);
+    }
+
+    /** GET …/results/{id} — how a picture still being made is doing (a queued engine can take a minute). */
+    public function result(string $id)
+    {
+        $me = $this->me();
+        $r = FittingRoom::checkFit($me, $id);
+        if (! $r) abort(404);
+
+        return ['result' => $r] + ($r['status'] === 'making' ? [] : FittingRoom::state($me));
     }
 
     public function keep(Request $request, string $id)

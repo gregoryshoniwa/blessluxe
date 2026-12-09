@@ -55,6 +55,22 @@ class FittingRoom
      * cents a second). The default prices are kept low on purpose (about 40% over cost); staff set them at /admin/payments.
      * A clip takes a minute or two, so it is started, paid for, and collected when the page asks.
      */
+    /**
+     * Who can make the PICTURE (the customer chooses; one price whichever it is). Google's Nano
+     * Banana answers inside the request. Seedream 4.5 runs through fal.ai's queue: the owner
+     * compared the two on the same photos (Dec 2026) and found it kept a face and a figure
+     * closest — it is also the slower one (up to a minute), so the request waits a while and
+     * the page then asks until it is there. `rate` is fal's price per picture that day.
+     */
+    public const PICTURE_ENGINES = [
+        'google' => ['name' => 'Google'],
+        'seedream' => ['name' => 'Seedream 4.5', 'endpoint' => 'fal-ai/bytedance/seedream/v4.5/edit', 'rate' => 0.04],
+    ];
+    public const PICTURE_WAIT = 26;          // seconds one request waits for a queued picture
+    /** Tests set this to 0 so they don't sit through the wait. */
+    public static ?float $pictureWait = null;
+    public const PICTURE_GIVE_UP = 6;        // minutes before a queued picture is given up on and refunded
+
     public const VIDEO_SECONDS = 5;
     public const GOOGLE_RATE = 0.07;
     public const MOVES = [
@@ -126,10 +142,18 @@ class FittingRoom
             // What a new account is given to try it with (null when nothing is).
             'free_welcome' => AiCredit::welcomeLabel(),
             'looks' => collect(self::LOOKS)->map(fn ($l, $id) => ['id' => $id, 'name' => $l['name']])->values()->all(),
+            'picture_engines' => self::pictureEngines(),
             'videos' => ['enabled' => $s['videos'], 'seconds' => self::VIDEO_SECONDS,
                 'moves' => collect(self::MOVES)->map(fn ($m, $id) => ['id' => $id, 'name' => $m['name']])->values()->all(),
                 // What we pay is staff's business, not the customer's.
                 'engines' => array_map(fn ($e) => array_diff_key($e, ['cost' => 1]), array_values(array_filter(self::videoEngines(), fn ($e) => $e['ready'])))]];
+    }
+
+    /** The picture engines this server can use, as the page offers them. */
+    public static function pictureEngines(): array
+    {
+        return collect(self::PICTURE_ENGINES)->filter(fn ($e, $id) => $id === 'google' ? (new GeminiService())->isConfigured() : \App\Services\AI\Fal::configured())
+            ->map(fn ($e, $id) => ['id' => $id, 'name' => $e['name']])->values()->all();
     }
 
     /** Everything the page shows a signed-in customer. */
@@ -145,6 +169,8 @@ class FittingRoom
             'photos' => DB::table('fitting_photos')->where('customer_id', $c->id)->orderByDesc('id')->get(['id', 'url'])->all(),
             'results' => DB::table('fittings')->where('customer_id', $c->id)->where('status', 'ready')->orderByDesc('id')->limit(60)->get()
                 ->map(fn ($f) => self::shape($f))->all(),
+            // A picture still being made (a queued engine): the page carries on asking after it.
+            'pending' => DB::table('fittings')->where('customer_id', $c->id)->where('status', 'making')->whereNotNull('fal_job')->orderByDesc('id')->limit(3)->pluck('id')->all(),
             'clips' => DB::table('fitting_videos')->where('customer_id', $c->id)->whereIn('status', ['making', 'ready'])->orderByDesc('id')->limit(40)->get()
                 ->map(fn ($v) => self::clipShape($v))->all(),
         ];
@@ -152,7 +178,8 @@ class FittingRoom
 
     public static function shape(object $f): array
     {
-        return ['id' => $f->id, 'photo_id' => $f->photo_id, 'url' => $f->result_url, 'saved' => (bool) $f->saved, 'look' => $f->look ?: 'mine', 'pieces' => json_decode((string) $f->pieces, true) ?: [],
+        return ['id' => $f->id, 'photo_id' => $f->photo_id, 'url' => $f->result_url, 'saved' => (bool) $f->saved, 'look' => $f->look ?: 'mine',
+            'status' => $f->status, 'engine' => $f->engine ?: 'google', 'pieces' => json_decode((string) $f->pieces, true) ?: [],
             'price_label' => self::money((int) $f->price_cents), 'created_at' => \Illuminate\Support\Carbon::parse($f->created_at)->toIso8601String()];
     }
 
@@ -265,9 +292,10 @@ class FittingRoom
      * Put the pieces on the photo. Paid first, from store credit; given back if no picture comes.
      * @param  list<string>  $productIds
      */
-    public static function fit(Customer $c, string $photoId, array $productIds, string $look = 'mine'): array
+    public static function fit(Customer $c, string $photoId, array $productIds, string $look = 'mine', string $engine = 'google'): array
     {
         if (! isset(self::LOOKS[$look])) $look = 'mine';
+        if (! in_array($engine, array_column(self::pictureEngines(), 'id'), true)) $engine = 'google';
         $s = self::settings();
         if (! $s['enabled']) throw new \RuntimeException('The Fitting Room is closed for now.');
 
@@ -289,7 +317,7 @@ class FittingRoom
 
         $id = (string) Str::ulid();
         $pieces = array_map(fn ($pg) => self::pieceShape($pg[0]), $garments);
-        DB::table('fittings')->insert(['id' => $id, 'customer_id' => $c->id, 'photo_id' => $photo->id, 'pieces' => json_encode($pieces), 'look' => $look, 'status' => 'making', 'price_cents' => $s['price_cents'], 'created_at' => now(), 'updated_at' => now()]);
+        DB::table('fittings')->insert(['id' => $id, 'customer_id' => $c->id, 'photo_id' => $photo->id, 'pieces' => json_encode($pieces), 'look' => $look, 'engine' => $engine, 'status' => 'making', 'price_cents' => $s['price_cents'], 'created_at' => now(), 'updated_at' => now()]);
         try {
             // Free AI credit first, store credit for the rest.
             $took = AiCredit::pay($c->id, $s['price_cents'], self::REASON, 'fit:' . $id, $id);
@@ -297,6 +325,30 @@ class FittingRoom
         } catch (\Throwable $e) {
             DB::table('fittings')->where('id', $id)->delete();
             throw new NotEnoughCredit(AiCredit::shortWords($c->id, $s['price_cents'], 'a fitting'));
+        }
+
+        if ($engine !== 'google') {
+            // Queued: started now, waited on for a while here, and asked after by the page if it takes longer.
+            try {
+                $job = \App\Services\AI\Fal::start(self::PICTURE_ENGINES[$engine]['endpoint'], [
+                    'prompt' => self::editPrompt($garments, $look),
+                    'image_urls' => array_map(fn ($r) => "data:{$r['mime']};base64,{$r['base64']}", array_merge([$person], array_column($garments, 1))),
+                    'image_size' => self::sizeLike($person), 'num_images' => 1,
+                ]);
+            } catch (\Throwable $e) {
+                self::failFit($c->id, $id, $e->getMessage());
+                throw new \RuntimeException('The picture could not be made this time, so nothing was charged. Try again, or choose the other engine.');
+            }
+            DB::table('fittings')->where('id', $id)->update(['fal_job' => json_encode($job), 'updated_at' => now()]);
+            $wait = self::$pictureWait ?? self::PICTURE_WAIT;
+            $until = microtime(true) + $wait;
+            do {
+                if ($wait > 0) usleep(2_500_000);
+                $f = self::checkFit($c, $id);
+            } while ($f && $f['status'] === 'making' && microtime(true) < $until);
+            if (! $f || $f['status'] === 'failed') throw new \RuntimeException('The picture could not be made this time, so nothing was charged. Try again, or choose the other engine.');
+
+            return $f;
         }
 
         GeminiService::$usageContext = ['surface' => self::SURFACE, 'customer_id' => $c->id];
@@ -316,6 +368,81 @@ class FittingRoom
         DB::table('fittings')->where('id', $id)->update(['status' => 'ready', 'result_url' => $url, 'updated_at' => now()]);
 
         return self::shape(DB::table('fittings')->where('id', $id)->first());
+    }
+
+    /** No picture: the money goes back, once, and the fitting is marked failed. */
+    private static function failFit(string $customerId, string $id, string $why): void
+    {
+        AiCredit::giveBack($customerId, 'fit:' . $id, 'fit-refund:' . $id, self::REASON . '_refund');
+        DB::table('fittings')->where('id', $id)->update(['status' => 'failed', 'price_cents' => 0, 'free_cents' => 0, 'fal_job' => null, 'error' => Str::limit($why, 280), 'updated_at' => now()]);
+        Log::warning('[fitting room] a fitting failed', ['fitting' => $id, 'error' => $why]);
+    }
+
+    /**
+     * Ask after a queued picture: there (kept, and what it cost us logged — once, behind a lock),
+     * not yet, or failed / too long (refunded). Null when it isn't this customer's.
+     */
+    public static function checkFit(Customer $c, string $id): ?array
+    {
+        $f = DB::table('fittings')->where('id', $id)->where('customer_id', $c->id)->first();
+        if (! $f) return null;
+        if ($f->status !== 'making' || ! $f->fal_job) return self::shape($f);
+        $lock = \Illuminate\Support\Facades\Cache::lock('fitting-picture-' . $id, 60);
+        if (! $lock->get()) return self::shape($f);
+        try {
+            $f = DB::table('fittings')->where('id', $id)->first();
+            if ($f->status !== 'making' || ! $f->fal_job) return self::shape($f);
+            $r = \App\Services\AI\Fal::status((array) json_decode((string) $f->fal_job, true));
+            if ($r['status'] === 'ready') {
+                $ext = (new \finfo(FILEINFO_MIME_TYPE))->buffer($r['bytes']) === 'image/png' ? 'png' : 'jpg';
+                $url = Media::put('fitting/' . $c->id . '/results', $ext, $r['bytes']);
+                $cfg = self::PICTURE_ENGINES[$f->engine] ?? [];
+                \App\Models\AiUsageLog::create(['surface' => self::SURFACE, 'kind' => 'image', 'model' => $cfg['endpoint'] ?? 'fal', 'units' => 1, 'cost' => (float) ($cfg['rate'] ?? 0), 'customer_id' => $c->id]);
+                DB::table('fittings')->where('id', $id)->update(['status' => 'ready', 'result_url' => $url, 'fal_job' => null, 'updated_at' => now()]);
+            } elseif ($r['status'] === 'failed') {
+                self::failFit($c->id, $id, (string) ($r['error'] ?? 'The picture could not be made.'));
+            } elseif (\Illuminate\Support\Carbon::parse($f->created_at)->lt(now()->subMinutes(self::PICTURE_GIVE_UP))) {
+                self::failFit($c->id, $id, 'It took too long and was given up on.');
+            }
+
+            return self::shape(DB::table('fittings')->where('id', $id)->first());
+        } finally {
+            $lock->release();
+        }
+    }
+
+    /**
+     * The same fitting, worded for the queued engine. Found by trying it for real (Dec 2026): given the
+     * long prompt it put the PRODUCT's model in the picture — her face, jewellery and pose — and dropped
+     * the customer's glasses; a short "edit Figure 1, change only the clothes" kept the person. It calls
+     * its inputs "Figure 1, 2…".
+     *
+     * @param list<array{0: Product, 1: array}> $garments
+     */
+    public static function editPrompt(array $garments, string $look = 'mine'): string
+    {
+        $n = count($garments);
+        $names = implode(' and ', array_map(fn ($g, $i) => $g[0]->title . ' (Figure ' . ($i + 2) . ')', $garments, array_keys($garments)));
+        $refs = $n === 1 ? 'Figure 2 is' : 'Figures 2 to ' . ($n + 1) . ' are';
+        $scene = self::LOOKS[$look]['scene'] ?? null;
+        $rest = $scene
+            ? 'The person stays exactly the same person: the same face, glasses if they wear them, hair, skin tone and body shape and size — not slimmed, not retouched, not a lookalike. Only the setting changes: ' . $scene
+            : 'Everything else in Figure 1 stays exactly the same: the same person, face, glasses if they wear them, hair, skin, body shape and size, pose, hands, shoes, background and framing.';
+
+        return "Edit Figure 1: change ONLY the clothes of the person in Figure 1 so they are wearing {$names}" . ($n > 1 ? ', together as one outfit' : '') . ". {$rest} {$refs} only a reference for the clothing — copy the garment faithfully (colour, print, cut, length, details) and nothing else: never its model, her face, make-up, hair, jewellery, pose, bag or room. If a reference is a collage of several views, they are the same one garment. The result is ONE photograph, photorealistic, with no collage, no logo and no writing. The person stays fully and decently clothed.";
+    }
+
+    /** The picture comes back in the photo's own shape (the engine otherwise makes a square). */
+    private static function sizeLike(array $photo): array|string
+    {
+        $d = @getimagesizefromstring((string) base64_decode($photo['base64'] ?? ''));
+        if (! $d || $d[0] < 1 || $d[1] < 1) return 'auto_2K';
+        $ratio = max(0.4, min(2.5, $d[0] / $d[1]));
+        // About 4 megapixels, each side a multiple of 16.
+        $h = sqrt(4_000_000 / $ratio);
+        $w = $h * $ratio;
+
+        return ['width' => (int) (round($w / 16) * 16), 'height' => (int) (round($h / 16) * 16)];
     }
 
     /** @param list<array{0: Product, 1: array}> $garments */

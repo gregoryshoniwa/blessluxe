@@ -229,7 +229,7 @@ class GeminiService
      * Nano Banana image generation. Returns base64 data + mime.
      * Returns null when the model produced no image (caller decides what to do).
      */
-    public function generateImage(string $prompt, array $referenceImages = [], ?string $aspectRatio = null): ?array
+    public function generateImage(string $prompt, array $referenceImages = [], ?string $aspectRatio = null, ?string $size = null): ?array
     {
         $this->requireKey();
         // Image renders with several reference photos routinely outlast PHP's
@@ -253,6 +253,8 @@ class GeminiService
         if ($aspectRatio) {
             $payload['generationConfig']['imageConfig'] = ['aspectRatio' => $aspectRatio];
         }
+        // '2K' / '4K' for a picture whose small details matter (a character sheet's faces). Dearer per image.
+        if ($size) $payload['generationConfig']['imageConfig']['imageSize'] = $size;
         $res = $this->http(120)->post(
             self::API_BASE . "/models/{$model}:generateContent",
             $payload,

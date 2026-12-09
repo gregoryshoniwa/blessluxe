@@ -21,7 +21,7 @@ export default {
             confirm: false, uploading: false, uploadError: '',
             picking: false, q: '', pieces: [], piecePage: 1, pieceLast: 1, piecesLoading: false,
             fitting: false, error: '', needsFunds: false,
-            look: 'mine',
+            look: 'mine', maker: 'google', fitTimer: null,
             clipId: null, filming: null, move: 'turn', engine: '', startingClip: false, clipError: '', clipTimer: null,
         };
     },
@@ -33,6 +33,7 @@ export default {
         result() { return this.results.find((r) => r.id === this.resultId) || null; },
         shown() { return this.result?.url || this.photo?.url || null; },
         looks() { return (this.room || this.offer)?.looks || []; },
+        makers() { return (this.room || this.offer)?.picture_engines || []; },
         clips() { return this.room?.clips || []; },
         clip() { return this.clips.find((c) => c.id === this.clipId && c.status === 'ready') || null; },
         video() { return this.room?.videos || { enabled: false, engines: [], moves: [] }; },
@@ -53,7 +54,7 @@ export default {
     watch: {
         signedIn(v) { if (v) this.load(); },
     },
-    beforeUnmount() { if (this.clipTimer) clearInterval(this.clipTimer); },
+    beforeUnmount() { if (this.clipTimer) clearInterval(this.clipTimer); clearTimeout(this.fitTimer); },
     async mounted() {
         try { this.offer = await api.get('/api/store/fitting-room'); } catch { this.offer = null; }
         await authStore.refresh?.();
@@ -70,7 +71,29 @@ export default {
             if (!this.photos.some((p) => p.id === this.photoId)) this.photoId = this.photos[0]?.id || null;
             if (!this.results.some((r) => r.id === this.resultId)) this.resultId = null;
             if (!this.chosenEngine) this.engine = this.video.engines[0]?.id || '';
+            if (!this.makers.some((m) => m.id === this.maker)) this.maker = this.makers[0]?.id || 'google';
             this.watchClips();
+            // A picture still being made when the page was left: carry on asking after it.
+            if (d.pending?.length && !this.fitTimer) { this.fitting = true; this.awaitFit(d.pending[0]); }
+        },
+        /**
+         * A picture from a queued engine can take a minute: the first request waits a while, then this
+         * asks every 4 seconds — never in a hidden tab — until it is there or has failed (and refunded).
+         */
+        awaitFit(id) {
+            clearTimeout(this.fitTimer);
+            const ask = async () => {
+                if (document.hidden) { this.fitTimer = setTimeout(ask, 4000); return; }
+                try {
+                    const d = await api.get('/api/account/fitting-room/results/' + id);
+                    if (d.result.status === 'making') { this.fitTimer = setTimeout(ask, 4000); return; }
+                    this.fitTimer = null; this.fitting = false;
+                    this.apply(d);
+                    if (d.result.status === 'ready') { this.resultId = d.result.id; this.clipId = null; }
+                    else this.error = 'The picture could not be made this time, so nothing was charged. Try again, or choose the other engine.';
+                } catch { this.fitTimer = setTimeout(ask, 8000); }
+            };
+            this.fitTimer = setTimeout(ask, 4000);
         },
         /** While a video is being made, ask after it every 8 seconds — never in a hidden tab. */
         watchClips() {
@@ -147,14 +170,18 @@ export default {
             if (!this.canFit) return;
             this.fitting = true; this.error = ''; this.needsFunds = false;
             try {
-                const d = await api.post('/api/account/fitting-room/fit', { photo_id: this.photoId, product_ids: this.chosen.map((c) => c.id), look: this.look });
+                const d = await api.post('/api/account/fitting-room/fit', { photo_id: this.photoId, product_ids: this.chosen.map((c) => c.id), look: this.look, engine: this.maker });
                 this.apply(d);
+                // Not there yet (a queued engine): the button stays busy and the page keeps asking.
+                if (d.result.status === 'making') { this.awaitFit(d.result.id); return; }
                 this.resultId = d.result.id; this.clipId = null;
+                this.fitting = false;
             } catch (e) {
                 this.error = e.message || 'That did not work. Nothing was charged.';
                 this.needsFunds = e.payload?.needs === 'funds';
+                this.fitting = false;
                 this.load();
-            } finally { this.fitting = false; }
+            }
         },
         /** The same photo and pieces again — a new fitting, charged again. */
         retry(r) {
@@ -284,7 +311,7 @@ export default {
                     </div>
                     <label class="mt-3 flex items-start gap-2 text-xs text-black/70 cursor-pointer max-w-xl">
                         <input type="checkbox" v-model="confirm" class="accent-gold w-4 h-4 mt-0.5 shrink-0" />
-                        <span>The photos I add are of me, and I am 18 or over. I understand a photo is sent to Google's AI service to make the picture, and that only I can see my photos and fittings here.</span>
+                        <span>The photos I add are of me, and I am 18 or over. I understand a photo is sent to Google's AI service to check it and make the picture (and to fal.ai if I choose its engine), and that only I can see my photos and fittings here.</span>
                     </label>
                     <p v-if="uploadError" class="mt-2 text-sm text-red-600" role="alert">{{ uploadError }}</p>
                 </section>
@@ -312,6 +339,14 @@ export default {
                             <button v-for="l in looks" :key="l.id" @click="look = l.id" :aria-pressed="look === l.id" :class="['min-h-11 border text-xs tracking-widest uppercase px-2', look === l.id ? 'border-gold bg-gold/10 text-gold-dark' : 'border-black/20 hover:border-black']">{{ l.name }}</button>
                         </div>
                         <p class="mt-1 text-[11px] text-black/50">{{ look === 'mine' ? 'Your photo stays as it is — only the clothes change.' : 'Still you — in a new place.' }}</p>
+                    </template>
+
+                    <template v-if="makers.length > 1">
+                        <h3 class="mt-5 text-xs tracking-widest uppercase text-black/50">Made by</h3>
+                        <div class="mt-2 grid grid-cols-2 gap-2">
+                            <button v-for="m in makers" :key="m.id" @click="maker = m.id" :aria-pressed="maker === m.id" :class="['min-h-11 border text-xs tracking-widest uppercase px-2', maker === m.id ? 'border-gold bg-gold/10 text-gold-dark' : 'border-black/20 hover:border-black']">{{ m.name }}</button>
+                        </div>
+                        <p class="mt-1 text-[11px] text-black/50">{{ maker === 'google' ? 'The quicker one — about twenty seconds.' : 'Takes up to a minute. Your photo is sent to fal.ai to make it.' }} The same price either way.</p>
                     </template>
 
                     <button @click="fit" :disabled="!canFit" class="mt-5 w-full bg-gold text-white px-6 py-3.5 text-sm tracking-widest uppercase inline-flex items-center justify-center gap-2 disabled:opacity-40 disabled:cursor-not-allowed">

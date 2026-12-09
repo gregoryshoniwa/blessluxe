@@ -53,7 +53,8 @@ class Fal
         if (in_array($s->json('status'), ['IN_QUEUE', 'IN_PROGRESS'], true)) return ['status' => 'making'];
 
         $r = self::http(10)->get($job['response_url']);
-        $url = (string) $r->json('video.url');
+        // A video model answers `video.url`; a picture model `images[0].url`.
+        $url = (string) ($r->json('video.url') ?: $r->json('images.0.url'));
         if (! $r->successful() || ! str_starts_with($url, 'https://')) return ['status' => 'failed', 'error' => self::failure($r->status(), $r->json())];
         // A clip can be 25 MB: a slow or dropped download is not a failed reel — it is asked for again on the next poll.
         try {

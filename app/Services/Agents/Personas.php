@@ -153,27 +153,31 @@ TXT;
         $prompt = <<<TXT
 A character reference sheet of ONE real person: the adult {$who} who appears in every one of the attached photos. It will be the identity reference for fashion pictures and videos of them, made with their permission.
 
-THIS IS THE SAME PERSON, NOT SOMEONE WHO LOOKS LIKE THEM. Copy them exactly from the photos: the face shape, forehead, eyebrows, eyes, nose, lips, cheeks, chin, skin tone and its natural marks, the real body shape, build and proportions, and their age. Do not make them younger, slimmer, taller, lighter or darker, do not smooth the skin, do not "improve" or idealise anything. If a detail differs between the photos (hair, glasses, lipstick), follow the owner's notes below; with no note, use the hair and glasses of the FIRST photo.
+THIS IS THE SAME PERSON, NOT SOMEONE WHO LOOKS LIKE THEM. Study every photo and copy the FACE exactly: the face shape and its fullness, forehead and hairline, eyebrows, the shape and spacing of the eyes, nose, lips, cheeks, chin and jaw, the smile, the skin tone. Someone who knows them must recognise them at once. The face is never changed, restyled or swapped for a similar one.
+
+THEIR AGE IS THE AGE THEY LOOK IN THE PHOTOS — NEVER OLDER. Do not add lines, creases, wrinkles, under-eye bags, sagging, sunken cheeks or grey hair that the photos do not show; the skin is as smooth, even and glowing as it is in the photos. A first try at this aged the person by ten years — that is the mistake to avoid.
+
+Body: their real build and proportions from the photos, standing tall with confident posture, unless the owner's notes below ask for the figure to be styled — then follow the notes for the BODY only. Do not make them lighter or darker. If a detail differs between the photos (hair, glasses, lipstick), follow the owner's notes; with no note, use the hair and glasses of the FIRST photo.
 
 The owner's notes: {$notes}
 
 Anyone else in a photo — and any child — is ignored completely and never drawn.
 
 THE SHEET — one wide image on a plain, even, warm-grey studio background, the same soft studio light throughout, five views of the same person in the same outfit:
- - CENTRE, the largest: head and shoulders, facing the camera, a relaxed natural smile.
+ - CENTRE, the largest: an ordinary head-and-shoulders photograph, facing the camera, a relaxed natural smile — the same studio background behind it, never a circle, cut-out, frame or badge.
  - LEFT of centre: full body from head to feet, standing, facing the camera, arms relaxed.
  - FAR LEFT: full body, three-quarter turn.
  - RIGHT of centre: full body in exact side profile.
  - FAR RIGHT: full body from the back.
 
-Clothes: plain and simple so the person is what is seen and other clothes can be fitted later — a plain white fitted t-shirt, plain dark straight trousers, plain flat shoes. No bag, no pattern.
+Clothes: plain and simple so the person is what is seen and other clothes can be fitted later — a plain white fitted t-shirt tucked into plain dark high-waisted fitted trousers, plain low heels. Well-fitting and flattering, never baggy. No bag, no pattern.
 
-100% photorealistic, as a studio photograph: real skin texture, natural hair, realistic hands and feet. No text, no labels, no lines or borders between the views, no logos, no watermarks.
+IT MUST LOOK LIKE A REAL PHOTOGRAPH OF A REAL PERSON, taken with a camera in a studio — a full-frame camera, an 85mm lens, soft daylight-balanced light. NOT a 3D render, not CGI, not a game character, not a doll, not an illustration, no plastic or waxy airbrushed skin. Real photographic skin: fine pores, the natural slight shine on the forehead, nose and cheeks, tiny natural unevenness of tone — the same living skin the photos show (which is youthful: real texture is not age lines). Real hair with stray strands. Real fabric with natural creases. Realistic hands and feet. The FIRST photo is the main reference for the face; if it is soft or small, draw the same face sharp and clear — do not invent a different one. The face is sharp and detailed in every view. No text, no labels, no lines or borders between the views, no logos, no watermarks.
 TXT;
         GeminiService::$usageContext = ['surface' => Agents::SURFACE];
         GeminiService::$lastUsage = null;
         try {
-            $out = (new GeminiService())->generateImage($prompt, $refs, '16:9');
+            $out = (new GeminiService())->generateImage($prompt, $refs, '16:9', '2K');
         } finally {
             GeminiService::$usageContext = [];
         }
