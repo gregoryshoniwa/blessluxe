@@ -47,7 +47,7 @@ use Illuminate\Support\Str;
  */
 class Personas
 {
-    public const MAX = 4;
+    public const MAX = 12;
     public const FOLDER = 'agents/personas';
     /** A real person's own photos, for their character sheet. */
     public const MIN_PHOTOS = 2;

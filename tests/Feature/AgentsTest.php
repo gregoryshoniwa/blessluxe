@@ -557,7 +557,7 @@ class AgentsTest extends TestCase
         $this->assertSame(['Rumbi', 'Tari', 'Rumbi'], [$turn(), $turn(), $turn()]);
 
         // The shop can't collect an unlimited cast, and a retired one stops working.
-        $this->stylist('Three'); $this->stylist('Four');
+        for ($i = \App\Models\Persona::where('status', '!=', 'retired')->count(); $i < \App\Services\Agents\Personas::MAX; $i++) $this->stylist('Extra ' . $i);
         $this->postJson('/api/admin/agents/personas', ['name' => 'Five', 'gender' => 'woman', 'look' => 'A woman of about forty with grey hair.'])->assertStatus(422);
         $this->putJson("/api/admin/agents/personas/{$p['id']}", ['status' => 'retired'])->assertOk();
         $this->assertNotContains('Tari', array_column($this->getJson('/api/admin/agents')->json('personas'), 'name'));
