@@ -192,6 +192,8 @@ class Video
         $closeUp = isset($face) && $face ? Personas::faceRef($persona) : null;
         if ($closeUp) $refs[] = $closeUp;
 
+        // Seedance refuses a real person's picture (it answers "likenesses of real people… cannot be processed").
+        if ($engine === 'seedance' && $persona?->real) throw new \RuntimeException("Seedance does not accept pictures of real people, and {$persona->name} is one. Choose another engine beside the button.");
         Agents::requireBudget(self::estimate($mode, $item, $engine, $style) + 0.05);
         GeminiService::$usageContext = ['surface' => Agents::SURFACE];
         if ($engine !== 'google') {

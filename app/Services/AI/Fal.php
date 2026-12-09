@@ -68,6 +68,8 @@ class Fal
     }
 
     /** Why fal said no, in words a person can act on. */
+    public const REAL_PERSON = 'This engine does not accept pictures of real people, and it took the presenter\'s picture for one — so it made nothing and nothing was charged. Choose another engine under "Made by" (Google, MiniMax or Happy Horse), or an invented AI stylist.';
+
     public static function failure(int $status, mixed $json): string
     {
         $detail = is_array($json) ? ($json['detail'] ?? $json['error'] ?? $json['message'] ?? null) : null;
@@ -75,6 +77,8 @@ class Fal
         $said = $detail ? ' fal says: ' . \Illuminate\Support\Str::limit((string) $detail, 200) : '';
 
         return match (true) {
+            // Seedance (ByteDance) will not work from a picture it takes for a real person's — said in plain words.
+            (bool) preg_match('/likeness|real (people|person)/i', (string) $detail) => self::REAL_PERSON,
             $status === 401 => 'The video service refused its key (FAL_KEY). Make a new one at fal.ai → API Keys.' . $said,
             $status === 402, $status === 403 => 'The video service\'s prepaid credit has run out or the account is locked — top up at fal.ai → Billing.' . $said,
             $status === 422 => 'The video service would not make this clip (it may have declined a picture or the words).' . $said,

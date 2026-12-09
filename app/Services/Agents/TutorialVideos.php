@@ -202,6 +202,8 @@ class TutorialVideos
             $described = count($refs);
             if (isset($presenter) && ($closeUp = Personas::faceRef($presenter))) $refs[] = $closeUp;
         }
+        // Seedance refuses a real person's picture (it answers "likenesses of real people… cannot be processed").
+        if ($engine === 'seedance' && isset($presenter) && $presenter->real) throw new \RuntimeException("Seedance does not accept pictures of real people, and {$presenter->name} is one. Choose another engine under \"Made by\", or another presenter. Nothing has been paid for.");
         if ($talking && ! isset($presenter)) throw new \RuntimeException('Talking to the camera needs an approved stylist to be the face — approve or upload one on the Marketing agents page. Nothing has been paid for.');
         if ($fal) {
             if (! $refs) throw new \RuntimeException("{$cfg['name']} works from a picture: approve a stylist for the presenter style, or use the website style with screenshots. The cartoon style is made by Google only. Nothing has been paid for.");
