@@ -52,7 +52,7 @@ class TutorialsTest extends TestCase
         foreach ($list as $t) {
             $this->assertNotEmpty($t['hook'], $t['id']);
             $this->assertNotEmpty($t['scenes'], $t['id']);
-            $this->assertLessThanOrEqual(25, $t['seconds'], $t['id']);
+            $this->assertLessThanOrEqual(30, $t['seconds'], $t['id']);
             $this->assertGreaterThan(0, $t['estimate']);
         }
         $id = $list[0]['id'];
@@ -124,6 +124,29 @@ class TutorialsTest extends TestCase
     }
 
     #[Test]
+    public function a_thirty_second_script_is_made_in_three_parts_joined_at_scene_ends(): void
+    {
+        Agents::setConfig(['enabled' => true]);
+        $t = $this->getJson('/api/admin/tutorials')->json('tutorials.0');
+        $this->assertSame(30, $t['seconds']);
+        $this->assertNull($t['timing_problem']);
+        $this->assertSame([15, 23, 30], \App\Services\Agents\TutorialVideos::parts(Tutorials::find($t['id'])));
+        // The hook is short enough to land in the first three seconds.
+        $this->assertLessThanOrEqual(7, \App\Services\Agents\Speech::words($t['scenes'][0]['voice']));
+
+        $id = $this->postJson("/api/admin/tutorials/{$t['id']}/videos", ['formats' => ['portrait'], 'style' => 'cartoon'])->assertOk()->json('tutorial.videos.0.id');
+        // Part one comes back and part two is asked for; then part three; then it is done.
+        $this->getJson("/api/admin/tutorials/videos/$id")->assertJsonPath('video.status', 'making')->assertJsonPath('video.stage', 2);
+        $this->getJson("/api/admin/tutorials/videos/$id")->assertJsonPath('video.status', 'making')->assertJsonPath('video.stage', 3);
+        $this->getJson("/api/admin/tutorials/videos/$id")->assertJsonPath('video.status', 'ready');
+        $lengths = array_map(fn ($p) => $p['response_format']['duration'], $this->starts());
+        $this->assertSame(['15s', '8s', '7s'], $lengths);
+        // Each line is said in exactly one part.
+        $has = array_map(fn ($p) => str_contains(json_encode($p), 'watch every size get taken'), $this->starts());
+        $this->assertSame([false, true, false], $has);
+    }
+
+    #[Test]
     public function the_website_style_is_made_from_real_screenshots_and_refused_without_them(): void
     {
         Agents::setConfig(['enabled' => true]);
@@ -164,10 +187,10 @@ class TutorialsTest extends TestCase
         Agents::setConfig(['enabled' => true]);
         $t = collect($this->getJson('/api/admin/tutorials')->json('tutorials'))->firstWhere('key', 'fitting-room');
         $engines = collect($t['engines'])->keyBy('id');
-        // 22 seconds: too long for the 15-second engines, fine for Seedance (22 × $0.3024).
+        // 30 seconds: too long for the 15-second engines, fine for Seedance (30 × $0.3024).
         $this->assertStringContainsString('at most 15 seconds', $engines['h3']['problem']);
         $this->assertNull($engines['seedance']['problem']);
-        $this->assertSame(6.65, $engines['seedance']['estimate']);
+        $this->assertSame(9.07, $engines['seedance']['estimate']);
 
         $shot = fn () => \Illuminate\Http\UploadedFile::fake()->image('page.png', 400, 800);
         // No picture to work from (cartoon), or an engine it is too long for: refused before anything is paid.
@@ -179,11 +202,11 @@ class TutorialsTest extends TestCase
             ->assertOk()->json('tutorial.videos.0');
         $this->assertSame(['making', 'Seedance 2.5 Flash'], [$v['status'], $v['engine']]);
         $this->assertStringContainsString('seedance', $sent[0][0]);
-        $this->assertSame('22', $sent[0][1]['duration']);
+        $this->assertSame('30', $sent[0][1]['duration']);
         $this->assertStringContainsString('@Image1 is a real screenshot', $sent[0][1]['prompt']);
 
         // Collected in one go, and its cost is on the agents' books.
-        $this->getJson("/api/admin/tutorials/videos/{$v['id']}")->assertOk()->assertJsonPath('video.status', 'ready')->assertJsonPath('video.cost', 6.653);
-        $this->assertEqualsWithDelta(6.6528, (float) DB::table('ai_usage_logs')->where('surface', 'agents')->where('kind', 'video')->sum('cost'), 0.001);
+        $this->getJson("/api/admin/tutorials/videos/{$v['id']}")->assertOk()->assertJsonPath('video.status', 'ready')->assertJsonPath('video.cost', 9.072);
+        $this->assertEqualsWithDelta(9.072, (float) DB::table('ai_usage_logs')->where('surface', 'agents')->where('kind', 'video')->sum('cost'), 0.001);
     }
 }

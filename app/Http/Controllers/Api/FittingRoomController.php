@@ -152,7 +152,8 @@ class FittingRoomController extends Controller
 
     public function admin()
     {
-        return ['settings' => FittingRoom::settings(), 'limits' => FittingRoom::LIMITS, 'engines' => FittingRoom::videoEngines(), 'totals' => FittingRoom::totals(), 'credit_on' => (bool) \App\Services\StoreCredit::settings()['enabled']];
+        return ['settings' => FittingRoom::settings(), 'limits' => FittingRoom::LIMITS, 'engines' => FittingRoom::videoEngines(), 'totals' => FittingRoom::totals(), 'credit_on' => (bool) \App\Services\StoreCredit::settings()['enabled'],
+            'free' => \App\Services\AiCredit::settings() + ['limits' => \App\Services\AiCredit::LIMITS['welcome_cents'], 'totals' => \App\Services\AiCredit::totals()]];
     }
 
     /** GET /api/admin/ai-profit?period=month|last|all — what the paid AI features took in against what the AI cost. */
@@ -164,8 +165,11 @@ class FittingRoomController extends Controller
     public function adminUpdate(Request $request)
     {
         $d = $request->validate(['enabled' => ['sometimes', 'boolean'], 'price_cents' => ['sometimes', 'integer', 'between:' . implode(',', FittingRoom::LIMITS['price_cents'])],
-            'videos' => ['sometimes', 'boolean'], 'video_prices' => ['sometimes', 'array'], 'video_prices.*' => ['integer', 'between:' . implode(',', FittingRoom::LIMITS['video_price'])]]);
+            'videos' => ['sometimes', 'boolean'], 'video_prices' => ['sometimes', 'array'], 'video_prices.*' => ['integer', 'between:' . implode(',', FittingRoom::LIMITS['video_price'])],
+            'free_enabled' => ['sometimes', 'boolean'], 'free_cents' => ['sometimes', 'integer', 'between:' . implode(',', \App\Services\AiCredit::LIMITS['welcome_cents'])]]);
         FittingRoom::setConfig($d);
+        $free = array_filter(['enabled' => $d['free_enabled'] ?? null, 'welcome_cents' => $d['free_cents'] ?? null], fn ($v) => $v !== null);
+        if ($free) \App\Services\AiCredit::setConfig($free);
 
         return $this->admin();
     }

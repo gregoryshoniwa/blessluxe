@@ -100,7 +100,7 @@ class AffiliateOwnController extends Controller
         return $this->asSeller($request, fn () => app(QuickProductController::class)->store($request));
     }
 
-    /** One paid AI helper: the affiliate's store credit pays first, and is given back if nothing comes of it. */
+    /** One paid AI helper: the affiliate's free AI credit pays first, then store credit; given back if nothing comes of it. */
     private function paidAi(string $what, \Closure $run)
     {
         $a = $this->seller();
@@ -114,6 +114,13 @@ class AffiliateOwnController extends Controller
         try {
             $r = $run();
             $failed = $r instanceof \Symfony\Component\HttpFoundation\Response && $r->getStatusCode() >= 400;
+            // What the AI cost US is not the affiliate's to see — they pay the listed price for a use.
+            $data = $r instanceof \Illuminate\Http\JsonResponse ? $r->getData(true) : (is_array($r) ? $r : null);
+            if (is_array($data) && ! $failed) {
+                unset($data['ai_cost'], $data['draft']['ai_cost']);
+
+                return response()->json($data);
+            }
 
             return $r;
         } finally {

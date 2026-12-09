@@ -232,9 +232,16 @@ class LuxeSupportTest extends TestCase
     #[Test]
     public function she_knows_the_fitting_room_and_affiliates_own_pieces_as_they_are_switched(): void
     {
-        // Store credit off: the Fitting Room is "opening soon", with no price to quote.
+        // Store credit off, but every account is given free AI credit: she says so, and that topping up isn't open.
+        $k = ShopKnowledge::block();
+        $this->assertStringContainsString('$1.00 of FREE AI CREDIT', $k);
+        $this->assertStringContainsString("can't be used at checkout", $k);
+        $this->assertStringContainsString('Topping up beyond that is not open yet', $k);
+        // With neither, the Fitting Room is "opening soon", with no price to quote.
+        \App\Services\AiCredit::setConfig(['enabled' => false]);
         $k = ShopKnowledge::block();
         $this->assertStringContainsString('opening soon', $k);
+        \App\Services\AiCredit::setConfig(['enabled' => true]);
         $this->assertStringContainsString('OWN stock is not open yet', $k);
         $this->assertStringContainsString('share of the PROFIT', $k);
 

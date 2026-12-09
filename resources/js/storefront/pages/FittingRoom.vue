@@ -7,7 +7,7 @@ import { Upload, Plus, X, Search, Sparkles, Download, Bookmark, BookmarkCheck, R
 
 /**
  * The Fitting Room: your photo in the middle, the pieces you chose beside it,
- * one button that puts them on you. Every fitting is paid from store credit —
+ * one button that puts them on you. Every fitting is paid from the free AI credit an account is given, then store credit —
  * the button always says what it costs, and "Try again" is a new fitting.
  */
 export default {
@@ -44,7 +44,10 @@ export default {
         balance() { return this.room?.credit?.balance || 0; },
         enough() { return this.balance >= ((this.room || this.offer)?.price_cents || 0); },
         maxPieces() { return (this.room || this.offer)?.max_pieces || 3; },
-        canFit() { return this.photo && this.chosen.length && !this.fitting && this.creditOn && this.enough; },
+        /** Free AI credit the account was given: spendable here whether or not store credit is open. */
+        free() { return this.room?.credit?.free || 0; },
+        freeWelcome() { return (this.room || this.offer)?.free_welcome || ''; },
+        canFit() { return this.photo && this.chosen.length && !this.fitting && this.enough; },
         topUpLink() { return '/account?tab=credit'; },
     },
     watch: {
@@ -182,7 +185,8 @@ export default {
             <h1 class="font-display text-3xl md:text-4xl tracking-widest uppercase text-black">Fitting Room</h1>
             <p class="mt-2 text-sm text-black/60 max-w-2xl">
                 Upload a photo of yourself, choose pieces from the shop, and see them on you before you buy.
-                <span v-if="price">Each fitting costs {{ price }}, paid from your store credit<template v-if="canFilm"> — and any fitting can become a short video</template>.</span>
+                <span v-if="price">Each fitting costs {{ price }}<template v-if="canFilm"> — and any fitting can become a short video</template>.</span>
+                <strong v-if="freeWelcome && !signedIn" class="text-gold-dark font-medium"> Your first {{ freeWelcome }} is on us.</strong>
             </p>
         </header>
 
@@ -200,6 +204,7 @@ export default {
             <p class="mt-3 text-sm text-black/60 max-w-xl mx-auto">
                 Your photo, our pieces — single pieces and series alike. Sign in to keep your photos and fittings private to you.
                 <span v-if="price">A fitting is {{ price }}.</span>
+                <strong v-if="freeWelcome" class="block mt-2 text-gold-dark font-medium">New here? Your account comes with {{ freeWelcome }} of free AI credit to try it with.</strong>
             </p>
             <div class="mt-6 flex flex-wrap justify-center gap-3">
                 <router-link :to="{ path: '/account/login', query: { next: '/fitting-room' } }" class="bg-gold text-white px-8 py-3 text-sm tracking-widest uppercase">Sign in</router-link>
@@ -244,7 +249,7 @@ export default {
                         <button v-if="canFilm" @click="openFilm(result)" class="inline-flex items-center gap-2 border border-gold text-gold-dark px-4 min-h-11 text-xs tracking-widest uppercase hover:bg-gold hover:text-white transition-colors">
                             <Film class="w-4 h-4" /> Make a video
                         </button>
-                        <button @click="retry(result)" :disabled="!creditOn || !enough" class="inline-flex items-center gap-2 border border-black px-4 min-h-11 text-xs tracking-widest uppercase hover:bg-black hover:text-white transition-colors disabled:opacity-40">
+                        <button @click="retry(result)" :disabled="!enough" class="inline-flex items-center gap-2 border border-black px-4 min-h-11 text-xs tracking-widest uppercase hover:bg-black hover:text-white transition-colors disabled:opacity-40">
                             <RefreshCw class="w-4 h-4" /> Try again · {{ price }}
                         </button>
                         <button @click="removeResult(result)" class="inline-flex items-center gap-2 px-3 min-h-11 text-xs tracking-widest uppercase text-black/60 hover:text-red-600">
@@ -318,17 +323,26 @@ export default {
 
                     <!-- The money -->
                     <div class="mt-5 pt-4 border-t border-black/10 text-sm">
+                        <div v-if="free > 0" class="flex items-center justify-between gap-3 bg-gold/10 border border-gold/30 px-3 py-2 mb-3">
+                            <span class="inline-flex items-center gap-2 text-gold-dark"><Sparkles class="w-4 h-4" /> Free AI credit</span>
+                            <strong class="tabular-nums">{{ room.credit.free_label }}</strong>
+                        </div>
+                        <p v-else-if="room.credit.verify_for" class="text-xs bg-gold/10 border border-gold/30 px-3 py-2 mb-3">
+                            <strong>{{ room.credit.verify_for }} of free AI credit</strong> is waiting for you — confirm your email with the link we sent, then open this page again.
+                        </p>
                         <template v-if="creditOn">
                             <div class="flex items-center justify-between gap-3">
                                 <span class="inline-flex items-center gap-2 text-black/70"><Wallet class="w-4 h-4" /> Store credit</span>
-                                <strong class="tabular-nums">{{ room.credit.balance_label }}</strong>
+                                <strong class="tabular-nums">{{ room.credit.paid_label }}</strong>
                             </div>
+                            <p v-if="free > 0" class="mt-1 text-[11px] text-black/50">Your free credit is used first.</p>
                             <p v-if="!enough" class="mt-2 text-xs text-red-600">That is less than one fitting ({{ price }}).</p>
                             <router-link :to="topUpLink" :class="['mt-3 block text-center min-h-11 leading-[2.75rem] text-xs tracking-widest uppercase border', (!enough || needsFunds) ? 'bg-black text-white border-black' : 'border-black hover:bg-black hover:text-white transition-colors']">
                                 Top up
                             </router-link>
                         </template>
-                        <p v-else class="text-xs text-black/60">Fittings are paid for with store credit, which isn't open yet. Please check back soon.</p>
+                        <p v-else-if="!enough && !room.credit.verify_for" class="text-xs text-black/60">{{ free > 0 ? `That is less than one fitting (${price}).` : 'Your free AI credit is used up.' }} Topping up isn't open yet — please check back soon.</p>
+                        <p v-if="free > 0" class="mt-2 text-[11px] text-black/50">Free AI credit is ours to give: it pays for fittings and videos here only, and can't be used at checkout, sent to anyone or withdrawn.</p>
                         <p class="mt-3 text-xs text-black/50">You pay only for a picture that is made — if a fitting fails, nothing is charged. The picture is made by AI: it shows the look, not the exact fit. Check the size guide before you buy.</p>
                     </div>
                 </div>
@@ -388,10 +402,10 @@ export default {
                 </div>
                 <p class="mt-2 text-[11px] text-black/50">Each engine draws movement a little differently, and the dearer ones are usually the most lifelike. Try the first one before paying for more.</p>
 
-                <button @click="startClip" :disabled="startingClip || !chosenEngine || !creditOn || balance < (chosenEngine?.price_cents || 0)" class="mt-4 w-full bg-gold text-white px-6 py-3.5 text-sm tracking-widest uppercase inline-flex items-center justify-center gap-2 disabled:opacity-40">
+                <button @click="startClip" :disabled="startingClip || !chosenEngine || balance < (chosenEngine?.price_cents || 0)" class="mt-4 w-full bg-gold text-white px-6 py-3.5 text-sm tracking-widest uppercase inline-flex items-center justify-center gap-2 disabled:opacity-40">
                     <Film class="w-4 h-4" /> {{ startingClip ? 'Starting…' : `Make the video · ${chosenEngine?.price_label || ''}` }}
                 </button>
-                <p v-if="chosenEngine && balance < chosenEngine.price_cents" class="mt-2 text-xs text-red-600">Your store credit is {{ room.credit.balance_label }}. <router-link to="/account?tab=credit" class="underline">Top up</router-link></p>
+                <p v-if="chosenEngine && balance < chosenEngine.price_cents" class="mt-2 text-xs text-red-600">You have {{ room.credit.balance_label }} to spend. <router-link v-if="creditOn" to="/account?tab=credit" class="underline">Top up</router-link><template v-else>Topping up isn't open yet.</template></p>
                 <p v-if="clipError" class="mt-2 text-sm text-red-600" role="alert">{{ clipError }}</p>
                 <p class="mt-3 text-[11px] text-black/50">You pay only for a video that is made. It is made by AI from your fitting, so small details can differ.</p>
             </div>

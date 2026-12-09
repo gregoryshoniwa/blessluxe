@@ -91,6 +91,14 @@ return [
     | which is why it falls back to WHATSAPP_TOKEN. The Instagram account is found
     | from the Page.
     */
+    'youtube' => [
+        // The shop's YouTube channel (YouTube Data API v3). The OAuth client may be the same Google Cloud
+        // project's that signs customers in: the API must be enabled on it and this redirect registered.
+        'client_id'     => env('YOUTUBE_CLIENT_ID') ?: env('GOOGLE_CLIENT_ID'),
+        'client_secret' => env('YOUTUBE_CLIENT_SECRET') ?: env('GOOGLE_CLIENT_SECRET'),
+        'redirect'      => env('YOUTUBE_REDIRECT_URI'),     // default: APP_URL/api/admin/agents/youtube/callback
+    ],
+
     'tiktok' => [
         // The shop's own app at developers.tiktok.com (Login Kit + Content Posting API). A sandbox's
         // key and secret work the same way; the redirect must be registered there to the letter.

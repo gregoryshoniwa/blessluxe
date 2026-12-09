@@ -123,6 +123,8 @@ class FittingRoom
 
         return ['enabled' => $s['enabled'], 'price_cents' => $s['price_cents'], 'price_label' => self::money($s['price_cents']), 'max_pieces' => self::MAX_PIECES, 'max_photos' => self::MAX_PHOTOS,
             'ai_ready' => (new GeminiService())->isConfigured(),
+            // What a new account is given to try it with (null when nothing is).
+            'free_welcome' => AiCredit::welcomeLabel(),
             'looks' => collect(self::LOOKS)->map(fn ($l, $id) => ['id' => $id, 'name' => $l['name']])->values()->all(),
             'videos' => ['enabled' => $s['videos'], 'seconds' => self::VIDEO_SECONDS,
                 'moves' => collect(self::MOVES)->map(fn ($m, $id) => ['id' => $id, 'name' => $m['name']])->values()->all(),
@@ -134,10 +136,12 @@ class FittingRoom
     public static function state(Customer $c): array
     {
         self::sweep($c->id);
-        $credit = StoreCredit::settings();
+        $w = AiCredit::wallet($c);
 
         return self::offer() + [
-            'credit' => ['enabled' => (bool) $credit['enabled'], 'balance' => $bal = StoreCredit::balance($c->id), 'balance_label' => self::money($bal)],
+            // `enabled` = can be topped up (store credit is on); `balance` = everything that can pay for a fitting.
+            'credit' => ['enabled' => $w['store_on'], 'balance' => $w['total'], 'balance_label' => $w['total_label'],
+                'free' => $w['free'], 'free_label' => $w['free_label'], 'paid_label' => $w['paid_label'], 'verify_for' => $w['verify_for']],
             'photos' => DB::table('fitting_photos')->where('customer_id', $c->id)->orderByDesc('id')->get(['id', 'url'])->all(),
             'results' => DB::table('fittings')->where('customer_id', $c->id)->where('status', 'ready')->orderByDesc('id')->limit(60)->get()
                 ->map(fn ($f) => self::shape($f))->all(),
@@ -266,7 +270,6 @@ class FittingRoom
         if (! isset(self::LOOKS[$look])) $look = 'mine';
         $s = self::settings();
         if (! $s['enabled']) throw new \RuntimeException('The Fitting Room is closed for now.');
-        if (! StoreCredit::settings()['enabled']) throw new \RuntimeException('Fittings are paid for with store credit, which is not switched on yet.');
 
         $photo = DB::table('fitting_photos')->where('id', $photoId)->where('customer_id', $c->id)->first();
         if (! $photo) throw new \RuntimeException('Choose one of your photos first.');
@@ -282,16 +285,18 @@ class FittingRoom
         }
         if (! $garments) throw new \RuntimeException('Those pieces have no photo to fit from.');
 
-        if (StoreCredit::balance($c->id) < $s['price_cents']) throw new NotEnoughCredit('A fitting costs ' . self::money($s['price_cents']) . ' and your store credit is ' . self::money(StoreCredit::balance($c->id)) . '. Top up to carry on.');
+        if (AiCredit::available($c->id) < $s['price_cents']) throw new NotEnoughCredit(AiCredit::shortWords($c->id, $s['price_cents'], 'a fitting'));
 
         $id = (string) Str::ulid();
         $pieces = array_map(fn ($pg) => self::pieceShape($pg[0]), $garments);
         DB::table('fittings')->insert(['id' => $id, 'customer_id' => $c->id, 'photo_id' => $photo->id, 'pieces' => json_encode($pieces), 'look' => $look, 'status' => 'making', 'price_cents' => $s['price_cents'], 'created_at' => now(), 'updated_at' => now()]);
         try {
-            StoreCredit::debit($c->id, $s['price_cents'], self::REASON, 'fit:' . $id, $id);
+            // Free AI credit first, store credit for the rest.
+            $took = AiCredit::pay($c->id, $s['price_cents'], self::REASON, 'fit:' . $id, $id);
+            DB::table('fittings')->where('id', $id)->update(['free_cents' => $took['free']]);
         } catch (\Throwable $e) {
             DB::table('fittings')->where('id', $id)->delete();
-            throw new NotEnoughCredit('Your store credit does not cover a fitting (' . self::money($s['price_cents']) . '). Top up to carry on.');
+            throw new NotEnoughCredit(AiCredit::shortWords($c->id, $s['price_cents'], 'a fitting'));
         }
 
         GeminiService::$usageContext = ['surface' => self::SURFACE, 'customer_id' => $c->id];
@@ -301,8 +306,8 @@ class FittingRoom
             $url = Media::putRender('fitting/' . $c->id . '/results', $render);
         } catch (\Throwable $e) {
             // No picture: the money goes back, once.
-            StoreCredit::credit($c->id, $s['price_cents'], self::REASON . '_refund', 'fit-refund:' . $id, $id);
-            DB::table('fittings')->where('id', $id)->update(['status' => 'failed', 'price_cents' => 0, 'error' => Str::limit($e->getMessage(), 280), 'updated_at' => now()]);
+            AiCredit::giveBack($c->id, 'fit:' . $id, 'fit-refund:' . $id, self::REASON . '_refund');
+            DB::table('fittings')->where('id', $id)->update(['status' => 'failed', 'price_cents' => 0, 'free_cents' => 0, 'error' => Str::limit($e->getMessage(), 280), 'updated_at' => now()]);
             Log::warning('[fitting room] a fitting failed', ['fitting' => $id, 'error' => $e->getMessage()]);
             throw new \RuntimeException('The picture could not be made this time, so nothing was charged. Try again, or try a different photo.');
         } finally {
@@ -380,7 +385,6 @@ TXT;
     {
         $s = self::settings();
         if (! $s['enabled'] || ! $s['videos']) throw new \RuntimeException('Videos are not open at the moment.');
-        if (! StoreCredit::settings()['enabled']) throw new \RuntimeException('Videos are paid for with store credit, which is not switched on yet.');
         $cfg = \App\Services\Agents\Video::ENGINES[$engine] ?? null;
         $offer = collect(self::videoEngines())->firstWhere('id', $engine);
         if (! $cfg || ! $offer || ! $offer['ready'] || ! isset(self::MOVES[$move])) throw new \RuntimeException('Choose how it should move and which engine makes it.');
@@ -390,15 +394,16 @@ TXT;
         if (DB::table('fitting_videos')->where('customer_id', $c->id)->where('status', 'making')->count() >= 2) throw new \RuntimeException('Two of your videos are still being made. Wait for one to finish.');
 
         $price = (int) $offer['price_cents'];
-        if (StoreCredit::balance($c->id) < $price) throw new NotEnoughCredit('This video costs ' . self::money($price) . ' and your store credit is ' . self::money(StoreCredit::balance($c->id)) . '. Top up to carry on.');
+        if (AiCredit::available($c->id) < $price) throw new NotEnoughCredit(AiCredit::shortWords($c->id, $price, 'this video'));
         $id = (string) Str::ulid();
         DB::table('fitting_videos')->insert(['id' => $id, 'customer_id' => $c->id, 'fitting_id' => $fit->id, 'engine' => $engine, 'move' => $move, 'seconds' => self::VIDEO_SECONDS,
             'status' => 'making', 'price_cents' => $price, 'created_at' => now(), 'updated_at' => now()]);
         try {
-            StoreCredit::debit($c->id, $price, self::REASON . '_video', 'fitvid:' . $id, $id);
+            $took = AiCredit::pay($c->id, $price, self::REASON . '_video', 'fitvid:' . $id, $id);
+            DB::table('fitting_videos')->where('id', $id)->update(['free_cents' => $took['free']]);
         } catch (\Throwable) {
             DB::table('fitting_videos')->where('id', $id)->delete();
-            throw new NotEnoughCredit('Your store credit does not cover this video (' . self::money($price) . '). Top up to carry on.');
+            throw new NotEnoughCredit(AiCredit::shortWords($c->id, $price, 'this video'));
         }
 
         try {
@@ -426,8 +431,8 @@ TXT;
     {
         $v = DB::table('fitting_videos')->where('id', $id)->first();
         if (! $v || $v->status !== 'making') return;
-        DB::table('fitting_videos')->where('id', $id)->update(['status' => 'failed', 'job' => null, 'price_cents' => 0, 'error' => Str::limit($why, 280), 'updated_at' => now()]);
-        if ($v->price_cents > 0) StoreCredit::credit($v->customer_id, (int) $v->price_cents, self::REASON . '_refund', 'fitvid-refund:' . $id, $id);
+        DB::table('fitting_videos')->where('id', $id)->update(['status' => 'failed', 'job' => null, 'price_cents' => 0, 'free_cents' => 0, 'error' => Str::limit($why, 280), 'updated_at' => now()]);
+        AiCredit::giveBack($v->customer_id, 'fitvid:' . $id, 'fitvid-refund:' . $id, self::REASON . '_refund');
         Log::warning('[fitting room] a video failed', ['video' => $id, 'error' => $why]);
     }
 
@@ -484,7 +489,7 @@ TXT;
         $clips = DB::table('fitting_videos')->where('status', 'ready')->where('created_at', '>=', now()->startOfMonth());
 
         return ['made_this_month' => (clone $month)->count(), 'videos_this_month' => (clone $clips)->count(),
-            'taken_this_month' => self::money((int) (clone $month)->sum('price_cents') + (int) (clone $clips)->sum('price_cents')),
+            'taken_this_month' => self::money((int) (clone $month)->sum(DB::raw('price_cents - free_cents')) + (int) (clone $clips)->sum(DB::raw('price_cents - free_cents'))),
             'cost_this_month' => '$' . number_format((float) DB::table('ai_usage_logs')->where('surface', self::SURFACE)->where('created_at', '>=', now()->startOfMonth())->sum('cost'), 2)];
     }
 }

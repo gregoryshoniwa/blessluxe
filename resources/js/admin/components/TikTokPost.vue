@@ -25,7 +25,8 @@ const BRANDED = 'https://www.tiktok.com/legal/page/global/bc-policy/en';
 export default {
     name: 'TikTokPost',
     components: { RefreshCw, Send, X },
-    props: { item: { type: Object, required: true } },
+    // `postUrl`: where the choices are sent when the thing being posted is not a draft (a tutorial video).
+    props: { item: { type: Object, required: true }, postUrl: { type: String, default: '' } },
     emits: ['close', 'done'],
     data() {
         return {
@@ -77,7 +78,7 @@ export default {
             if (!this.ready) return;
             this.posting = true; this.error = '';
             try {
-                const r = await api.post(`/api/admin/agents/items/${this.item.id}/tiktok`, {
+                const r = await api.post(this.postUrl || `/api/admin/agents/items/${this.item.id}/tiktok`, {
                     caption: this.caption, privacy: this.privacy,
                     comment: this.comment, duet: this.duet, stitch: this.stitch,
                     commercial: this.commercial, your_brand: this.yourBrand, branded: this.branded,

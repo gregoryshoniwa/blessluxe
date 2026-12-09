@@ -188,6 +188,21 @@ class AffiliateOwnTest extends TestCase
     }
 
     #[Test]
+    public function her_free_ai_credit_pays_for_the_helpers_first_even_while_store_credit_is_off(): void
+    {
+        Http::fake(fn () => Http::response(['candidates' => [['content' => ['parts' => [['text' => json_encode(['weight_kg' => 0.6, 'why' => 'a light dress'])]]]]], 'usageMetadata' => ['promptTokenCount' => 100, 'candidatesTokenCount' => 20]]));
+        DB::table('customers')->where('id', 'cust_jane')->update(['email_verified_at' => now()]);
+        $price = \App\Services\AffiliateOwn::settings()['ai_cents'];
+
+        $r = $this->jane()->postJson('/api/account/affiliate/own/quick/series/weight', ['title' => 'Ankara Wrap Dress'])->assertOk();
+        // What the AI cost us is not hers to see.
+        $this->assertArrayNotHasKey('ai_cost', $r->json());
+        $this->assertSame(100 - $price, \App\Services\AiCredit::balance('cust_jane'));
+        $this->assertSame(0, StoreCredit::balance('cust_jane'));
+        $this->jane()->getJson('/api/account/affiliate/own')->assertJsonPath('ai.free', 100 - $price);
+    }
+
+    #[Test]
     public function it_ships_off_and_only_an_affiliate_can_use_it(): void
     {
         AffiliateOwn::setConfig(['enabled' => false]);

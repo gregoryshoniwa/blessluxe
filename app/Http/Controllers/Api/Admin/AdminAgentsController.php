@@ -385,6 +385,7 @@ class AdminAgentsController extends Controller
             'all_platforms' => Agents::PLATFORMS,
             'connections' => Publisher::connections(),
             'tiktok' => \App\Services\Agents\TikTok::connection(),
+            'youtube' => \App\Services\Agents\YouTube::connection() + ['privacy' => \App\Services\Agents\YouTube::PRIVACY],
             // What the reels are following today (read from the cache; never searched for on a page load).
             'trends' => \App\Services\Agents\Trends::cached(),
             'personas' => Persona::where('status', '!=', 'retired')->orderBy('created_at')->get()->map(fn ($p) => self::personaShape($p))->all(),

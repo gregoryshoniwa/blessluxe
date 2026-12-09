@@ -563,6 +563,16 @@ Route::middleware('web')->prefix('admin')->group(function () {
         Route::post  ('/tutorials/{id}/videos',        [\App\Http\Controllers\Api\Admin\AdminTutorialsController::class, 'create'])->middleware('throttle:10,1');
         Route::get   ('/tutorials/videos/{videoId}',   [\App\Http\Controllers\Api\Admin\AdminTutorialsController::class, 'video']);
         Route::delete('/tutorials/videos/{videoId}',   [\App\Http\Controllers\Api\Admin\AdminTutorialsController::class, 'destroy']);
+        // Posting a finished tutorial video: one platform per press. TikTok has its own screen (and route shape).
+        Route::get   ('/tutorials/channels',                  [\App\Http\Controllers\Api\Admin\AdminTutorialsController::class, 'channels']);
+        Route::post  ('/tutorials/videos/{videoId}/post',     [\App\Http\Controllers\Api\Admin\AdminTutorialsController::class, 'post'])->middleware('throttle:20,1');
+        Route::post  ('/tutorials/videos/{videoId}/tiktok',   [\App\Http\Controllers\Api\Admin\AdminTutorialsController::class, 'tiktok'])->middleware('throttle:10,1');
+        Route::get   ('/tutorials/videos/{videoId}/posts',    [\App\Http\Controllers\Api\Admin\AdminTutorialsController::class, 'posts']);
+        Route::get   ('/agents/youtube',           [\App\Http\Controllers\Api\Admin\AdminYouTubeController::class, 'show']);
+        Route::get   ('/agents/youtube/connect',   [\App\Http\Controllers\Api\Admin\AdminYouTubeController::class, 'connect']);
+        Route::get   ('/agents/youtube/callback',  [\App\Http\Controllers\Api\Admin\AdminYouTubeController::class, 'callback']);
+        Route::delete('/agents/youtube',           [\App\Http\Controllers\Api\Admin\AdminYouTubeController::class, 'disconnect']);
+        Route::post  ('/agents/items/{id}/youtube', [\App\Http\Controllers\Api\Admin\AdminYouTubeController::class, 'postReel'])->middleware('throttle:10,1');
 
         // The marketing agents: the switch, the budget and the drafts waiting for a person.
         Route::get ('/agents',                     [\App\Http\Controllers\Api\Admin\AdminAgentsController::class, 'show']);

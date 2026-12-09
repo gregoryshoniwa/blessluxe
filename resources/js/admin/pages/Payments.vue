@@ -11,7 +11,7 @@ import AiProfitPanel from '../components/AiProfitPanel.vue';
 export default {
     name: 'AdminPayments',
     components: { AiProfitPanel },
-    data() { return { settings: null, methods: [], preview: [], recent: [], pendingCount: 0, loading: true, saving: false, reconciling: false, credit: null, creditForm: null, savingCredit: false, fitting: null, fittingPrice: 0.5, fittingOn: true, savingFitting: false, fittingVideos: true, fittingVideoPrices: {} }; },
+    data() { return { settings: null, methods: [], preview: [], recent: [], pendingCount: 0, loading: true, saving: false, reconciling: false, credit: null, creditForm: null, savingCredit: false, fitting: null, fittingPrice: 0.5, fittingOn: true, savingFitting: false, fittingVideos: true, fittingVideoPrices: {}, freeOn: true, freeAmount: 1 }; },
     computed: {
         gatewayList() { return this.settings ? Object.values(this.settings.gateways) : []; },
     },
@@ -31,12 +31,14 @@ export default {
         },
         applyFitting(d) {
             this.fitting = d; this.fittingPrice = d.settings.price_cents / 100; this.fittingOn = d.settings.enabled; this.fittingVideos = d.settings.videos;
+            this.freeOn = d.free.enabled; this.freeAmount = d.free.welcome_cents / 100;
             this.fittingVideoPrices = Object.fromEntries(Object.entries(d.settings.video_prices).map(([k, c]) => [k, c / 100]));
         },
         async saveFitting() {
             this.savingFitting = true;
             try {
                 this.applyFitting(await api.put('/api/admin/fitting-room', { enabled: this.fittingOn, price_cents: Math.round(Number(this.fittingPrice) * 100), videos: this.fittingVideos,
+                    free_enabled: this.freeOn, free_cents: Math.round(Number(this.freeAmount) * 100),
                     video_prices: Object.fromEntries(Object.entries(this.fittingVideoPrices).map(([k, v]) => [k, Math.round(Number(v) * 100)])) }));
                 toast('Fitting Room settings saved');
             } catch (e) { toastError(e, 'Could not save — the price must be inside its range.'); }
@@ -164,11 +166,26 @@ export default {
                 <h2 class="px-4 py-3 border-b border-zinc-200 text-xs tracking-widest uppercase text-zinc-500">Fitting Room</h2>
                 <div class="p-4 space-y-4">
                     <p class="text-sm text-zinc-600 max-w-3xl">
-                        A customer puts pieces from the shop on their own photo with AI. Each picture costs us about 8–10 cents to make, and the customer pays the price below from their store credit before it is made. A picture that fails is not charged.
+                        A customer puts pieces from the shop on their own photo with AI. Each picture costs us about 8–10 cents to make, and the customer pays the price below before it is made — from their free AI credit first, then their store credit. A picture that fails is not charged.
                     </p>
                     <p v-if="!fitting.credit_on" class="text-sm text-amber-700 bg-amber-50 border border-amber-200 px-3 py-2 max-w-3xl">
-                        Store credit is switched off, so nobody can pay for a fitting yet — the page tells customers it isn't open. Switch store credit on below to start.
+                        Store credit is switched off, so a customer can only spend their free AI credit{{ freeOn ? '' : ' — and that is off too, so nothing can be made' }}. Once it is used up they can't top up until store credit is switched on below.
                     </p>
+                    <div class="border border-gold/40 bg-gold/5 p-3 max-w-3xl">
+                        <p class="text-sm font-medium">Free AI credit</p>
+                        <p class="text-xs text-zinc-600 mt-1">Given once to each account with a confirmed email, to try the AI with. It pays only for fittings, fitting videos and affiliates' AI helpers — never for an order — and can't be sent to anyone, withdrawn or bought. The AI it buys is our cost.</p>
+                        <div class="flex flex-wrap items-end gap-x-8 gap-y-3 mt-3">
+                            <label class="flex items-center gap-2 cursor-pointer">
+                                <input type="checkbox" v-model="freeOn" class="accent-gold w-4 h-4" />
+                                <span class="text-sm font-medium">Give new accounts free AI credit</span>
+                            </label>
+                            <label class="block">
+                                <span class="block text-xs text-zinc-500 mb-1">How much (US$ {{ (fitting.free.limits[0] / 100).toFixed(2) }} – {{ (fitting.free.limits[1] / 100).toFixed(2) }})</span>
+                                <input type="number" step="0.25" v-model="freeAmount" class="border border-zinc-300 px-3 py-2 w-full sm:w-40 text-sm bg-white" />
+                            </label>
+                        </div>
+                        <p class="text-xs text-zinc-600 mt-3">So far: <strong>{{ fitting.free.totals.given }}</strong> given to {{ fitting.free.totals.accounts }} account{{ fitting.free.totals.accounts === 1 ? '' : 's' }} · {{ fitting.free.totals.spent }} spent · {{ fitting.free.totals.unspent }} not used yet. Changing the amount is for accounts that haven't had theirs.</p>
+                    </div>
                     <div class="flex flex-wrap items-end gap-x-8 gap-y-3">
                         <label class="flex items-center gap-2 cursor-pointer">
                             <input type="checkbox" v-model="fittingOn" class="accent-gold w-4 h-4" />

@@ -2,7 +2,7 @@
 import { api } from '../../lib/api.js';
 import { toast } from '../../lib/dialog.js';
 import { resizeImage } from '../../lib/image-resize.js';
-import { Sparkles, Upload, X, ArrowLeft, ArrowRight, Plus, Video } from 'lucide-vue-next';
+import { Sparkles, Upload, X, ArrowLeft, ArrowRight, Plus, Video, Check } from 'lucide-vue-next';
 import PhotoCover from './PhotoCover.vue';
 
 const VIDEO_TYPES = ['video/mp4', 'video/webm', 'video/quicktime'];
@@ -49,7 +49,7 @@ function blank(defaults = {}) {
 
 export default {
     name: 'QuickSeriesForm',
-    components: { Sparkles, Upload, X, ArrowLeft, ArrowRight, Plus, Video, PhotoCover },
+    components: { Sparkles, Upload, X, ArrowLeft, ArrowRight, Plus, Video, Check, PhotoCover },
     props: {
         // 'series' — a size run strangers fill together; 'product' — sold piece by piece.
         mode: { type: String, default: 'series' },
@@ -63,11 +63,17 @@ export default {
         api: { type: String, default: '/api/admin/quick' },
         seller: { type: Boolean, default: false },
         aiPrice: { type: String, default: '' },
+        // What pays for those helpers, in the seller's words ("$0.95 of free AI credit left").
+        aiNote: { type: String, default: '' },
+        // One step at a time (the affiliate's dashboard, where it is mostly filled in on a phone):
+        // the same sections and the same save, shown as The piece → Photos → Price → Sizes → Check.
+        stepper: { type: Boolean, default: false },
     },
-    emits: ['saved'],
+    emits: ['saved', 'ai'],
     data() {
         return {
             courierId: '',
+            step: 0, maxStep: 0,
             opts: { catalogues: [], headings: [], suppliers: [], origins: [], open_days: [], defaults: {}, reader: true },
             cat: { open: false, heading_id: '', name: '', saving: false },
             form: blank(),
@@ -152,8 +158,23 @@ export default {
             if (!this.photos.length) m.push('a photo');
             if (!this.cost) m.push('the cost');
             if (!this.isProduct && !this.runs.some((r) => r.length >= 2)) m.push('at least two sizes');
+            if (this.seller && !this.form.supplier.name.trim()) m.push('who supplies it');
             return m;
         },
+        /** The stepper's steps, each saying what it still needs (nothing = done). */
+        steps() {
+            const sizes = !this.isProduct && !this.runs.some((r) => r.length >= 2) ? 'at least two sizes' : '';
+            const who = this.seller && !this.form.supplier.name.trim() ? 'who supplies it' : '';
+            return [
+                { id: 'start', name: 'The piece', needs: this.form.title.trim() ? '' : 'a name' },
+                { id: 'photos', name: this.isProduct ? 'Photos' : 'Photos and colours', needs: this.photos.length ? '' : 'a photo' },
+                { id: 'price', name: 'Price', needs: this.cost ? '' : 'the cost' },
+                { id: 'supply', name: this.isProduct ? 'Sizes and stock' : 'Sizes', needs: [sizes, who].filter(Boolean).join(' and ') },
+                { id: 'check', name: 'Check and publish', needs: '' },
+            ];
+        },
+        at() { return this.steps[this.step].id; },
+        lastStep() { return this.step === this.steps.length - 1; },
     },
     async mounted() {
         try {
@@ -169,6 +190,20 @@ export default {
         if (this.video) URL.revokeObjectURL(this.video.url);
     },
     methods: {
+        /** Is this section on screen? Always, unless the form is being walked through a step at a time. */
+        on(id) { return !this.stepper || this.at === id; },
+        stepDone(i) { return i < this.steps.length - 1 && !this.steps[i].needs && (i < this.step || this.touched(i)); },
+        /** A step with nothing required (none today) would tick itself before it was seen. */
+        touched(i) { return i <= this.maxStep; },
+        go(i) {
+            // Sizes typed but not yet entered count.
+            this.form.size_runs.forEach((_, r) => this.addSizes(r));
+            this.step = Math.max(0, Math.min(this.steps.length - 1, i));
+            this.maxStep = Math.max(this.maxStep, this.step);
+            // A paste goes where the step is: screenshots at the start, photos on the photos step.
+            if (this.at === 'photos') this.pasteTarget = 'photos'; else if (this.at === 'start') this.pasteTarget = 'shots';
+            this.$nextTick(() => this.$el?.scrollIntoView?.({ behavior: 'smooth', block: 'start' }));
+        },
         /** Open filled in from a series or product the form made before. */
         async fillFrom(id) {
             this.loadingSource = true;
@@ -280,10 +315,10 @@ export default {
                 this.form.ai_cost = Math.round(((this.form.ai_cost || 0) + (r.ai_cost || 0)) * 1e5) / 1e5;
                 if (!r.colours.length) { this.colourNote = 'No separate colours could be told apart in these photos — type them in if there are any.'; return; }
                 this.form.colours = r.colours.map((c) => ({ name: c.name, photo: this.photos[c.photo]?.url || null }));
-                this.colourNote = `Found ${r.colours.length} colour${r.colours.length === 1 ? '' : 's'} (cost ${this.aiMoney(r.ai_cost)}). Check the names and that each has the right picture.`;
+                this.colourNote = `Found ${r.colours.length} colour${r.colours.length === 1 ? '' : 's'}${this.seller ? '' : ` (cost ${this.aiMoney(r.ai_cost)})`}. Check the names and that each has the right picture.`;
             } catch (e) {
                 this.colourNote = e?.payload?.error || 'The colours couldn\'t be read just now — type them in.';
-            } finally { this.findingColours = false; }
+            } finally { this.findingColours = false; this.$emit('ai'); }
         },
         /** The covered picture takes the original's place (and its colour, if it showed one); the original is never uploaded. */
         covered(file, boxes) {
@@ -319,7 +354,7 @@ export default {
                 this.form.ai_cost = (this.form.ai_cost || 0) + (r.ai_cost || 0);
                 this.weightNote = `AI estimate: about ${r.weight} kg${r.why ? ` — ${r.why}` : ''} Check it against the supplier's figure if you have one.`;
             } catch (e) { this.weightNote = e?.payload?.error || 'The weight could not be estimated — type it in.'; }
-            finally { this.weighing = false; }
+            finally { this.weighing = false; this.$emit('ai'); }
         },
         async read() {
             if (!this.shots.length || this.reading) return;
@@ -330,7 +365,7 @@ export default {
                 const { draft } = await api.post(`${this.api}/series/read`, fd);
                 const f = this.form;
                 f.ai_cost = Math.round(((f.ai_cost || 0) + (draft.ai_cost || 0)) * 1e5) / 1e5;
-                this.lastReadCost = draft.ai_cost || 0;
+                this.lastReadCost = this.seller ? null : (draft.ai_cost || 0);
                 if (draft.title) f.title = draft.title;
                 if (draft.description) f.description = draft.description + (this.isProduct && draft.colours?.length > 1 ? `\n\nColours: ${draft.colours.join(', ')}.` : '');
                 // Colours named in the post go into the colours step (a series can be built from them);
@@ -365,7 +400,7 @@ export default {
                 this.pasteTarget = 'photos';
             } catch (e) {
                 toast(e?.payload?.error || 'Could not read that picture.', { tone: 'error' });
-            } finally { this.reading = false; }
+            } finally { this.reading = false; this.$emit('ai'); }
         },
 
         // ── Sizes ───────────────────────────────────────────────────────
@@ -473,13 +508,29 @@ export default {
 
 <template>
     <div class="grid lg:grid-cols-[minmax(0,1fr)_320px] gap-y-6 gap-x-0 lg:gap-x-6 items-start">
-        <div class="space-y-4 min-w-0">
-            <p v-if="seller" class="border border-gold/40 bg-gold/5 px-4 py-3 text-sm text-zinc-700">
+        <div class="space-y-4 min-w-0 scroll-mt-32">
+            <!-- The steps: free to jump between, each ticked once it has what it needs. -->
+            <nav v-if="stepper" aria-label="Steps" class="bg-white border border-zinc-200">
+                <ol class="scroll-strip">
+                    <li v-for="(st, i) in steps" :key="st.id" class="flex-1 min-w-max">
+                        <button type="button" @click="go(i)" :aria-current="step === i ? 'step' : null"
+                            :class="['w-full min-h-11 px-3 py-2.5 text-xs inline-flex items-center justify-center gap-2 border-b-2 whitespace-nowrap', step === i ? 'border-gold text-gold-dark font-semibold' : 'border-transparent text-zinc-500 hover:text-zinc-800']">
+                            <span :class="['w-5 h-5 rounded-full inline-flex items-center justify-center text-[11px] shrink-0', stepDone(i) && step !== i ? 'bg-emerald-600 text-white' : step === i ? 'bg-gold text-white' : 'bg-zinc-200 text-zinc-600']">
+                                <Check v-if="stepDone(i) && step !== i" class="w-3 h-3" /><template v-else>{{ i + 1 }}</template>
+                            </span>
+                            {{ st.name }}
+                        </button>
+                    </li>
+                </ol>
+            </nav>
+            <p v-if="seller" v-show="on('start')" class="border border-gold/40 bg-gold/5 px-4 py-3 text-sm text-zinc-700">
                 This piece is yours: it shows in your shop only, BLESSLUXE sells it through its checkout, and the whole price is paid out to you.
-                Everything here can be typed in by hand for free. <template v-if="aiPrice">The AI helpers — reading a post, finding colours, estimating weight — cost <strong>{{ aiPrice }}</strong> each from your store credit.</template>
+                Everything here can be typed in by hand for free. <template v-if="aiPrice">The AI helpers — reading a post, finding colours, estimating weight — cost <strong>{{ aiPrice }}</strong> each{{ aiNote ? '' : ' from your store credit' }}.</template>
+                <strong v-if="aiNote" class="font-medium text-gold-dark"> {{ aiNote }}</strong>
             </p>
             <!-- 0. Read a post -->
             <section
+                v-show="on('start')"
                 :class="['border-2 border-dashed p-5 transition-colors', pasteTarget === 'shots' ? 'border-gold bg-gold/5' : 'border-zinc-300 bg-white']"
                 @click="pasteTarget = 'shots'"
                 @dragover.prevent="pasteTarget = 'shots'"
@@ -508,7 +559,7 @@ export default {
                     <button @click.stop="useShotsAsPhotos" class="self-end text-xs text-zinc-500 underline hover:text-black">Use these as the photos too</button>
                 </div>
                 <p v-if="!opts.reader" class="text-xs text-amber-700 mt-3">{{ seller ? 'The AI reader is not available at the moment. Fill the steps in by hand.' : "The AI reader isn't set up on this server (no GOOGLE_AI_API_KEY). Fill the steps by hand." }}</p>
-                <p v-if="lastReadCost != null" class="text-xs text-zinc-500 mt-3">
+                <p v-if="lastReadCost != null && !seller" class="text-xs text-zinc-500 mt-3">
                     This read cost <strong class="text-zinc-700">{{ aiMoney(lastReadCost) }}</strong><template v-if="form.ai_cost > lastReadCost"> · {{ aiMoney(form.ai_cost) }} for this series so far</template>
                     — included in the totals on the right.
                 </p>
@@ -516,8 +567,8 @@ export default {
             </section>
 
             <!-- 1. Name and description -->
-            <section class="bg-white border border-zinc-200 p-5">
-                <h3 class="text-xs tracking-widest uppercase text-zinc-500 mb-3"><span class="text-gold font-semibold">1</span> · Name and description</h3>
+            <section v-show="on('start')" class="bg-white border border-zinc-200 p-5">
+                <h3 class="text-xs tracking-widest uppercase text-zinc-500 mb-3"><template v-if="!stepper"><span class="text-gold font-semibold">1</span> · </template>Name and description</h3>
                 <div class="grid sm:grid-cols-2 gap-3">
                     <label class="sm:col-span-2 flex flex-col gap-1">
                         <span class="text-xs text-zinc-600">Name shoppers see</span>
@@ -556,12 +607,13 @@ export default {
 
             <!-- 2. Photos -->
             <section
+                v-show="on('photos')"
                 :class="['bg-white border p-5 transition-colors', pasteTarget === 'photos' ? 'border-gold' : 'border-zinc-200']"
                 @click="pasteTarget = 'photos'"
                 @dragover.prevent="pasteTarget = 'photos'"
                 @drop.prevent="onDrop('photos', $event)"
             >
-                <h3 class="text-xs tracking-widest uppercase text-zinc-500 mb-1"><span class="text-gold font-semibold">2</span> · Photos</h3>
+                <h3 class="text-xs tracking-widest uppercase text-zinc-500 mb-1"><template v-if="!stepper"><span class="text-gold font-semibold">2</span> · </template>Photos</h3>
                 <p class="text-xs text-zinc-500 mb-3">The first is the cover. Drop, paste or choose — up to 10. A supplier's logo or label on a photo? Press "Hide a logo" on it.</p>
                 <PhotoCover v-if="covering" :photo="covering" :start="lastCover" @done="covered" @close="covering = null" />
                 <div class="flex flex-wrap gap-3">
@@ -605,7 +657,7 @@ export default {
             </section>
 
             <!-- Colours: series only. Suppliers sell a run in one colour, or in any mix. -->
-            <section v-if="!isProduct" class="bg-white border border-zinc-200 p-5">
+            <section v-if="!isProduct" v-show="on('photos')" class="bg-white border border-zinc-200 p-5">
                 <div class="flex flex-wrap items-start justify-between gap-3 mb-1">
                     <h3 class="text-xs tracking-widest uppercase text-zinc-500">Colours <span class="normal-case tracking-normal text-zinc-400">(optional — leave empty if it comes in one colour)</span></h3>
                     <button v-if="opts.reader" class="border border-zinc-300 px-3 py-1.5 text-xs flex items-center gap-1.5 hover:border-zinc-500 disabled:opacity-40" :disabled="!photos.length || findingColours" @click="findColours">
@@ -655,11 +707,11 @@ export default {
             </section>
 
             <!-- 3 + 4. Cost and margin -->
-            <section class="bg-white border border-zinc-200 p-5 grid sm:grid-cols-2 gap-x-6 gap-y-5">
+            <section v-show="on('price')" class="bg-white border border-zinc-200 p-5 grid sm:grid-cols-2 gap-x-6 gap-y-5">
                 <div>
-                    <h3 class="text-xs tracking-widest uppercase text-zinc-500 mb-3"><span class="text-gold font-semibold">3</span> · Cost price</h3>
+                    <h3 class="text-xs tracking-widest uppercase text-zinc-500 mb-3"><template v-if="!stepper"><span class="text-gold font-semibold">3</span> · </template>Cost price</h3>
                     <label class="flex flex-col gap-1 mb-3">
-                        <span class="text-xs text-zinc-600">{{ isProduct ? 'Price per piece (what we pay)' : 'Series price per piece (what we pay)' }} · USD</span>
+                        <span class="text-xs text-zinc-600">{{ isProduct ? 'Price per piece' : 'Series price per piece' }} ({{ seller ? 'what you pay for it' : 'what we pay' }}) · USD</span>
                         <input v-model="form.cost" type="number" min="0" step="0.01" inputmode="decimal" placeholder="60" class="border border-zinc-300 px-3 py-2 text-sm" />
                     </label>
                     <label class="flex flex-col gap-1">
@@ -668,7 +720,7 @@ export default {
                     </label>
                 </div>
                 <div>
-                    <h3 class="text-xs tracking-widest uppercase text-zinc-500 mb-3"><span class="text-gold font-semibold">4</span> · Profit</h3>
+                    <h3 class="text-xs tracking-widest uppercase text-zinc-500 mb-3"><template v-if="!stepper"><span class="text-gold font-semibold">4</span> · </template>Profit</h3>
                     <div class="flex flex-wrap items-end gap-3 mb-2">
                         <label class="flex flex-col gap-1">
                             <span class="text-xs text-zinc-600">Percentage on cost</span>
@@ -744,9 +796,9 @@ export default {
             </section>
 
             <!-- 5 + 6. Supplier and where from -->
-            <section class="bg-white border border-zinc-200 p-5 grid sm:grid-cols-2 gap-x-6 gap-y-5">
+            <section v-show="on('supply')" class="bg-white border border-zinc-200 p-5 grid sm:grid-cols-2 gap-x-6 gap-y-5">
                 <div>
-                    <h3 class="text-xs tracking-widest uppercase text-zinc-500 mb-3"><span class="text-gold font-semibold">5</span> · Supplier</h3>
+                    <h3 class="text-xs tracking-widest uppercase text-zinc-500 mb-3"><template v-if="!stepper"><span class="text-gold font-semibold">5</span> · </template>Supplier</h3>
                     <label class="flex flex-col gap-1 mb-3">
                         <span class="text-xs text-zinc-600">Name <span v-if="supplierMatch" class="text-emerald-700">· already on file</span><span v-else-if="form.supplier.name" class="text-zinc-400">· new — will be saved</span></span>
                         <input v-model="form.supplier.name" @change="onSupplierName" list="quick-suppliers" maxlength="120" placeholder="e.g. Mario casas mens wear" class="border border-zinc-300 px-3 py-2 text-sm" />
@@ -768,7 +820,7 @@ export default {
                     </template>
                 </div>
                 <div>
-                    <h3 class="text-xs tracking-widest uppercase text-zinc-500 mb-3"><span class="text-gold font-semibold">6</span> · Ships from</h3>
+                    <h3 class="text-xs tracking-widest uppercase text-zinc-500 mb-3"><template v-if="!stepper"><span class="text-gold font-semibold">6</span> · </template>Ships from</h3>
                     <div class="flex flex-wrap gap-2">
                         <button v-for="o in opts.origins" :key="o.code" @click="form.origin = o.code" :class="['px-3 py-2 text-sm border', form.origin === o.code ? 'border-gold bg-gold/10 text-gold-dark font-medium' : 'border-zinc-300 hover:border-zinc-500']">{{ o.label }}</button>
                     </div>
@@ -776,8 +828,8 @@ export default {
             </section>
 
             <!-- 7. Sizes — fixed once a series exists: a size someone may be holding can't quietly change. -->
-            <section v-if="!isProduct && editing" class="bg-white border border-zinc-200 p-5">
-                <h3 class="text-xs tracking-widest uppercase text-zinc-500 mb-1"><span class="text-gold font-semibold">7</span> · Sizes</h3>
+            <section v-if="!isProduct && editing" v-show="on('supply')" class="bg-white border border-zinc-200 p-5">
+                <h3 class="text-xs tracking-widest uppercase text-zinc-500 mb-1"><template v-if="!stepper"><span class="text-gold font-semibold">7</span> · </template>Sizes</h3>
                 <p class="text-xs text-zinc-500 mb-3">The sizes of a series can't be changed here once it exists — someone may already hold one. For a different size run, go back and duplicate this series.</p>
                 <p v-for="(run, r) in form.size_runs" :key="r" class="text-sm mb-1"><span v-if="form.size_runs.length > 1" class="text-xs text-zinc-500 mr-2">Run {{ r + 1 }}</span>{{ run.join(' · ') }}</p>
                 <ul v-if="source?.series?.length" class="mt-3 pt-3 border-t border-zinc-100 text-xs text-zinc-600 space-y-1">
@@ -786,8 +838,8 @@ export default {
             </section>
 
             <!-- 7. Sizes -->
-            <section v-else-if="!isProduct" class="bg-white border border-zinc-200 p-5">
-                <h3 class="text-xs tracking-widest uppercase text-zinc-500 mb-1"><span class="text-gold font-semibold">7</span> · Sizes</h3>
+            <section v-else-if="!isProduct" v-show="on('supply')" class="bg-white border border-zinc-200 p-5">
+                <h3 class="text-xs tracking-widest uppercase text-zinc-500 mb-1"><template v-if="!stepper"><span class="text-gold font-semibold">7</span> · </template>Sizes</h3>
                 <p class="text-xs text-zinc-500 mb-3">One size run = one series: a buyer takes each size. Type sizes and press Enter ("46 48 50" adds three). A post with two runs ("38–44 and 44–50") becomes two series.</p>
                 <div class="flex flex-wrap gap-1.5 mb-4">
                     <button v-for="p in presets" :key="p.label" @click="usePreset(p)" class="px-2.5 py-1 text-xs border border-zinc-300 hover:border-zinc-500">{{ p.label }}</button>
@@ -806,8 +858,8 @@ export default {
             </section>
 
             <!-- 7. Sizes and stock (products) -->
-            <section v-else class="bg-white border border-zinc-200 p-5">
-                <h3 class="text-xs tracking-widest uppercase text-zinc-500 mb-3"><span class="text-gold font-semibold">7</span> · Sizes and stock</h3>
+            <section v-else v-show="on('supply')" class="bg-white border border-zinc-200 p-5">
+                <h3 class="text-xs tracking-widest uppercase text-zinc-500 mb-3"><template v-if="!stepper"><span class="text-gold font-semibold">7</span> · </template>Sizes and stock</h3>
                 <div class="flex flex-wrap gap-2 mb-4">
                     <button @click="form.sourcing = 'local'" :class="['px-3 py-2 text-sm border text-left', form.sourcing === 'local' ? 'border-gold bg-gold/10' : 'border-zinc-300 hover:border-zinc-500']">
                         <span class="font-medium">In stock here</span><span class="block text-xs text-zinc-500">Counted per size · "Ready in a day"</span>
@@ -833,10 +885,33 @@ export default {
                     <p class="w-full text-xs text-zinc-500 mt-1">How many of each size are here now. A size at 0 shows as sold out.</p>
                 </div>
             </section>
+
+            <!-- Last step: what each step still needs, each a way back to it. -->
+            <section v-if="stepper" v-show="on('check')" class="bg-white border border-zinc-200 p-5">
+                <h3 class="text-xs tracking-widest uppercase text-zinc-500 mb-1">Check it over</h3>
+                <p class="text-xs text-zinc-500 mb-3">{{ missing.length ? 'A few things are still needed before it can go on sale.' : 'Everything needed is here. Look it over, then publish.' }}</p>
+                <ul class="divide-y divide-zinc-100">
+                    <li v-for="(st, i) in steps.slice(0, -1)" :key="st.id">
+                        <button type="button" @click="go(i)" class="w-full min-h-11 py-2.5 flex items-center gap-3 text-left text-sm hover:bg-zinc-50">
+                            <span :class="['w-5 h-5 rounded-full inline-flex items-center justify-center shrink-0', st.needs ? 'bg-amber-100 text-amber-700 text-[11px]' : 'bg-emerald-600 text-white']"><Check v-if="!st.needs" class="w-3 h-3" /><template v-else>!</template></span>
+                            <span class="flex-1 min-w-0">{{ st.name }}<span v-if="st.needs" class="block text-xs text-amber-700">Still needs {{ st.needs }}</span></span>
+                            <span class="text-xs underline text-zinc-500 shrink-0">{{ st.needs ? 'Add it' : 'Change' }}</span>
+                        </button>
+                    </li>
+                </ul>
+            </section>
+
+            <!-- Back and Next. Nothing is blocked — a step can be left and come back to. -->
+            <div v-if="stepper" class="flex items-center gap-3">
+                <button v-if="step > 0" type="button" @click="go(step - 1)" class="border border-zinc-300 bg-white px-4 min-h-11 text-xs tracking-widest uppercase inline-flex items-center gap-2 hover:border-zinc-500"><ArrowLeft class="w-4 h-4" /> Back</button>
+                <p v-if="!lastStep && steps[step].needs" class="flex-1 text-xs text-amber-700 text-right">Still needs {{ steps[step].needs }}</p>
+                <span v-else class="flex-1"></span>
+                <button v-if="!lastStep" type="button" @click="go(step + 1)" class="bg-gold text-white px-6 min-h-11 text-xs font-semibold tracking-widest uppercase inline-flex items-center gap-2">Next <ArrowRight class="w-4 h-4" /></button>
+            </div>
         </div>
 
         <!-- Summary: what's about to go live, and the two buttons. -->
-        <aside class="bg-white border border-zinc-200 p-5 lg:sticky lg:top-6 space-y-4">
+        <aside :class="['bg-white border border-zinc-200 p-5 lg:sticky lg:top-6 space-y-4', stepper && !lastStep && 'hidden lg:block']">
             <div class="flex gap-3">
                 <div class="w-20 aspect-[3/4] bg-zinc-100 border border-zinc-200 flex-shrink-0 overflow-hidden">
                     <img v-if="photos[0]" :src="photos[0].url" alt="" class="w-full h-full object-cover object-top" />
@@ -855,15 +930,15 @@ export default {
                     <div class="flex justify-between"><dt class="text-zinc-500">Stock at cost</dt><dd>{{ cost ? money(cost * units) : '—' }}</dd></div>
                     <div class="flex justify-between"><dt class="text-zinc-500">If it all sells</dt><dd>{{ price ? money(price * units) : '—' }}</dd></div>
                 </template>
-                <div v-if="form.ai_cost" class="flex justify-between"><dt class="text-zinc-500">AI reading</dt><dd>{{ aiMoney(form.ai_cost) }}</dd></div>
+                <div v-if="form.ai_cost && !seller" class="flex justify-between"><dt class="text-zinc-500">AI reading</dt><dd>{{ aiMoney(form.ai_cost) }}</dd></div>
                 <div v-if="form.sourcing === 'local' && units" class="flex justify-between font-semibold"><dt>Profit if it all sells</dt><dd class="text-emerald-700">{{ cost ? money(profit * units - (form.ai_cost || 0)) : '—' }}</dd></div>
             </dl>
             <dl v-else class="text-xs space-y-1.5 border-t border-zinc-100 pt-3">
                 <div class="flex justify-between"><dt class="text-zinc-500">Series</dt><dd>{{ seriesCount || '—' }}</dd></div>
                 <div class="flex justify-between"><dt class="text-zinc-500">Sizes to fill</dt><dd>{{ slots || '—' }}</dd></div>
-                <div class="flex justify-between"><dt class="text-zinc-500">We pay when all fill</dt><dd>{{ cost && slots ? money(cost * slots) : '—' }}</dd></div>
+                <div class="flex justify-between"><dt class="text-zinc-500">{{ seller ? 'You pay your supplier when all fill' : 'We pay when all fill' }}</dt><dd>{{ cost && slots ? money(cost * slots) : '—' }}</dd></div>
                 <div v-if="shipping" class="flex justify-between"><dt class="text-zinc-500">Shipping, paid by the buyers at checkout</dt><dd>{{ slots ? money(shipping * slots) : '—' }}<span class="text-zinc-400"> · {{ money(shipping) }} each</span></dd></div>
-                <div v-if="form.ai_cost" class="flex justify-between"><dt class="text-zinc-500">AI reading</dt><dd>{{ aiMoney(form.ai_cost) }}<span v-if="slots" class="text-zinc-400"> · {{ aiMoney(form.ai_cost / slots) }}/piece</span></dd></div>
+                <div v-if="form.ai_cost && !seller" class="flex justify-between"><dt class="text-zinc-500">AI reading</dt><dd>{{ aiMoney(form.ai_cost) }}<span v-if="slots" class="text-zinc-400"> · {{ aiMoney(form.ai_cost / slots) }}/piece</span></dd></div>
                 <div class="flex justify-between"><dt class="text-zinc-500">Shoppers pay</dt><dd>{{ price && slots ? money(price * slots) : '—' }}</dd></div>
                 <div class="flex justify-between font-semibold"><dt>Profit when full</dt><dd class="text-emerald-700">{{ cost && slots ? money(profit * slots - (form.ai_cost || 0)) : '—' }}</dd></div>
             </dl>
@@ -882,6 +957,7 @@ export default {
                 <p class="text-xs text-zinc-500">A new price is what the next buyer pays; anyone who has paid keeps what they paid.</p>
                 <router-link :to="`/admin/products/${editId}`" class="text-xs text-zinc-600 underline">Open the full product editor</router-link>
             </div>
+ <p v-else-if="stepper && !lastStep" class="text-xs text-zinc-500 border-t border-zinc-100 pt-3">This is how it will look. Publish is on the last step.</p>
             <div v-else class="flex flex-col gap-2">
                 <button @click="save(true)" :disabled="saving || loadingSource" class="bg-gold text-white px-5 py-3 text-xs font-semibold tracking-[0.3em] uppercase hover:bg-gold-dark disabled:opacity-50">
                     {{ saving ? 'Saving…' : isProduct ? 'Publish product' : seriesCount > 1 ? `Publish ${seriesCount} series` : 'Publish series' }}

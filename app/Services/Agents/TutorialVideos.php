@@ -21,8 +21,11 @@ use Illuminate\Support\Str;
  *              or laptop, scrolled and tapped, same narration. The model can blur
  *              or redraw small text, so the page says to check it.
  *
- * Paid like a reel (about 7 cents a second, made in the background, ≤25 s:
- * over 15 s in two parts) and budgeted against the agents' monthly cap. Never
+ * Paid like a reel (about 7 cents a second, made in the background) and budgeted against the
+ * agents' monthly cap. Up to 30 s: Google makes at most 15 s at once and adds at most 10 at a
+ * time, so a longer video is made in PARTS joined at scene ends (a 30-second one is three:
+ * 0–15 · 15–23 · 23–30). Each part is kept the moment it is back, so a refused later part
+ * still leaves a video. Never
  * made by surprise: only when a person presses Create.
  */
 class TutorialVideos
@@ -30,7 +33,11 @@ class TutorialVideos
     public const FOLDER = 'agents/tutorials';
     public const FORMATS = ['portrait' => '9:16', 'landscape' => '16:9'];
     public const STYLES = ['presenter', 'cartoon', 'website'];
-    public const MAX_SECONDS = 25;
+    public const MAX_SECONDS = 30;
+    /** Google: the first part, and each part added to it. */
+    public const FIRST_PART = 15;
+    public const NEXT_PART = 10;
+    public const MAX_PARTS = 3;
 
     public static function estimate(array $tutorial, string $engine = 'google'): float
     {
@@ -62,33 +69,57 @@ class TutorialVideos
     }
 
     /**
-     * Where the video is joined: [first, more]. Google makes up to 15 s and adds up to 10,
-     * so a video over 15 s is cut at a SCENE BOUNDARY between (length − 10) and 15 s —
-     * a line split across the join would be said twice or cut off. Null when no scene
-     * ends in that window.
+     * Where the video is joined: the second each part ENDS at, e.g. [15, 23, 30]. Google makes up to
+     * 15 s and adds up to 10 at a time, and a join must fall where a SCENE ENDS — a line split
+     * across a join would be said twice or cut off. Null when the scenes leave no such place.
+     *
+     * @return list<int>|null
      */
-    public static function split(array $tutorial): ?array
+    public static function parts(array $tutorial): ?array
     {
         $total = self::seconds($tutorial);
-        if ($total <= 15) return [$total, 0];
-        $cuts = collect($tutorial['scenes'] ?? [])->pluck('to')->map(fn ($x) => (int) $x)->filter(fn ($b) => $b <= 15 && $b >= 4 && $total - $b <= 10);
+        $ends = collect($tutorial['scenes'] ?? [])->pluck('to')->map(fn ($x) => (int) $x)->unique()->sort()->values();
+        $out = [];
+        $at = 0;
+        $room = self::FIRST_PART;
+        while ($total - $at > $room) {
+            // The latest scene end this part can reach — and at least 4 s long, the shortest clip.
+            $next = $ends->filter(fn ($e) => $e >= $at + 4 && $e <= $at + $room && $e < $total)->max();
+            if (! $next || count($out) + 1 >= self::MAX_PARTS) return null;
+            $out[] = $next;
+            $at = $next;
+            $room = self::NEXT_PART;
+        }
+        $out[] = $total;
 
-        return $cuts->isEmpty() ? null : [$cuts->max(), $total - $cuts->max()];
+        return $out;
+    }
+
+    /** [the first part's length, the rest] — null when it can't be joined. */
+    public static function split(array $tutorial): ?array
+    {
+        $parts = self::parts($tutorial);
+
+        return $parts ? [$parts[0], self::seconds($tutorial) - $parts[0]] : null;
     }
 
     /** Why this script's narration would NOT be said in time — null when every line fits. */
     public static function timingProblem(array $tutorial, bool $onePass = false): ?string
     {
         $total = self::seconds($tutorial);
-        $split = $onePass ? [$total, 0] : self::split($tutorial);
-        if (! $split) return 'The video is made in two parts joined between ' . max(4, $total - 10) . ' and 15 seconds, and no scene ends there. Make one scene end in that range, so no line is split across the join.';
-        [$first, $more] = $split;
+        $parts = $onePass ? [$total] : self::parts($tutorial);
+        if (! $parts) return 'A video over ' . self::FIRST_PART . ' seconds is made in parts — the first up to ' . self::FIRST_PART . ' seconds, each one after it up to ' . self::NEXT_PART . ', ' . self::MAX_PARTS . ' at most — and a part has to end where a scene ends. Move a scene\'s end (for 30 seconds: scenes ending at 15 and 23), so no line is split across a join.';
         foreach (array_values((array) $tutorial['scenes']) as $n => $s) {
             $words = Speech::words((string) ($s['voice'] ?? ''));
             $room = (int) floor(((int) $s['to'] - (int) $s['from']) * Speech::WORDS_PER_SECOND) + 1;
             if ($words > $room) return 'Scene ' . ($n + 1) . " ({$s['from']}–{$s['to']}s) says {$words} words, but it has room for about {$room}. Shorten it or give the scene more seconds.";
         }
-        foreach ([[0, $first, Speech::LEAD], [$first, $total, 0.3]] as [$from, $to, $lead]) {
+        $from = 0;
+        foreach ($parts as $n => $to) {
+            $spans[] = [$from, $to, $n === 0 ? Speech::LEAD : 0.3];
+            $from = $to;
+        }
+        foreach ($spans as [$from, $to, $lead]) {
             if ($to <= $from) continue;
             $voice = self::voiceOf($tutorial, $from, $to);
             $room = Speech::room($to - $from, $lead);
@@ -161,7 +192,8 @@ class TutorialVideos
 
             return $id;
         }
-        [$first] = self::split($tutorial);
+        $cuts = self::parts($tutorial);
+        $first = $cuts[0];
 
         GeminiService::$usageContext = ['surface' => Agents::SURFACE];
         try {
@@ -172,7 +204,7 @@ class TutorialVideos
         $id = (string) Str::ulid();
         DB::table('tutorial_videos')->insert([
             'id' => $id, 'tutorial_id' => $tutorial['id'], 'format' => $format, 'style' => $style, 'status' => 'making', 'job' => $job,
-            'stage' => 1, 'seconds' => $seconds, 'first' => $first, 'screenshots' => $screenshots ? json_encode(array_values($screenshots)) : null,
+            'stage' => 1, 'seconds' => $seconds, 'first' => $first, 'cuts' => json_encode($cuts), 'screenshots' => $screenshots ? json_encode(array_values($screenshots)) : null,
             'created_at' => now(), 'updated_at' => now(),
         ]);
 
@@ -209,28 +241,33 @@ class TutorialVideos
             GeminiService::$usageContext = ['surface' => Agents::SURFACE];
             $r = (new GeminiService())->videoStatus($v->job);
             $tutorial = Tutorials::find((string) $v->tutorial_id);
-            $first = (int) ($v->first ?? min(15, (int) $v->seconds));
-            $more = max(0, min(10, (int) $v->seconds - $first));
+            // The part just asked after ends at $made; the one after it (if any) runs to $next.
+            $cuts = array_values(array_map('intval', (array) json_decode((string) ($v->cuts ?? ''), true))) ?: array_values(array_unique([(int) ($v->first ?? min(15, (int) $v->seconds)), (int) $v->seconds]));
+            $stage = max(1, (int) $v->stage);
+            $made = $cuts[$stage - 1] ?? (int) $v->seconds;
+            $next = $cuts[$stage] ?? null;
+            $more = $next ? max(0, min(self::NEXT_PART, $next - $made)) : 0;
+            $before = $stage > 1 ? $cuts[$stage - 2] : 0;      // what is already kept if this part fails
 
             if ($r['status'] === 'ready') {
                 if ($v->url) Media::delete($v->url);
                 $url = Media::put(self::FOLDER, 'mp4', $r['bytes']);
                 $cost = (float) $v->cost + (float) $r['cost'];
-                if ((int) $v->stage === 1 && $more > 0 && $tutorial) {
-                    // The first part is kept now, so a failed second part still leaves a video.
+                if ($more > 0 && $tutorial) {
+                    // What is made so far is kept now, so a refused next part still leaves a video.
                     try {
                         Agents::requireBudget(GeminiService::videoEstimate($more) + 0.02);
-                        $next = (new GeminiService())->extendVideo($v->job, self::prompt($tutorial, $v->format, $v->style, $first, (int) $v->seconds, 0, null, true), $more, [], '720p', self::FORMATS[$v->format]);
-                        $save(['url' => $url, 'cost' => $cost, 'job' => $next, 'stage' => 2]);
+                        $job = (new GeminiService())->extendVideo($v->job, self::prompt($tutorial, $v->format, $v->style, $made, $next, 0, null, true), $more, [], '720p', self::FORMATS[$v->format]);
+                        $save(['url' => $url, 'cost' => $cost, 'job' => $job, 'stage' => $stage + 1]);
                     } catch (\Throwable $e) {
-                        $save(['url' => $url, 'cost' => $cost, 'job' => null, 'status' => 'ready', 'error' => 'The first ' . $first . ' seconds were made; the rest could not be: ' . Str::limit($e->getMessage(), 150)]);
+                        $save(['url' => $url, 'cost' => $cost, 'job' => null, 'status' => 'ready', 'error' => 'The first ' . $made . ' seconds were made; the rest could not be: ' . Str::limit($e->getMessage(), 150)]);
                     }
                 } else {
                     $save(['url' => $url, 'cost' => $cost, 'job' => null, 'status' => 'ready', 'error' => null]);
                 }
             } elseif ($r['status'] === 'failed') {
                 $v->url
-                    ? $save(['job' => null, 'status' => 'ready', 'error' => 'The rest could not be made, so the video is the first ' . $first . ' seconds.'])
+                    ? $save(['job' => null, 'status' => 'ready', 'error' => 'The rest could not be made, so the video is the first ' . $before . ' seconds.'])
                     : $save(['job' => null, 'status' => 'failed', 'error' => Str::limit((string) ($r['error'] ?? 'The video could not be made.'), 300)]);
             } elseif (\Illuminate\Support\Carbon::parse($v->updated_at)->lt(now()->subMinutes(15))) {
                 $save(['job' => null, 'status' => $v->url ? 'ready' : 'failed', 'error' => 'It took too long and was given up on.']);
@@ -275,14 +312,14 @@ class TutorialVideos
             default => 'A 100% photorealistic, warm, premium brand film: a friendly, stylish Zimbabwean presenter' . ($presenter ? ' — the person in the reference portrait, the same face throughout; wherever the scenes say "a woman", "she", "a man" or "he", it means THIS presenter —' : '') . ' in a bright, elegant boutique or studio, explaining with natural gestures, holding a phone, pointing, smiling at the camera. Soft cinematic light, smooth camera moves, shallow depth of field. The presenter does NOT speak on camera — their lips do not move; the voice is a narrator.',
         };
         $sound = $voice !== ''
-            ? "SOUND: a warm, clear, friendly narrator with a soft Southern African English accent says: \"" . \App\Services\AI\AiConfig::spoken($voice) . "\"{$pacing} " . \App\Services\AI\AiConfig::SAY_NAME . " Under it, light, upbeat, modern instrumental music at a low level. No other voices, no singing."
+            ? "SOUND: ONE voice, the same from the first second to the last — a young Zimbabwean woman talking the way she would to a friend, with a soft Southern African English accent: lively, warm, a smile in her voice, real ups and downs. NOT an announcer, not a read-out list, never flat or robotic. She lands the first line hard, like she has just stopped you in the street; she pauses for a beat after a question; she leans on the one word that matters in each line; the last line is bright and inviting. She says: \"" . \App\Services\AI\AiConfig::spoken($voice) . "\"{$pacing} " . \App\Services\AI\AiConfig::SAY_NAME . " Under it, light, upbeat, modern instrumental music at a low level. No other voices, no singing."
             : 'SOUND: the same light, upbeat instrumental music continues. No voices.';
         // Made-up apps with garbled words were the most visible fault of the first video: unless the
         // screens ARE the point (website style, from real screenshots), a screen shows no writing.
         $screens = $style === 'website' ? '' : 'Any phone or laptop screen shows only a soft blur of gold and cream shapes — never readable words, numbers, buttons or logos.';
         $open = $continuing
             ? 'Continue this video seamlessly from its last frame, in exactly the same style, setting and look.'
-            : 'A short, high-quality tutorial advert for BLESSLUXE, a fashion shop in Zimbabwe, that explains one thing clearly. ' . ($t['hook'] ? 'It opens with a strong hook in the first two seconds.' : '');
+            : 'A short, high-quality tutorial advert for BLESSLUXE, a fashion shop in Zimbabwe, that explains one thing clearly. ' . ($t['hook'] ? 'THE FIRST TWO SECONDS MUST STOP A THUMB: it opens mid-action on the first scene\'s moment — a face or a hand close to the lens, a sudden gesture, direct eye contact — with no slow establishing shot, no fade-in, no title. Then it keeps moving: a new angle or action every few seconds, handheld energy, real expressions.' : '');
 
         return <<<TXT
 {$open} {$shape}

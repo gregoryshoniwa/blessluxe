@@ -294,8 +294,11 @@ class AffiliateOwn
 
         return [
             'enabled' => $s['enabled'],
-            'ai' => ['price_cents' => $s['ai_cents'], 'price_label' => self::money($s['ai_cents']), 'credit_on' => (bool) $credit['enabled'],
-                'balance' => $bal = $a->customer_id ? StoreCredit::balance($a->customer_id) : 0, 'balance_label' => self::money($bal)],
+            // What pays for the AI helpers: free AI credit first, then store credit (while that is on).
+            'ai' => ['price_cents' => $s['ai_cents'], 'price_label' => self::money($s['ai_cents']), 'credit_on' => (bool) $credit['enabled']]
+                + (($me = $a->customer_id ? \App\Models\Customer::find($a->customer_id) : null)
+                    ? (fn ($w) => ['balance' => $w['total'], 'balance_label' => $w['total_label'], 'free' => $w['free'], 'free_label' => $w['free_label'], 'paid_label' => $w['paid_label'], 'verify_for' => $w['verify_for']])(AiCredit::wallet($me))
+                    : ['balance' => 0, 'balance_label' => self::money(0), 'free' => 0, 'free_label' => self::money(0), 'paid_label' => self::money(0), 'verify_for' => null]),
             'pieces' => $pieces,
             // To hand a piece over the affiliate has to reach the buyer: first name and phone, for a piece in
             // Zimbabwe, only until it is collected. Nothing else about the buyer is ever shown (privacy page §4).
@@ -312,13 +315,15 @@ class AffiliateOwn
     public static function chargeAi(Affiliate $a, string $what): string
     {
         $s = self::settings();
-        if (! StoreCredit::settings()['enabled'] || ! $a->customer_id) throw new NotEnoughCredit('The AI helpers are paid for with store credit, which isn\'t switched on yet. Fill the form in by hand for now.');
-        if (StoreCredit::balance($a->customer_id) < $s['ai_cents']) throw new NotEnoughCredit('Each AI use costs ' . self::money($s['ai_cents']) . ' from your store credit. Top up under Account → Store credit, or fill it in by hand.');
+        $short = fn () => new NotEnoughCredit(AiCredit::shortWords($a->customer_id, $s['ai_cents'], 'each AI use') . ' You can still fill it in by hand.');
+        if (! $a->customer_id) throw new NotEnoughCredit('The AI helpers need an account. Fill the form in by hand for now.');
+        if (AiCredit::available($a->customer_id) < $s['ai_cents']) throw $short();
         $key = 'own-ai:' . Str::ulid();
         try {
-            StoreCredit::debit($a->customer_id, $s['ai_cents'], 'affiliate_ai', $key, $what);
+            // Free AI credit first, store credit for the rest.
+            AiCredit::pay($a->customer_id, $s['ai_cents'], 'affiliate_ai', $key, $what);
         } catch (\Throwable) {
-            throw new NotEnoughCredit('Your store credit doesn\'t cover an AI use (' . self::money($s['ai_cents']) . ').');
+            throw $short();
         }
 
         return $key;
@@ -326,7 +331,7 @@ class AffiliateOwn
 
     public static function refundAi(Affiliate $a, string $key): void
     {
-        StoreCredit::credit($a->customer_id, self::settings()['ai_cents'], 'affiliate_ai_refund', $key . ':refund', $key);
+        AiCredit::giveBack($a->customer_id, $key, $key . ':refund', 'affiliate_ai_refund');
     }
 
     private static function tell(string $affiliateId, string $kind, string $title, ?string $body): void

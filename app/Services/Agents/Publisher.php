@@ -234,11 +234,17 @@ class Publisher
     /** The clip uploaded to the Page as a video, with the caption as its description. */
     private static function reelToFacebook(ContentItem $item, string $text): array
     {
+        return self::videoToFacebook((string) $item->video_url, $text);
+    }
+
+    /** Any clip of ours (a draft's reel, a tutorial) onto the Page, as bytes. @return array{0: string, 1: string} */
+    public static function videoToFacebook(string $videoUrl, string $text): array
+    {
         $page = (string) config('services.meta_social.page_id');
         $pageToken = self::api()->get(self::graph($page), ['fields' => 'access_token'])->json('access_token');
         if (! $pageToken) throw new \RuntimeException('The token cannot post to this Page. It needs the Page assigned to it and the pages_manage_posts permission.');
-        $bytes = Media::get($item->video_url);
-        if (! $bytes) throw new \RuntimeException('The reel could not be read.');
+        $bytes = Media::get($videoUrl);
+        if (! $bytes) throw new \RuntimeException('The video could not be read.');
 
         // Video uploads go to Facebook's video host; the path is the same.
         $r = Http::timeout(110)->connectTimeout(5)->acceptJson()->attach('source', $bytes, 'reel.mp4')
@@ -258,9 +264,15 @@ class Publisher
      */
     private static function reelToInstagram(ContentItem $item, string $text, string $igId, ?string $container, \Closure $row): array
     {
+        return self::videoToInstagram((string) $item->video_url, $text, $igId, $container, $row);
+    }
+
+    /** Any clip of ours as an Instagram Reel; throws StillProcessing while Instagram prepares it (the container id is on the row). */
+    public static function videoToInstagram(string $videoUrl, string $text, string $igId, ?string $container, \Closure $row): array
+    {
         if (! $container) {
             $made = self::api()->timeout(60)->post(self::graph($igId, 'media'), [
-                'media_type' => 'REELS', 'video_url' => self::publicUrl((string) $item->video_url), 'caption' => Str::limit($text, 2200, ''), 'share_to_feed' => true,
+                'media_type' => 'REELS', 'video_url' => self::publicUrl($videoUrl), 'caption' => Str::limit($text, 2200, ''), 'share_to_feed' => true,
             ]);
             $container = (string) $made->json('id');
             if (! $made->successful() || $container === '') throw new \RuntimeException('Instagram refused the reel or its caption: ' . ($made->json('error.error_user_msg') ?: $made->json('error.message') ?: 'HTTP ' . $made->status()));

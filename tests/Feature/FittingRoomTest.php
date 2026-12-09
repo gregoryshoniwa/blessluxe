@@ -127,15 +127,73 @@ class FittingRoomTest extends TestCase
         $this->assertSame(0, DB::table('fittings')->count());
     }
 
+    private function verify(string $customer): void { DB::table('customers')->where('id', $customer)->update(['email_verified_at' => now()]); }
+
     #[Test]
-    public function while_store_credit_is_off_nobody_can_be_charged_so_nothing_is_made(): void
+    public function while_store_credit_is_off_only_the_free_ai_credit_can_pay(): void
     {
         $this->fund('cust_1', 500);
         $photo = $this->photo();
         StoreCredit::setConfig(['enabled' => false]);
 
-        $this->as('cust_1')->postJson('/api/account/fitting-room/fit', ['photo_id' => $photo, 'product_ids' => ['prod_1']])->assertStatus(422);
+        // No free credit (the email isn't confirmed) and store credit is off: nothing is made.
+        $fit = fn () => $this->as('cust_1')->postJson('/api/account/fitting-room/fit', ['photo_id' => $photo, 'product_ids' => ['prod_1']]);
+        $fit()->assertStatus(402)->assertJsonPath('needs', 'funds');
         $this->assertSame(0, $this->images);
+        $this->as('cust_1')->getJson('/api/account/fitting-room')->assertJsonPath('credit.verify_for', '$1.00')->assertJsonPath('credit.free', 0);
+
+        // Confirmed: the welcome dollar arrives and pays for two fittings at 50c, then it is used up.
+        $this->verify('cust_1');
+        $this->as('cust_1')->getJson('/api/account/fitting-room')->assertJsonPath('credit.free', 100)->assertJsonPath('credit.enabled', false)->assertJsonPath('credit.verify_for', null);
+        $fit()->assertOk();
+        $fit()->assertOk();
+        $fit()->assertStatus(402);
+        $this->assertSame(2, $this->images);
+        $this->assertSame(0, \App\Services\AiCredit::balance('cust_1'));
+        // The money they paid in was never touched.
+        $this->assertSame(500, StoreCredit::balance('cust_1'));
+    }
+
+    #[Test]
+    public function free_ai_credit_is_given_once_spent_first_and_given_back_the_way_it_came(): void
+    {
+        \App\Services\AiCredit::setConfig(['welcome_cents' => 30]);
+        $this->verify('cust_1');
+        $this->fund('cust_1', 200);
+        $photo = $this->photo();
+        $fit = fn () => $this->as('cust_1')->postJson('/api/account/fitting-room/fit', ['photo_id' => $photo, 'product_ids' => ['prod_1']]);
+
+        // 50c: 30 free + 20 of their own.
+        $id = $fit()->assertOk()->json('result.id');
+        $this->assertSame(0, \App\Services\AiCredit::balance('cust_1'));
+        $this->assertSame(180, StoreCredit::balance('cust_1'));
+        $this->assertSame(30, (int) DB::table('fittings')->where('id', $id)->value('free_cents'));
+        // Given once: raising the amount later, or asking again, gives nothing more.
+        \App\Services\AiCredit::setConfig(['welcome_cents' => 500]);
+        $this->assertSame(0, \App\Services\AiCredit::balance('cust_1'));
+        $this->assertSame(1, DB::table('ai_credit_ledger')->where('reason', 'welcome')->count());
+
+        // Only the 20c they really paid is income; the free part is not.
+        $report = \App\Services\AiProfit::report('month');
+        $this->assertSame(20, $report['rows'][0]['income_cents']);
+        $this->assertSame('$0.30', $report['free']['used']);
+
+        // A failed fitting gives each part back where it came from.
+        DB::table('customers')->where('id', 'cust_1')->update(['ai_credit' => 10]);
+        $this->renders = false;
+        $fit()->assertStatus(422);
+        $this->assertSame(10, (int) DB::table('customers')->where('id', 'cust_1')->value('ai_credit'));
+        $this->assertSame(180, StoreCredit::balance('cust_1'));
+    }
+
+    #[Test]
+    public function free_ai_credit_has_no_way_in_or_out_but_the_ai(): void
+    {
+        // The whole surface: it is given by the shop and spent on AI. No route tops it up, sends it or pays an order with it.
+        $routes = collect(app('router')->getRoutes())->map(fn ($r) => $r->uri())->filter(fn ($u) => str_contains($u, 'ai-credit') || str_contains($u, 'ai_credit'))->values()->all();
+        $this->assertSame([], $routes);
+        // Staff can only set the welcome amount inside its bounds.
+        $this->assertSame(500, \App\Services\AiCredit::setConfig(['welcome_cents' => 99999])['welcome_cents']);
     }
 
     #[Test]

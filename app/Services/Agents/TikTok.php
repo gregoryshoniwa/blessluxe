@@ -291,6 +291,65 @@ class TikTok
         return $r;
     }
 
+    /**
+     * Send a clip that is not a draft's (a tutorial video) with the choices a person just made on the
+     * posting screen. The same rules as `post()`; the caller keeps its own row. Returns TikTok's publish id.
+     */
+    public static function sendVideo(string $bytes, string $caption, array $choices): string
+    {
+        $connection = self::connection();
+        if (! $connection['connected']) throw new \RuntimeException((string) $connection['error']);
+        if (trim($caption) === '') throw new \RuntimeException('Write a caption first.');
+        if (empty($choices['consent'])) throw new \RuntimeException('Agree to TikTok\'s terms under the caption before posting.');
+        try {
+            $creator = self::creator(true);
+            $privacy = (string) ($choices['privacy'] ?? '');
+            if (! in_array($privacy, array_column($creator['privacy'], 'value'), true)) throw new \RuntimeException('Choose who can see the post.');
+            if (! empty($choices['branded']) && $privacy === 'SELF_ONLY') throw new \RuntimeException('Branded content visibility cannot be set to private.');
+            set_time_limit(120);
+            $size = strlen($bytes);
+            $d = self::call('post', '/post/publish/video/init/', [
+                'post_info' => ['privacy_level' => $privacy, 'title' => Str::limit($caption, 2200, ''),
+                    'disable_comment' => empty($choices['comment']) || $creator['comment_off'], 'disable_duet' => empty($choices['duet']) || $creator['duet_off'],
+                    'disable_stitch' => empty($choices['stitch']) || $creator['stitch_off'],
+                    'brand_organic_toggle' => ! empty($choices['your_brand']), 'brand_content_toggle' => ! empty($choices['branded']), 'is_aigc' => true],
+                'source_info' => ['source' => 'FILE_UPLOAD', 'video_size' => $size, 'chunk_size' => $size, 'total_chunk_count' => 1],
+            ]);
+            if (empty($d['publish_id']) || empty($d['upload_url'])) throw new \RuntimeException('TikTok did not say where to send the video.');
+            $up = Http::connectTimeout(5)->timeout(100)->withHeaders(['Content-Range' => 'bytes 0-' . ($size - 1) . '/' . $size])->withBody($bytes, 'video/mp4')->put($d['upload_url']);
+            if (! in_array($up->status(), [200, 201], true)) throw new \RuntimeException('TikTok did not take the video file (HTTP ' . $up->status() . ').');
+
+            return (string) $d['publish_id'];
+        } catch (\Throwable $e) {
+            throw new \RuntimeException(self::words($e));
+        }
+    }
+
+    /**
+     * How a clip sent with `sendVideo()` went. Not knowing is not failing.
+     *
+     * @return array{status: string, permalink: ?string, error: ?string}
+     */
+    public static function publishState(string $publishId): array
+    {
+        try {
+            $d = self::call('post', '/post/publish/status/fetch/', ['publish_id' => $publishId]);
+        } catch (\Throwable $e) {
+            return ['status' => 'posting', 'permalink' => null, 'error' => 'TikTok has it, but could not be asked how it went: ' . self::words($e)];
+        }
+        $status = (string) ($d['status'] ?? '');
+        if ($status === 'FAILED') {
+            return ['status' => 'failed', 'permalink' => null, 'error' => self::REASONS[$d['fail_reason'] ?? ''] ?? ('TikTok could not post it' . (! empty($d['fail_reason']) ? ' (' . $d['fail_reason'] . ').' : '.'))];
+        }
+        if ($status !== 'PUBLISH_COMPLETE') return ['status' => 'posting', 'permalink' => null, 'error' => null];
+        $username = '';
+        try { $username = self::creator()['username']; } catch (\Throwable) { /* the profile link still works without it */ }
+        $id = (string) (((array) ($d['publicaly_available_post_id'] ?? $d['publicly_available_post_id'] ?? []))[0] ?? '');
+        $profile = $username !== '' ? 'https://www.tiktok.com/@' . $username : 'https://www.tiktok.com/';
+
+        return ['status' => 'posted', 'permalink' => $id !== '' && $username !== '' ? $profile . '/video/' . $id : $profile, 'error' => null];
+    }
+
     /** Ask TikTok how a post it is processing went, and write the answer down. */
     public static function check(ContentItem $item): array
     {

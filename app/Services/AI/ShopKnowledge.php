@@ -117,14 +117,19 @@ class ShopKnowledge
         if (! SiteLinks::shows('fitting')) return '';
         $f = \App\Services\FittingRoom::settings();
         if (! $f['enabled']) return "### The Fitting Room\n- The Fitting Room (/fitting-room) is closed at the moment — don't send anyone there.";
-        if (! StoreCredit::settings()['enabled']) {
+        $free = \App\Services\AiCredit::welcomeLabel();
+        $topUp = StoreCredit::settings()['enabled'];
+        if (! $topUp && ! $free) {
             return "### The Fitting Room\n- The Fitting Room (/fitting-room) lets an account holder see pieces on their own photo with AI. It is paid for with store credit, which is not switched on yet — so say it is opening soon, and don't promise a date.";
         }
         $money = fn (int $c) => \App\Services\FittingRoom::money($c);
+        // How it is paid for — the free allowance is real money to us, so say exactly what it is.
+        $pay = ($free ? "Every account with a confirmed email is GIVEN {$free} of FREE AI CREDIT, once, to try it with — it is used first. It pays only for fittings and fitting videos (and an affiliate's AI helpers): it can't be used at checkout, sent to anyone, withdrawn or bought. " : '')
+            . ($topUp ? 'After that it is paid from STORE CREDIT (topped up at /account?tab=credit).' : 'Topping up beyond that is not open yet — say so, and don\'t promise a date.');
         $looks = implode(', ', array_column(\App\Services\FittingRoom::LOOKS, 'name'));
         $out = "### The Fitting Room — /fitting-room\n"
             . "- An account holder uploads a photo of themselves, chooses up to " . \App\Services\FittingRoom::MAX_PIECES . " pieces (single pieces or series pieces), and AI shows the pieces on them. Suggest it when someone is unsure how a piece would look on them — you cannot do a fitting yourself, and you never see their photos.\n"
-            . "- Each fitting costs {$money($f['price_cents'])}, paid from STORE CREDIT (topped up at /account?tab=credit). Without enough credit nothing is made. A fitting that fails is not charged; \"Try again\" is a new fitting and is charged again.\n"
+            . "- Each fitting costs {$money($f['price_cents'])}. {$pay} Without enough credit nothing is made. A fitting that fails is not charged; \"Try again\" is a new fitting and is charged again.\n"
             . "- They choose the setting: {$looks}. Results can be saved, downloaded or deleted; one that isn't saved is cleared after " . \App\Services\FittingRoom::KEEP_UNSAVED_DAYS . " days.\n"
             . "- The photo must be of the person themselves, one adult, from at least the hips up; other photos are refused. Children's pieces can't be fitted. Photos and fittings are private to their account.\n"
             . '- Be honest about it: the picture is made by AI and shows the LOOK, not the exact fit — for size, point them to the size guide or the piece\'s sizes.';
@@ -132,7 +137,7 @@ class ShopKnowledge
         if ($f['videos'] && $engines) {
             $list = implode(', ', array_map(fn ($e) => "{$e['name']} {$e['price_label']}", $engines));
             $moves = implode(', ', array_map(fn ($m) => mb_strtolower($m['name']), \App\Services\FittingRoom::MOVES));
-            $out .= "\n- A fitting can be turned into a " . \App\Services\FittingRoom::VIDEO_SECONDS . "-second VIDEO of them in the outfit ({$moves}). They choose which engine makes it, each at its own price: {$list}. It takes about two minutes, is paid from store credit when it starts, and is refunded if it can't be made. Nobody speaks in it.";
+            $out .= "\n- A fitting can be turned into a " . \App\Services\FittingRoom::VIDEO_SECONDS . "-second VIDEO of them in the outfit ({$moves}). They choose which engine makes it, each at its own price: {$list}. It takes about two minutes, is paid the same way when it starts, and is refunded if it can't be made. Nobody speaks in it.";
         }
 
         return $out;
@@ -200,7 +205,7 @@ class ShopKnowledge
 
         return "- An affiliate can also list their OWN pieces and series (dashboard → My shop → Add a piece / Add a series), naming their supplier and the courier they prefer. These show in THEIR shop only and go live at once. The whole price is paid out to them; they order from and pay their own supplier. No Bees are earned or spent on these pieces.\n"
             . "- When that money becomes theirs: an IMPORT, when the buyer pays (BLESSLUXE keeps the shipping the buyer paid and pays the courier); a piece ALREADY IN ZIMBABWE, when the affiliate enters the buyer's collection reference in My shop; a SERIES size, when the series fills.\n"
-            . "- The form's AI helpers (reading a supplier's post, finding colours, estimating weight) cost an affiliate {$ai} a use from their store credit; everything can be typed by hand for free.\n"
+            . "- The form's AI helpers (reading a supplier's post, finding colours, estimating weight) cost an affiliate {$ai} a use — from their free AI credit first, then their store credit; everything can be typed by hand for free.\n"
             . "- A return or refund on one of their pieces: the affiliate opens an issue on that sale in My shop and the team follows it up. The sale is held while the issue is open.\n"
             . "- TO A BUYER: every piece is sold by BLESSLUXE, whoever supplies it — same checkout, same returns. If their order shows a 6-digit COLLECTION REFERENCE, the piece is handed over in person: they give that reference ONLY once the piece is in their hands, never before and never to anyone on the phone. You cannot see or look up a reference — it is on their order page and receipt.\n";
     }

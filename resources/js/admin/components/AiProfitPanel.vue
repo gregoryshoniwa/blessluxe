@@ -64,6 +64,7 @@ export default {
                     </div>
                 </div>
             </div>
+            <p v-if="d.free" class="text-sm text-zinc-600 border border-zinc-200 px-3 py-2 max-w-3xl">Free AI credit used in this period: <strong>{{ d.free.used }}</strong> · {{ d.free.given }} given to {{ d.free.accounts }} account{{ d.free.accounts === 1 ? '' : 's' }} since the start, {{ d.free.unspent }} not used yet. What it paid for is not in "paid" above; the AI it bought is in the cost.</p>
             <p class="text-xs text-zinc-500 max-w-3xl">This is the margin on the AI alone. A failed fitting or video was refunded and is not counted as paid; anything the AI charged us for always counts as cost. The payment charge on a store-credit top-up is not in these figures, and neither is the AI the shop uses for itself (LUXE, the marketing agents, your own quick form).</p>
         </div>
     </section>

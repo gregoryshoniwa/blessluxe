@@ -1,6 +1,6 @@
 <script>
 import { api } from '../../lib/api.js';
-import { Copy, ExternalLink, Wallet, TrendingUp, Calendar, ShoppingBag, LayoutGrid, MessageCircle, Crown, Palette } from 'lucide-vue-next';
+import { Copy, ExternalLink, Wallet, TrendingUp, Calendar, ShoppingBag, LayoutGrid, MessageCircle, Crown, Palette, Shirt, KeyRound } from 'lucide-vue-next';
 import StorefrontBuilder from '../components/affiliate/StorefrontBuilder.vue';
 import OwnPieces from '../components/affiliate/OwnPieces.vue';
 import AffiliateInbox from '../components/affiliate/AffiliateInbox.vue';
@@ -8,7 +8,7 @@ import ShopDesignEditor from '../components/affiliate/ShopDesignEditor.vue';
 
 export default {
     name: 'AffiliateDashboard',
-    components: { Copy, ExternalLink, Wallet, TrendingUp, Calendar, ShoppingBag, LayoutGrid, MessageCircle, Crown, StorefrontBuilder, OwnPieces, AffiliateInbox, ShopDesignEditor, Palette },
+    components: { Copy, ExternalLink, Wallet, TrendingUp, Calendar, ShoppingBag, LayoutGrid, MessageCircle, Crown, StorefrontBuilder, OwnPieces, AffiliateInbox, ShopDesignEditor, Palette, Shirt, KeyRound },
     data() {
         return {
             data: null, loading: true, error: '', copied: false, needsLogin: false,
@@ -19,13 +19,26 @@ export default {
             profileSaving: false,
             profileSaved: false,
             profileError: '',
-            // Sections: earnings | shop | inbox
+            // Sections: earnings | shop | own | design | inbox — kept in the address (?tab=) so a
+            // refresh, the back button and a link from a notification all land on the same one.
             section: 'earnings',
             storefront: null,
+            // Their own pieces (null while the feature is off): the tab, and how many hand-overs wait.
+            own: null,
         };
     },
     computed: {
         code() { return (this.$route.params.code || '').toUpperCase(); },
+        tabs() {
+            return [
+                { id: 'earnings', label: 'Earnings', icon: 'TrendingUp' },
+                { id: 'shop', label: 'My shop', icon: 'LayoutGrid' },
+                // Only once staff have switched affiliates' own pieces on.
+                ...(this.own?.enabled ? [{ id: 'own', label: 'My pieces', icon: 'Shirt', badge: this.own.waiting?.collection_count || 0 }] : []),
+                { id: 'design', label: 'Design', icon: 'Palette' },
+                { id: 'inbox', label: 'Messages', icon: 'MessageCircle' },
+            ];
+        },
         shopLink() {
             if (typeof window === 'undefined') return '';
             return `${window.location.origin}/affiliate/shop/${this.code}`;
@@ -40,6 +53,9 @@ export default {
                 const sf = await api.get('/api/account/affiliate/storefront');
                 this.storefront = sf;
             } catch { /* not active yet */ }
+            try { this.own = await api.get('/api/account/affiliate/own'); } catch { this.own = null; }
+            const asked = String(this.$route.query.tab || '');
+            if (this.tabs.some((t) => t.id === asked)) this.section = asked;
             this.profile = {
                 bio: meta.bio || '',
                 instagram: meta.instagram || '',
@@ -54,6 +70,10 @@ export default {
         }
     },
     methods: {
+        open(id) {
+            this.section = id;
+            this.$router.replace({ query: { ...this.$route.query, tab: id === 'earnings' ? undefined : id } }).catch(() => {});
+        },
         async copyLink() {
             try {
                 await navigator.clipboard.writeText(this.shopLink);
@@ -111,93 +131,48 @@ export default {
         </div>
 
         <div v-else>
-            <header class="mb-10">
-                <p class="font-script text-3xl text-gold">Hello {{ data.affiliate.name }}</p>
-                <div class="flex flex-wrap items-end gap-3">
-                    <h1 class="font-display text-3xl md:text-4xl tracking-widest uppercase">
-                        Affiliate · {{ data.affiliate.code }}
-                    </h1>
-                    <span
-                        :class="['text-[10px] px-2 py-1 tracking-widest uppercase', {
-                            'bg-emerald-100 text-emerald-700': data.affiliate.status === 'active',
-                            'bg-amber-100 text-amber-700': data.affiliate.status === 'pending',
-                            'bg-zinc-100 text-zinc-600': data.affiliate.status === 'paused',
-                        }]"
-                    >{{ data.affiliate.status }}</span>
-                </div>
-                <p class="text-sm text-black/65 mt-2">Your share: <strong>{{ data.affiliate.commission_rate }}% of the profit</strong> on every BLESSLUXE piece and series size you sell</p>
-            </header>
-
-            <!-- Stat tiles -->
-            <div class="grid grid-cols-2 md:grid-cols-4 gap-4 mb-10">
-                <div class="bg-white border border-gold/15 p-5">
-                    <p class="text-[10px] tracking-widest uppercase text-black/55 mb-2 flex items-center gap-1"><Wallet class="w-3 h-3" /> Total earnings</p>
-                    <p class="font-display text-2xl">{{ data.summary.total_earnings }}</p>
-                </div>
-                <div class="bg-white border border-gold/15 p-5">
-                    <p class="text-[10px] tracking-widest uppercase text-black/55 mb-2 flex items-center gap-1"><Wallet class="w-3 h-3" /> Paid out</p>
-                    <p class="font-display text-2xl">{{ data.summary.paid_out }}</p>
-                </div>
-                <div class="bg-white border border-gold/15 p-5">
-                    <p class="text-[10px] tracking-widest uppercase text-black/55 mb-2 flex items-center gap-1"><TrendingUp class="w-3 h-3" /> Pending balance</p>
-                    <p class="font-display text-2xl text-gold-dark">{{ data.summary.pending_balance }}</p>
-                </div>
-                <div class="bg-white border border-gold/15 p-5">
-                    <p class="text-[10px] tracking-widest uppercase text-black/55 mb-2 flex items-center gap-1"><Calendar class="w-3 h-3" /> Last 30 days</p>
-                    <p class="font-display text-2xl">{{ data.summary.sales_last_30d }}</p>
-                </div>
-            </div>
-
-            <!-- Shareable link -->
-            <section class="bg-cream-dark/50 p-6 mb-10">
-                <h2 class="font-display text-lg tracking-widest uppercase mb-3">Your shareable link</h2>
-                <p class="text-xs text-black/60 mb-3">Send this to followers — every order placed in their session earns you commission.</p>
-                <!-- Stacked on a phone: the link gets the full width (it is the
-                     thing being read), the actions share a row beneath it. A
-                     single row only fits from `sm` up — below that the third
-                     button was pushing the whole page 72px wider than the screen. -->
-                <div class="flex flex-col sm:flex-row gap-2">
-                    <input
-                        :value="shopLink"
-                        readonly
-                        @focus="$event.target.select()"
-                        class="w-full sm:flex-1 min-w-0 border border-black/15 px-4 py-2.5 bg-white font-mono text-sm"
-                    />
-                    <div class="flex gap-2">
-                    <button
-                        @click="copyLink"
-                        class="flex-1 sm:flex-none inline-flex items-center justify-center gap-2 bg-gold text-white px-4 py-2.5 text-xs font-semibold tracking-widest uppercase hover:bg-gold-dark transition-colors"
-                    >
-                        <Copy class="w-4 h-4" />
-                        {{ copied ? 'Copied ✓' : 'Copy' }}
-                    </button>
-                    <a
-                        :href="shopLink"
-                        target="_blank"
-                        class="flex-1 sm:flex-none inline-flex items-center justify-center gap-2 border border-black/15 px-4 py-2.5 text-xs font-semibold tracking-widest uppercase hover:border-gold hover:text-gold transition-colors"
-                    >
-                        <ExternalLink class="w-4 h-4" />
-                        Open
-                    </a>
+            <!-- Who, and the one thing used every day: the link. Then straight to the tabs —
+                 the figures live under Earnings, so My shop and My pieces open without a scroll. -->
+            <header class="mb-6">
+                <div class="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
+                    <div class="min-w-0">
+                        <p class="font-script text-2xl text-gold">Hello {{ data.affiliate.name }}</p>
+                        <div class="flex flex-wrap items-center gap-3">
+                            <h1 class="font-display text-2xl md:text-3xl tracking-widest uppercase">Affiliate · {{ data.affiliate.code }}</h1>
+                            <span
+                                :class="['text-[10px] px-2 py-1 tracking-widest uppercase', {
+                                    'bg-emerald-100 text-emerald-700': data.affiliate.status === 'active',
+                                    'bg-amber-100 text-amber-700': data.affiliate.status === 'pending',
+                                    'bg-zinc-100 text-zinc-600': data.affiliate.status === 'paused',
+                                }]"
+                            >{{ data.affiliate.status }}</span>
+                        </div>
+                    </div>
+                    <!-- Stacked on a phone: the link gets the full width, the actions share a row beneath it. -->
+                    <div class="w-full lg:w-auto lg:min-w-[30rem]">
+                        <p class="text-[10px] tracking-widest uppercase text-black/55 mb-1">Your shop link — every order placed through it earns for you</p>
+                        <div class="flex flex-col sm:flex-row gap-2">
+                            <input :value="shopLink" readonly @focus="$event.target.select()" aria-label="Your shop link" class="w-full sm:flex-1 min-w-0 border border-black/15 px-3 h-11 bg-white font-mono text-sm" />
+                            <div class="flex gap-2">
+                                <button @click="copyLink" class="flex-1 sm:flex-none inline-flex items-center justify-center gap-2 bg-gold text-white px-4 h-11 text-xs font-semibold tracking-widest uppercase hover:bg-gold-dark transition-colors">
+                                    <Copy class="w-4 h-4" /> {{ copied ? 'Copied ✓' : 'Copy' }}
+                                </button>
+                                <a :href="shopLink" target="_blank" class="flex-1 sm:flex-none inline-flex items-center justify-center gap-2 border border-black/15 px-4 h-11 text-xs font-semibold tracking-widest uppercase hover:border-gold hover:text-gold transition-colors">
+                                    <ExternalLink class="w-4 h-4" /> Open
+                                </a>
+                            </div>
+                        </div>
                     </div>
                 </div>
-            </section>
+            </header>
 
-            <!-- Sections. Earnings is the default because it's what most
-                 affiliates open the dashboard to check. -->
-            <!-- A strip that scrolls sideways rather than wrapping: four tabs
-                 don't fit a phone, and wrapped they broke "MY SHOP" onto two
-                 lines and pushed "Messages" off the edge. -->
-            <nav class="scroll-strip sm:gap-1 mb-6 border-b border-gold/15">
+            <!-- A strip that scrolls sideways rather than wrapping: the tabs don't fit a phone. -->
+            <nav class="scroll-strip sm:gap-1 mb-6 border-b border-gold/15" aria-label="Dashboard">
                 <button
-                    v-for="s in [
-                        { id: 'earnings', label: 'Earnings', icon: 'TrendingUp' },
-                        { id: 'shop',     label: 'My shop',  icon: 'LayoutGrid' },
-                        { id: 'design',   label: 'Design',   icon: 'Palette' },
-                        { id: 'inbox',    label: 'Messages', icon: 'MessageCircle' },
-                    ]"
+                    v-for="s in tabs"
                     :key="s.id"
-                    @click="section = s.id"
+                    @click="open(s.id)"
+                    :aria-current="section === s.id ? 'page' : null"
                     :class="[
                         'flex-1 sm:flex-none justify-center px-3 sm:px-4 py-3.5 text-[11px] tracking-widest uppercase whitespace-nowrap inline-flex items-center gap-2 border-b-2 -mb-px transition-colors',
                         section === s.id ? 'border-gold text-gold-dark' : 'border-transparent text-black/50 hover:text-black/80',
@@ -205,11 +180,46 @@ export default {
                 >
                     <component :is="s.icon" class="w-3.5 h-3.5" />
                     {{ s.label }}
+                    <span v-if="s.badge" class="min-w-5 h-5 px-1 rounded-full bg-gold text-white text-[10px] inline-flex items-center justify-center tabular-nums">{{ s.badge }}</span>
                 </button>
             </nav>
 
+            <!-- ─── Earnings: what needs doing, then the figures ───── -->
+            <template v-if="section === 'earnings'">
+                <button v-if="own?.waiting?.collection_count" @click="open('own')" class="w-full text-left border border-gold/40 bg-gold/5 px-4 py-3 mb-6 flex items-center gap-3 hover:bg-gold/10 transition-colors">
+                    <KeyRound class="w-5 h-5 text-gold shrink-0" />
+                    <span class="flex-1 text-sm"><strong>{{ own.waiting.collection }}</strong> is waiting on {{ own.waiting.collection_count }} hand-over{{ own.waiting.collection_count === 1 ? '' : 's' }} — enter the buyer's collection reference to claim it.</span>
+                    <span class="text-xs tracking-widest uppercase text-gold-dark shrink-0">Open</span>
+                </button>
+                <p class="text-sm text-black/65 mb-4">Your share: <strong>{{ data.affiliate.commission_rate }}% of the profit</strong> on every BLESSLUXE piece and series size you sell<template v-if="own?.enabled"> — and the whole price of your own pieces</template>.</p>
+                <div class="grid grid-cols-2 md:grid-cols-4 gap-4 mb-8">
+                    <div class="bg-white border border-gold/15 p-5">
+                        <p class="text-[10px] tracking-widest uppercase text-black/55 mb-2 flex items-center gap-1"><TrendingUp class="w-3 h-3" /> Pending balance</p>
+                        <p class="font-display text-2xl text-gold-dark">{{ data.summary.pending_balance }}</p>
+                    </div>
+                    <div class="bg-white border border-gold/15 p-5">
+                        <p class="text-[10px] tracking-widest uppercase text-black/55 mb-2 flex items-center gap-1"><Calendar class="w-3 h-3" /> Last 30 days</p>
+                        <p class="font-display text-2xl">{{ data.summary.sales_last_30d }}</p>
+                    </div>
+                    <div class="bg-white border border-gold/15 p-5">
+                        <p class="text-[10px] tracking-widest uppercase text-black/55 mb-2 flex items-center gap-1"><Wallet class="w-3 h-3" /> Total earnings</p>
+                        <p class="font-display text-2xl">{{ data.summary.total_earnings }}</p>
+                    </div>
+                    <div class="bg-white border border-gold/15 p-5">
+                        <p class="text-[10px] tracking-widest uppercase text-black/55 mb-2 flex items-center gap-1"><Wallet class="w-3 h-3" /> Paid out</p>
+                        <p class="font-display text-2xl">{{ data.summary.paid_out }}</p>
+                    </div>
+                </div>
+            </template>
+
             <!-- ─── My shop ─────────────────────────────────────────── -->
             <section v-if="section === 'shop'" class="mb-10">
+                <!-- Their own stock has its own tab; say so where they used to look for it. -->
+                <button v-if="own?.enabled" @click="open('own')" class="w-full text-left bg-white border border-gold/15 px-4 py-3 mb-4 flex items-center gap-3 hover:border-gold transition-colors">
+                    <Shirt class="w-5 h-5 text-gold shrink-0" />
+                    <span class="flex-1 text-sm">Have stock of your own? List it under <strong>My pieces</strong> — the whole price is paid to you.</span>
+                    <span class="text-xs tracking-widest uppercase text-gold-dark shrink-0">Open</span>
+                </button>
                 <div v-if="storefront" class="bg-cream-dark/40 border border-gold/20 p-5 mb-6">
                     <div class="flex items-start justify-between gap-4 flex-wrap">
                         <div>
@@ -247,8 +257,13 @@ export default {
                     </div>
                 </div>
 
-                <OwnPieces @changed="refreshStorefront" />
+                <h2 class="font-display text-sm tracking-widest uppercase mb-3">Pick from BLESSLUXE</h2>
                 <StorefrontBuilder @changed="refreshStorefront" />
+            </section>
+
+            <!-- ─── My pieces: their own stock ──────────────────────── -->
+            <section v-else-if="section === 'own'" class="mb-10">
+                <OwnPieces @changed="refreshStorefront" @loaded="own = $event || own" />
             </section>
 
             <!-- ─── Design: colour, top bar, hero ───────────────────── -->

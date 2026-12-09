@@ -15,7 +15,7 @@ import TikTokPost from '../components/TikTokPost.vue';
  * No queue runs in production, so "Make today's drafts" plans first (one
  * request) and then makes each draft in its own request, one after another.
  */
-const PLATFORM_NAMES = { instagram: 'Instagram', facebook: 'Facebook', tiktok: 'TikTok', whatsapp: 'WhatsApp' };
+const PLATFORM_NAMES = { instagram: 'Instagram', facebook: 'Facebook', tiktok: 'TikTok', youtube: 'YouTube', whatsapp: 'WhatsApp' };
 
 export default {
     name: 'AdminAgents',
@@ -34,6 +34,7 @@ export default {
             reelSound: 'music',          // music, or just the room
             reelTimers: {},              // item id => the poll that is asking after its reel
             tiktokOpen: '',              // the draft whose TikTok posting screen is open
+            youtube: null,               // the draft whose reel is being sent to YouTube: { id, title, privacy, busy, error }
             tiktokTimers: {},            // item id => the poll asking TikTok how a post went
             working: '',                 // what the page is busy doing, in words
             note: '',
@@ -66,6 +67,13 @@ export default {
             if (String(back).startsWith('connected:')) this.note = `TikTok is connected: ${String(back).slice(10)}.`;
             else this.error = String(back);
             this.$router.replace({ query: { ...this.$route.query, tiktok: undefined } });
+        }
+        // The same, back from signing the YouTube channel in at Google.
+        const yt = this.$route.query.youtube;
+        if (yt) {
+            if (String(yt).startsWith('connected:')) this.note = `YouTube is connected: ${String(yt).slice(10)}.`;
+            else this.error = String(yt);
+            this.$router.replace({ query: { ...this.$route.query, youtube: undefined } });
         }
     },
     beforeUnmount() { Object.values(this.reelTimers).forEach(clearTimeout); Object.values(this.tiktokTimers).forEach(clearTimeout); },
@@ -158,7 +166,26 @@ export default {
 
         // ─── TikTok ─────────────────────────────────────────────
         /** Signing in happens at TikTok, so this is a page navigation, not a request. */
+        /** A draft's reel to YouTube, as a Short: the person chooses who can see it, every time. */
+        async postYouTube(item) {
+            const y = this.youtube;
+            if (!y || y.busy) return;
+            if (!y.privacy) { y.error = 'Choose who can see it.'; return; }
+            y.busy = true; y.error = '';
+            try {
+                const r = await api.post(`/api/admin/agents/items/${item.id}/youtube`, { title: y.title, privacy: y.privacy });
+                if (r.post) item.posts = { ...item.posts, youtube: r.post };
+                this.youtube = null;
+            } catch (e) {
+                if (e.payload?.post) item.posts = { ...item.posts, youtube: e.payload.post };
+                y.error = e.payload?.result?.error || e.payload?.error || Object.values(e.payload?.errors || {})[0]?.[0] || 'It could not be posted.';
+            } finally { if (this.youtube) this.youtube.busy = false; }
+        },
         connectTikTok() { window.location.href = '/api/admin/agents/tiktok/connect'; },
+        connectYouTube() { window.location.href = '/api/admin/agents/youtube/connect?from=agents'; },
+        async disconnectYouTube() {
+            try { this.state.youtube = { ...this.state.youtube, ...(await api.del('/api/admin/agents/youtube')).connection }; } catch (e) { this.fail(e, 'Could not disconnect YouTube.'); }
+        },
         async disconnectTikTok() {
             try { this.state.tiktok = (await api.del('/api/admin/agents/tiktok')).connection; } catch (e) { this.fail(e, 'Could not disconnect TikTok.'); }
         },
@@ -485,6 +512,18 @@ export default {
                             <p class="text-xs text-zinc-500">{{ form.post_mode === 'schedule' ? 'Each approved draft takes the next free time. You still approve every one — this only chooses when. Save settings to keep the times.' : 'Each draft goes up as soon as you press Approve.' }} TikTok is always posted by hand.</p>
                         </div>
                         <!-- TikTok: a person signs the shop's account in. It never posts by itself — TikTok requires choices for every post. -->
+                        <div v-if="state.youtube" class="border border-zinc-200 px-3 py-2 text-sm mt-2">
+                            <div class="flex items-center justify-between gap-2 flex-wrap">
+                                <p class="font-medium flex items-center gap-2 min-w-0">
+                                    <span :class="['w-2 h-2 rounded-full shrink-0', state.youtube.connected ? 'bg-emerald-500' : 'bg-zinc-300']"></span>
+                                    YouTube<span v-if="state.youtube.connected" class="font-normal text-zinc-500 truncate">· {{ state.youtube.name }}</span>
+                                </p>
+                                <button v-if="state.youtube.connected" class="text-xs text-zinc-600 underline min-h-8" @click="disconnectYouTube">Disconnect</button>
+                                <button v-else-if="state.youtube.configured" class="bg-black text-white px-3 py-2 text-xs" @click="connectYouTube">Connect YouTube</button>
+                            </div>
+                            <p v-if="state.youtube.connected" class="text-xs text-zinc-500 mt-1">A draft with a reel gets "Post the reel to YouTube" — it goes up as a Short. You choose who can see each one, so it is never posted automatically. The same channel posts the <router-link to="/admin/tutorials" class="underline">tutorial adverts</router-link>.</p>
+                            <p v-else class="text-xs text-zinc-500 mt-1">{{ state.youtube.error }} <router-link v-if="state.youtube.configured" to="/admin/tutorials" class="underline">The Google set-up steps are on Tutorial adverts.</router-link></p>
+                        </div>
                         <div v-if="state.tiktok" class="border border-zinc-200 px-3 py-2 text-sm mt-2">
                             <div class="flex flex-wrap items-center justify-between gap-2">
                                 <p class="font-medium flex items-center gap-2 min-w-0">
@@ -603,6 +642,7 @@ export default {
                             <template v-if="wentTo(i).length"> · on {{ wentTo(i).join(', ') }}</template>
                             <template v-else-if="tab === 'posted'"> · posted by hand</template>
                             <template v-if="tab === 'posted' && state?.tiktok?.connected && !['posted', 'posting'].includes(i.posts.tiktok?.status)"> · <span class="text-amber-800">not on TikTok yet</span></template>
+                            <template v-if="tab === 'posted' && i.video_status === 'ready' && state?.youtube?.connected && !['posted', 'posting'].includes(i.posts.youtube?.status)"> · <span class="text-amber-800">reel not on YouTube yet</span></template>
                             <template v-if="tab === 'rejected' && i.reject_reason"> · {{ i.reject_reason }}</template>
                         </span>
                     </span>
@@ -730,6 +770,24 @@ export default {
 
                     <TikTokPost v-if="tiktokOpen === i.id && ['approved', 'posted'].includes(i.status)" :item="i" @close="tiktokOpen = ''" @done="tiktokDone(i, $event)" />
 
+                    <!-- The reel to YouTube, as a Short -->
+                    <div v-if="youtube?.id === i.id" class="border border-zinc-300 bg-zinc-50 p-3 space-y-2 text-sm">
+                        <p class="font-medium">Post the reel to YouTube <span class="font-normal text-zinc-500">· {{ state.youtube.name }}</span></p>
+                        <label class="block"><span class="block text-xs text-zinc-600 mb-1">Title ({{ youtube.title.length }}/100)</span>
+                            <input v-model="youtube.title" maxlength="100" class="w-full border border-zinc-300 px-2 py-1.5 bg-white" /></label>
+                        <label class="block"><span class="block text-xs text-zinc-600 mb-1">Who can see it</span>
+                            <select v-model="youtube.privacy" class="w-full sm:w-64 border border-zinc-300 px-2 py-1.5 bg-white">
+                                <option value="" disabled>Choose…</option>
+                                <option v-for="(label, val) in state.youtube.privacy" :key="val" :value="val">{{ label }}</option>
+                            </select></label>
+                        <p class="text-xs text-zinc-500">It goes up as a Short, with this draft's Facebook words as the description, marked as AI-made and not made for kids.</p>
+                        <p v-if="youtube.error" class="text-red-700" role="alert">{{ youtube.error }}</p>
+                        <div class="flex gap-2">
+                            <button class="bg-black text-white px-4 py-2 text-xs disabled:opacity-50 flex items-center gap-1.5" :disabled="youtube.busy" @click="postYouTube(i)"><Send class="w-3.5 h-3.5" /> {{ youtube.busy ? 'Uploading…' : 'Post now' }}</button>
+                            <button class="border border-zinc-300 px-4 py-2 text-xs" :disabled="youtube.busy" @click="youtube = null">Cancel</button>
+                        </div>
+                    </div>
+
                     <!-- Actions -->
                     <p v-if="view[i.id]?.busy" class="text-sm text-zinc-600 flex items-center gap-2"><RefreshCw class="w-4 h-4 animate-spin" /> {{ view[i.id].busy }}</p>
                     <div v-else class="flex flex-wrap items-center gap-2 pt-1 border-t border-zinc-100">
@@ -746,6 +804,9 @@ export default {
                              and TikTok — which always needs a person's choices — would otherwise never be offered. -->
                         <button v-if="['approved', 'posted'].includes(i.status) && state?.tiktok?.connected && !['posted', 'posting'].includes(i.posts.tiktok?.status) && tiktokOpen !== i.id" class="bg-black text-white px-3 py-2 text-sm flex items-center gap-1.5" @click="tiktokOpen = i.id">
                             <Send class="w-4 h-4" /> {{ i.posts.tiktok?.status === 'failed' ? 'Try TikTok again' : `Post ${i.video_status === 'ready' ? 'the reel ' : ''}to TikTok…` }}
+                        </button>
+                        <button v-if="['approved', 'posted'].includes(i.status) && i.video_status === 'ready' && state?.youtube?.connected && !['posted', 'posting'].includes(i.posts.youtube?.status) && youtube?.id !== i.id" class="bg-black text-white px-3 py-2 text-sm flex items-center gap-1.5" @click="youtube = { id: i.id, title: (i.title || '').slice(0, 100), privacy: '', busy: false, error: '' }">
+                            <Send class="w-4 h-4" /> {{ i.posts.youtube?.status === 'failed' ? 'Try YouTube again' : 'Post the reel to YouTube…' }}
                         </button>
                         <template v-if="i.status === 'approved'">
                             <template v-for="p in ['facebook', 'instagram']" :key="p">

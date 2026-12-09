@@ -8,10 +8,16 @@
  * for Reels/TikTok/Shorts and/or landscape for YouTube, as a presenter film, a
  * cartoon, or the shop's own screens. Paid from the marketing agents' budget,
  * only on a press, and the page says what each costs first.
+ *
+ * A finished video can be POSTED from here — to the Facebook Page, Instagram, TikTok and
+ * YouTube — one channel per press, with the words shown first. TikTok opens its own posting
+ * screen (its rules need a person to make every choice for every post). YouTube is connected
+ * here: a person signs the shop's channel in with Google.
  */
 import { api } from '../../lib/api.js';
 import { confirmDialog, toast } from '../../lib/dialog.js';
-import { ChevronDown, Clapperboard, Copy, Download, RefreshCw, Trash2 } from 'lucide-vue-next';
+import { Check, ChevronDown, Clapperboard, Copy, Download, ExternalLink, RefreshCw, Send, Trash2 } from 'lucide-vue-next';
+import TikTokPost from '../components/TikTokPost.vue';
 
 const STYLES = [
     { id: 'presenter', label: 'Presenter', hint: 'A real-looking presenter (your stylist, if you have one) shows it while a narrator explains.' },
@@ -21,20 +27,31 @@ const STYLES = [
 
 export default {
     name: 'AdminTutorials',
-    components: { ChevronDown, Clapperboard, Copy, Download, RefreshCw, Trash2 },
+    components: { Check, ChevronDown, Clapperboard, Copy, Download, ExternalLink, RefreshCw, Send, Trash2, TikTokPost },
     data() {
-        return { tutorials: [], enabled: true, left: 0, loading: true, error: '', note: '', open: {}, editing: {}, choose: {}, busy: {}, timers: {}, STYLES };
+        return { tutorials: [], enabled: true, left: 0, loading: true, error: '', note: '', open: {}, editing: {}, choose: {}, busy: {}, timers: {}, STYLES,
+            // Posting: the channels' connections, the one open posting panel, and what is being sent.
+            channels: null, posting: null, sending: '', postError: '', postTimers: {}, showSetup: false };
     },
-    mounted() { this.load(); },
-    beforeUnmount() { Object.values(this.timers).forEach(clearTimeout); },
+    mounted() {
+        this.load();
+        // Back from Google's sign-in: say how it went, once, and tidy the address.
+        const yt = this.$route.query.youtube;
+        if (yt) {
+            if (String(yt).startsWith('connected:')) this.note = `YouTube is connected: ${String(yt).slice(10)}. A finished video now has a YouTube button.`;
+            else { this.error = String(yt); this.showSetup = true; }
+            this.$router.replace({ query: {} }).catch(() => {});
+        }
+    },
+    beforeUnmount() { [...Object.values(this.timers), ...Object.values(this.postTimers)].forEach(clearTimeout); },
     methods: {
         money(n) { return `$${Number(n || 0).toFixed(2)}`; },
         async load() {
             this.loading = true;
             try {
                 const d = await api.get('/api/admin/tutorials');
-                this.tutorials = d.tutorials; this.enabled = d.enabled; this.left = d.left;
-                for (const t of this.tutorials) { this.ensure(t); this.watch(t); }
+                this.tutorials = d.tutorials; this.enabled = d.enabled; this.left = d.left; this.channels = d.channels;
+                for (const t of this.tutorials) { this.ensure(t); this.watch(t); t.videos.forEach((v) => this.watchPosts(v)); }
             } catch { this.error = 'Could not load the tutorials.'; } finally { this.loading = false; }
         },
         ensure(t) {
@@ -115,6 +132,50 @@ export default {
             if (!(await confirmDialog({ title: 'Delete this video?', body: 'The file is deleted. What it cost is not refunded.', confirmLabel: 'Delete', tone: 'danger' }))) return;
             try { await api.del(`/api/admin/tutorials/videos/${v.id}`); t.videos = t.videos.filter((x) => x.id !== v.id); } catch { this.error = 'Could not delete it.'; }
         },
+        // ── Posting ──────────────────────────────────────────────────────
+        /** Open the posting panel for one video and one channel, with the words ready to change. */
+        openPost(t, v, platform) {
+            this.postError = '';
+            this.posting = { video: v.id, platform, caption: t.caption || '', title: t.title, privacy: '' };
+        },
+        postOf(v, platform) { return (v.posts || {})[platform] || null; },
+        /** TikTok's screen is the drafts' own: it is handed the video as if it were a draft's reel. */
+        asItem(t, v) { return { id: v.id, video_status: 'ready', video_url: v.url, caption: t.caption, variants: { tiktok: t.caption } }; },
+        async sendPost(v) {
+            const p = this.posting;
+            if (!p || this.sending) return;
+            if (p.platform === 'youtube' && !p.privacy) { this.postError = 'Choose who can see the video on YouTube.'; return; }
+            this.sending = p.platform; this.postError = '';
+            try {
+                const r = await api.post(`/api/admin/tutorials/videos/${v.id}/post`, { platform: p.platform, caption: p.caption, title: p.title, privacy: p.privacy || null });
+                v.posts = r.posts; this.posting = null;
+                if (r.result.status === 'posted') toast(`Posted to ${this.channels[p.platform].name}`);
+                this.watchPosts(v);
+            } catch (e) {
+                if (e?.payload?.posts) v.posts = e.payload.posts;
+                this.postError = e?.payload?.result?.error || e?.payload?.error || Object.values(e?.payload?.errors || {})[0]?.[0] || 'It could not be posted.';
+            } finally { this.sending = ''; }
+        },
+        tiktokDone(v, e) {
+            if (e.post) v.posts = { ...(v.posts || {}), tiktok: e.post };
+            if (!e.keepOpen) this.posting = null;
+            this.watchPosts(v);
+        },
+        /** A platform still preparing a post (Instagram, TikTok) is asked again every 8 s. */
+        watchPosts(v) {
+            if (this.postTimers[v.id] || !Object.values(v.posts || {}).some((p) => p.status === 'posting')) return;
+            const ask = async () => {
+                delete this.postTimers[v.id];
+                if (document.hidden) { this.postTimers[v.id] = setTimeout(ask, 8000); return; }
+                try { v.posts = (await api.get(`/api/admin/tutorials/videos/${v.id}/posts`)).posts; } catch { /* asked again below */ }
+                if (Object.values(v.posts || {}).some((p) => p.status === 'posting')) this.postTimers[v.id] = setTimeout(ask, 8000);
+            };
+            this.postTimers[v.id] = setTimeout(ask, 8000);
+        },
+        async disconnectYouTube() {
+            if (!(await confirmDialog({ title: 'Disconnect YouTube?', body: 'Videos already posted stay on the channel. Nothing more can be posted until it is connected again.', confirmLabel: 'Disconnect' }))) return;
+            try { await api.del('/api/admin/agents/youtube'); this.channels = (await api.get('/api/admin/tutorials/channels')).channels; } catch { this.error = 'Could not do that.'; }
+        },
         async copy(text) { try { await navigator.clipboard.writeText(text); toast('Copied'); } catch { /* the text is on screen to copy by hand */ } },
         voiceOf(t) { return t.scenes.map((s) => s.voice).filter(Boolean).join(' '); },
         words(t) { return this.voiceOf(t).split(/\s+/).filter(Boolean).length; },
@@ -135,6 +196,37 @@ export default {
         <p v-if="error" class="bg-red-50 border border-red-200 text-red-800 text-sm px-4 py-3 mb-4" role="alert">{{ error }}</p>
         <p v-if="note" class="bg-emerald-50 border border-emerald-200 text-emerald-900 text-sm px-4 py-3 mb-4">{{ note }}</p>
         <p v-if="loading" class="text-sm text-zinc-500">Loading…</p>
+
+        <!-- Where a finished video can be posted -->
+        <section v-if="channels" class="bg-white border border-zinc-200 mb-4">
+            <h2 class="px-4 py-3 border-b border-zinc-200 text-xs tracking-widest uppercase text-zinc-500">Where a finished video can be posted</h2>
+            <div class="p-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                <div v-for="(c, id) in channels" :key="id" class="border border-zinc-200 p-3 text-sm">
+                    <p class="font-medium flex items-center gap-2"><span :class="['w-2 h-2 rounded-full shrink-0', c.connected ? 'bg-emerald-500' : 'bg-zinc-300']"></span>{{ c.name }}</p>
+                    <p v-if="c.connected" class="text-xs text-zinc-600 mt-1 break-words">{{ c.account }}</p>
+                    <p v-else class="text-xs text-amber-800 mt-1 break-words">{{ c.error }}</p>
+                    <template v-if="id === 'youtube'">
+                        <a v-if="!c.connected && c.configured" href="/api/admin/agents/youtube/connect" class="mt-2 inline-block bg-zinc-900 text-white px-3 py-2 text-xs">Connect YouTube</a>
+                        <button v-if="c.connected" class="mt-2 text-xs underline text-zinc-500" @click="disconnectYouTube">Disconnect</button>
+                        <button class="mt-2 ml-3 text-xs underline text-zinc-500" @click="showSetup = !showSetup">{{ showSetup ? 'Hide the set-up steps' : 'How to set it up' }}</button>
+                    </template>
+                    <router-link v-else-if="!c.connected" to="/admin/agents" class="mt-2 inline-block text-xs underline text-zinc-600">Set it up on Marketing agents</router-link>
+                </div>
+            </div>
+            <div v-if="showSetup" class="px-4 pb-4 text-sm text-zinc-700 max-w-3xl">
+                <p class="font-medium mb-2">Setting up YouTube (once)</p>
+                <ol class="list-decimal pl-5 space-y-1.5">
+                    <li>The shop needs a YouTube <b>channel</b>: sign in to youtube.com with the shop's Google account and create one if it has none.</li>
+                    <li>In <b>console.cloud.google.com</b>, open the project the shop's "Sign in with Google" uses (or make one) → <b>APIs &amp; Services → Library</b> → enable <b>YouTube Data API v3</b>.</li>
+                    <li><b>APIs &amp; Services → Credentials</b> → the OAuth client (type "Web application") → under <b>Authorised redirect URIs</b> add exactly: <code class="bg-zinc-100 px-1 break-all">{{ channels.youtube.redirect_uri }}</code>
+                        <button class="ml-1 underline text-xs" @click="copy(channels.youtube.redirect_uri)">copy</button></li>
+                    <li><b>OAuth consent screen</b>: add the scopes <code class="bg-zinc-100 px-1">youtube.upload</code> and <code class="bg-zinc-100 px-1">youtube.readonly</code>. While the app is in "Testing", add the shop's Google account under <b>Test users</b>.</li>
+                    <li v-if="!channels.youtube.configured">On the server, set <code class="bg-zinc-100 px-1">YOUTUBE_CLIENT_ID</code> and <code class="bg-zinc-100 px-1">YOUTUBE_CLIENT_SECRET</code> (the same pair as GOOGLE_CLIENT_ID/SECRET works) and redeploy.</li>
+                    <li>Press <b>Connect YouTube</b> above, choose the shop's channel and tick every box Google shows.</li>
+                </ol>
+                <p class="text-xs text-zinc-500 mt-3">A portrait video under three minutes becomes a <b>Short</b> by itself — there is no separate switch. Every upload is marked as AI-made and "not made for kids". If an upload stays locked as private, YouTube has restricted the Google project until it passes YouTube's API audit (requested from the Google Cloud console); until then, post it as "Only me" and make it public in YouTube Studio.</p>
+            </div>
+        </section>
 
         <div class="space-y-2">
             <article v-for="(t, n) in tutorials" :key="t.id" class="bg-white border border-zinc-200">
@@ -189,7 +281,7 @@ export default {
                         </div>
                         <label class="block text-xs text-zinc-600">Call to action <input v-model="editing[t.id].cta" class="mt-1 w-full border border-zinc-300 px-2 py-1.5 text-sm" /></label>
                         <label class="block text-xs text-zinc-600">Caption <textarea v-model="editing[t.id].caption" rows="4" class="mt-1 w-full border border-zinc-300 px-2 py-1.5 text-sm"></textarea></label>
-                        <p class="text-xs text-zinc-500">About 2 spoken words a second, or the line is cut off when the clip ends — a 5-second scene holds about 11 words. The video is joined at a scene's end between 5 and 15 seconds (keep one there). Say only what the shop really does.</p>
+                        <p class="text-xs text-zinc-500">About 2 spoken words a second, or the line is cut off when the clip ends — a 5-second scene holds about 11 words. A video over 15 seconds is made in parts — the first up to 15 seconds, each one after it up to 10 — joined where a scene ends, so keep scenes ending at 15 and 23 in a 30-second script. Say only what the shop really does.</p>
                         <div class="flex gap-2">
                             <button class="bg-black text-white px-3 py-1.5 text-sm" :disabled="!!busy[t.id]" @click="saveEdit(t)">{{ busy[t.id] || 'Save' }}</button>
                             <button class="border border-zinc-300 px-3 py-1.5 text-sm" @click="delete editing[t.id]">Cancel</button>
@@ -216,7 +308,7 @@ export default {
                         </label>
                         <label v-if="(t.engines || []).length > 1" class="block text-xs text-zinc-600">Made by
                             <select v-model="choose[t.id].engine" class="mt-1 block w-full sm:w-96 min-w-0 border border-zinc-300 px-3 py-2 text-sm bg-white">
-                                <option v-for="e in t.engines" :key="e.id" :value="e.id">{{ e.name }} · about {{ money(e.estimate) }}{{ e.one_pass ? ' · one pass' : (t.seconds > 15 ? ' · two parts' : '') }}{{ e.problem && e.id !== 'google' ? ' — not for this one' : '' }}</option>
+                                <option v-for="e in t.engines" :key="e.id" :value="e.id">{{ e.name }} · about {{ money(e.estimate) }}{{ e.one_pass ? ' · one pass' : (t.seconds > 25 ? ' · three parts' : t.seconds > 15 ? ' · two parts' : '') }}{{ e.problem && e.id !== 'google' ? ' — not for this one' : '' }}</option>
                             </select>
                             <span class="block text-zinc-500 mt-0.5">The other engines make the whole video in one go from a picture (a stylist's portrait, or your screenshots), and each has a longest length.</span>
                         </label>
@@ -225,7 +317,7 @@ export default {
                             <button class="bg-gold text-white px-4 py-2 text-xs font-semibold tracking-widest uppercase disabled:opacity-40 inline-flex items-center gap-2" :disabled="!enabled || !!busy[t.id] || !choose[t.id].formats.length || !!engineProblem(t)" @click="create(t)">
                                 <Clapperboard class="w-4 h-4" /> {{ busy[t.id] || 'Create' }}
                             </button>
-                            <span class="text-xs text-zinc-500">{{ t.seconds }} seconds · about {{ money(cost(t)) }}{{ engineOf(t)?.one_pass ? ' · one pass, a few minutes' : (t.seconds > 15 ? ' · made in two parts, about three minutes' : ' · about a minute') }}</span>
+                            <span class="text-xs text-zinc-500">{{ t.seconds }} seconds · about {{ money(cost(t)) }}{{ engineOf(t)?.one_pass ? ' · one pass, a few minutes' : (t.seconds > 25 ? ' · made in three parts, about six minutes' : t.seconds > 15 ? ' · made in two parts, about three minutes' : ' · about a minute') }}</span>
                         </div>
                     </div>
 
@@ -243,9 +335,53 @@ export default {
                                     <span class="text-zinc-400">{{ money(v.cost) }}</span>
                                     <button v-if="v.status !== 'making'" class="ml-auto text-zinc-400 hover:text-red-700" :aria-label="'Delete this video'" @click="removeVideo(t, v)"><Trash2 class="w-3.5 h-3.5" /></button>
                                 </div>
+
+                                <!-- Post it: one channel per press -->
+                                <div v-if="v.status === 'ready' && v.url && channels" class="mt-2 pt-2 border-t border-zinc-100">
+                                    <p class="text-[11px] text-zinc-500 mb-1.5">Post it to</p>
+                                    <div class="flex flex-wrap gap-1.5">
+                                        <template v-for="(c, id) in channels" :key="id">
+                                            <a v-if="postOf(v, id)?.status === 'posted'" :href="postOf(v, id).permalink || '#'" target="_blank" rel="noopener" class="inline-flex items-center gap-1 border border-emerald-300 bg-emerald-50 text-emerald-800 px-2 py-1.5"><Check class="w-3 h-3" /> {{ c.name }} <ExternalLink v-if="postOf(v, id).permalink" class="w-3 h-3" /></a>
+                                            <span v-else-if="postOf(v, id)?.status === 'posting'" class="inline-flex items-center gap-1 border border-zinc-300 px-2 py-1.5 text-zinc-600"><RefreshCw class="w-3 h-3 animate-spin" /> {{ c.name }}…</span>
+                                            <button v-else :disabled="!c.connected" :title="c.connected ? '' : c.error" @click="openPost(t, v, id)"
+                                                :class="['inline-flex items-center gap-1 border px-2 py-1.5 disabled:opacity-40 disabled:cursor-not-allowed', posting?.video === v.id && posting.platform === id ? 'border-zinc-900 bg-zinc-900 text-white' : postOf(v, id)?.status === 'failed' ? 'border-red-300 text-red-800' : 'border-zinc-300 hover:border-zinc-600']">
+                                                <Send class="w-3 h-3" /> {{ c.name }}{{ postOf(v, id)?.status === 'failed' ? ' — try again' : '' }}
+                                            </button>
+                                        </template>
+                                    </div>
+                                    <p v-for="(p, id) in v.posts || {}" :key="id" v-show="p.error && p.status !== 'posted'" :class="['mt-1', p.status === 'failed' ? 'text-red-700' : 'text-zinc-600']">{{ channels[id]?.name }}: {{ p.error }}</p>
+
+                                    <!-- TikTok: its own screen, every choice a person's -->
+                                    <TikTokPost v-if="posting?.video === v.id && posting.platform === 'tiktok'" class="mt-2" :item="asItem(t, v)" :post-url="`/api/admin/tutorials/videos/${v.id}/tiktok`" @close="posting = null" @done="tiktokDone(v, $event)" />
+
+                                    <!-- Facebook, Instagram, YouTube: the words, then the button -->
+                                    <div v-else-if="posting?.video === v.id" class="mt-2 border border-zinc-300 bg-zinc-50 p-3 space-y-2">
+                                        <p class="font-medium text-sm">Post to {{ channels[posting.platform].name }} <span class="font-normal text-zinc-500">· {{ channels[posting.platform].account }}</span></p>
+                                        <template v-if="posting.platform === 'youtube'">
+                                            <label class="block"><span class="block text-zinc-600 mb-1">Title ({{ posting.title.length }}/100)</span>
+                                                <input v-model="posting.title" maxlength="100" class="w-full border border-zinc-300 px-2 py-1.5 text-sm bg-white" /></label>
+                                            <label class="block"><span class="block text-zinc-600 mb-1">Who can see it</span>
+                                                <select v-model="posting.privacy" class="w-full border border-zinc-300 px-2 py-1.5 text-sm bg-white">
+                                                    <option value="" disabled>Choose…</option>
+                                                    <option v-for="(label, val) in channels.youtube.privacy" :key="val" :value="val">{{ label }}</option>
+                                                </select></label>
+                                        </template>
+                                        <label class="block"><span class="block text-zinc-600 mb-1">{{ posting.platform === 'youtube' ? 'Description' : 'Caption' }}</span>
+                                            <textarea v-model="posting.caption" rows="6" maxlength="2200" class="w-full border border-zinc-300 px-2 py-1.5 text-sm bg-white"></textarea></label>
+                                        <p class="text-[11px] text-zinc-500">
+                                            <template v-if="posting.platform === 'youtube'">{{ v.format === 'portrait' ? 'Portrait: it goes up as a Short.' : 'Landscape: it goes up as an ordinary video.' }} Marked as AI-made and not made for kids.</template>
+                                            <template v-else>"Video made with AI." is added at the end. {{ posting.platform === 'instagram' ? 'Instagram takes a minute or two to prepare a reel — this page keeps asking.' : '' }}</template>
+                                        </p>
+                                        <p v-if="postError" class="text-red-700" role="alert">{{ postError }}</p>
+                                        <div class="flex gap-2">
+                                            <button :disabled="!!sending || !posting.caption.trim()" @click="sendPost(v)" class="bg-zinc-900 text-white px-4 py-2 text-xs disabled:opacity-50 inline-flex items-center gap-1.5"><Send class="w-3 h-3" /> {{ sending ? 'Posting…' : 'Post now' }}</button>
+                                            <button :disabled="!!sending" @click="posting = null" class="border border-zinc-300 px-4 py-2 text-xs">Cancel</button>
+                                        </div>
+                                    </div>
+                                </div>
                             </div>
                         </div>
-                        <p class="text-[11px] text-zinc-500">Watch and listen before posting: nothing checks a video for you. When posting, switch on the platform's "AI-generated" label.</p>
+                        <p class="text-[11px] text-zinc-500">Watch and listen before posting: nothing checks a video for you. Posting from here marks it as AI-made; if you download it and post by hand, switch on the platform's "AI-generated" label yourself.</p>
                     </div>
                 </div>
             </article>

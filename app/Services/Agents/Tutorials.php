@@ -9,11 +9,19 @@ use Illuminate\Support\Str;
  * The tutorial adverts: one idea each, written to the rules the hook research
  * gave (Dec 2026) and to what the shop REALLY does.
  *
- * HOW EACH SCRIPT IS BUILT
- *  - A hook in the first 2 seconds: a question, a call-out ("Wedding this
- *    month?") or a contrarian line aimed at a buying HABIT ("group chats",
- *    "the mall") — never at a named competitor, never an unprovable absolute
- *    ("best", "cheapest in Zimbabwe").
+ * HOW EACH SCRIPT IS BUILT (rewritten Dec 2026 — the owner found the first set "robotic, not
+ * exciting or hooking" — against TikTok's own creative guidance and the hook research)
+ *  - THE HOOK IS THE FIRST THREE SECONDS AND AT MOST SEVEN WORDS: the big question the viewer
+ *    is already asking ("What if it doesn't fit?"), a stop ("Stop. Don't send that money yet."),
+ *    or a line aimed at a buying HABIT ("group chats", "boutique prices") — never at a named
+ *    competitor, never an unprovable absolute ("best", "cheapest in Zimbabwe"). No greeting and
+ *    no brand name first. Its VISUAL is a pattern interrupt too: a hand or face at the lens,
+ *    mid-action, eye contact.
+ *  - THEN IT TALKS LIKE A PERSON: the problem in the viewer's words (3–9 s), the turn (9–15 s),
+ *    the payoff (15–23 s), ONE call to action (23–30 s). Short sentences, contractions, a
+ *    question answered ("Fair question."), things counted on fingers. Never a read-out list.
+ *  - STILL NEVER A TESTIMONIAL and never fake urgency: nobody "bought it and loved it", and
+ *    nothing says a size "will be gone".
  *  - The thing itself on screen within 3 seconds, one idea, three short steps,
  *    then ONE call to action said aloud ("blessluxe dot com", "message us on
  *    WhatsApp"). At most ~2.2 spoken words a second (Speech), or the line is cut off.
@@ -31,20 +39,22 @@ use Illuminate\Support\Str;
 class Tutorials
 {
     /**
-     * A 22-second tutorial: four scenes at 0-4 · 4-9 · 9-15 · 15-22. A scene ends exactly at 15 s,
-     * where the video is joined (Google makes up to 15 s, then adds the rest), and every line fits
-     * its scene at Speech::WORDS_PER_SECOND — about 45 spoken words in all.
+     * A 30-second tutorial: five scenes at 0-3 · 3-9 · 9-15 · 15-23 · 23-30. Scenes end exactly at 15
+     * and 23 s, where the video is joined (Google makes up to 15 s, then adds up to 10 at a time), and
+     * every line fits its scene and its part at Speech::WORDS_PER_SECOND — about 55 spoken words:
+     * a hook of at most 7, at most 29 by 15 s, 14 in the fourth scene, 12 in the last.
      */
     public const DEFINITIONS = [
         'group-chats' => [
             'title' => 'Why not just buy from the group chat?',
             'goal' => 'Win the WhatsApp-group buyer: why buying a series here is safer than paying a person.',
-            'hook' => 'Group chats: the worst way to buy clothes.',
+            'hook' => 'Stop. Don\'t send that money yet.',
             'scenes' => [
-                ['from' => 0, 'to' => 4, 'voice' => 'Group chats: the worst way to buy clothes.', 'visual' => 'A woman scrolls a chaotic group chat full of photos and “who has paid?” messages, frowns, and puts the phone down. Quick, punchy cut.'],
-                ['from' => 4, 'to' => 9, 'voice' => 'You pay a stranger, see nothing, and hope it fills.', 'visual' => 'She shrugs at the camera; a phone shows money being sent to an unknown number, then a long wait with nothing happening.'],
-                ['from' => 9, 'to' => 15, 'voice' => 'Here you pay the shop and see every size taken.', 'visual' => 'The same woman, relieved, on a phone showing a clean series page: a ring filling up and sizes marked as taken. She nods, smiling.'],
-                ['from' => 15, 'to' => 22, 'voice' => 'No fill? Credit or a voucher comes back. blessluxe dot com.', 'visual' => 'She holds up an elegant outfit to the camera and smiles; warm, confident final pose.'],
+                ['from' => 0, 'to' => 3, 'voice' => 'Stop. Don\'t send that money yet.', 'visual' => 'Extreme close-up: a woman\'s thumb is about to press send on a phone payment. Her other hand shoots up, palm to the camera — stop. She looks straight into the lens, eyebrows raised.'],
+                ['from' => 3, 'to' => 9, 'voice' => 'Paying a stranger in a group chat? You see nothing.', 'visual' => 'Quick cuts: a chaotic group chat scrolling too fast to read, voice notes piling up, her confused face lit by the phone. Handheld, urgent.'],
+                ['from' => 9, 'to' => 15, 'voice' => 'No list. No proof. Just hope it fills.', 'visual' => 'She counts off on three fingers to the camera, shaking her head, then drops the phone onto a sofa with a sigh.'],
+                ['from' => 15, 'to' => 23, 'voice' => 'Here you pay the shop, and watch every size get taken.', 'visual' => 'The mood lifts: bright daylight, she picks the phone back up. On it a clean page with a gold ring filling and sizes lighting up one by one. She nods along, starting to smile.'],
+                ['from' => 23, 'to' => 30, 'voice' => 'Doesn\'t fill? You get credit or a voucher. blessluxe dot com.', 'visual' => 'She holds an elegant outfit up to the camera, then points down at the lens with a confident smile. Warm final pose.'],
             ],
             'cta' => 'blessluxe.com/shop/series',
             'caption' => "Group chats are the worst way to buy clothes. 😅\n\nAt BLESSLUXE you pay the shop — not a person — you see every size that’s taken, and if a series doesn’t fill, what you paid comes back as BLESSLUXE credit or a voucher.\n\nSee what’s filling now: blessluxe.com/shop/series\n\n#BLESSLUXE #HarareFashion #ZimbabweStyle #GroupBuy #ShopZimbabwe",
@@ -52,12 +62,13 @@ class Tutorials
         'what-is-a-series' => [
             'title' => 'What is a series?',
             'goal' => 'Explain the group buy in one go: one size each, ordered when every size is paid, the lower price.',
-            'hook' => 'Want imported pieces for less? Try a series.',
+            'hook' => 'Why pay boutique prices for imports?',
             'scenes' => [
-                ['from' => 0, 'to' => 4, 'voice' => 'Want imported pieces for less? Try a series.', 'visual' => 'A stylish woman holds up a beautiful occasion dress on a hanger and raises an eyebrow at the camera.'],
-                ['from' => 4, 'to' => 9, 'voice' => 'A series is a group buy: one size each.', 'visual' => 'Six friends in different sizes each point to one size on a board of sizes; each size lights up gold as it is claimed.'],
-                ['from' => 9, 'to' => 15, 'voice' => 'When every size is paid, the run is ordered together.', 'visual' => 'The last size lights up; a delivery box is packed and sealed; the friends cheer.'],
-                ['from' => 15, 'to' => 22, 'voice' => 'Everyone gets the lower price. Find one at blessluxe dot com.', 'visual' => 'The woman wearing the dress, smiling, turning once for the camera.'],
+                ['from' => 0, 'to' => 3, 'voice' => 'Why pay boutique prices for imports?', 'visual' => 'A stylish woman pulls a beautiful occasion dress into frame, fast, right up to the lens, then peeks out from behind it with a raised eyebrow.'],
+                ['from' => 3, 'to' => 9, 'voice' => 'A series is a group buy. One piece, many sizes.', 'visual' => 'She steps back to show a row of the same dress in several sizes on a rail, running her hand along them as she talks to the camera.'],
+                ['from' => 9, 'to' => 15, 'voice' => 'You claim one size. Strangers claim the rest.', 'visual' => 'Fast cuts of different people in different places each tapping a phone; with every tap one dress on the rail glows gold.'],
+                ['from' => 15, 'to' => 23, 'voice' => 'Every size paid? We order the whole run together, at the group price.', 'visual' => 'The last dress glows; all of them are packed into one large box and sealed. She claps once, delighted, and pats the box.'],
+                ['from' => 23, 'to' => 30, 'voice' => 'See what\'s filling now at blessluxe dot com.', 'visual' => 'She is wearing the dress now, turns once, and points at the camera with a grin.'],
             ],
             'cta' => 'blessluxe.com/shop/series',
             'caption' => "What’s a series? 🤔\n\nIt’s a group buy: each person claims one size and pays for it. When every size is paid, the whole run is ordered together — so everyone pays the lower series price.\n\nSee what’s filling: blessluxe.com/shop/series\n\n#BLESSLUXE #GroupBuy #HarareFashion #ZimbabweStyle",
@@ -65,12 +76,13 @@ class Tutorials
         'join-a-series' => [
             'title' => 'How to join a series — step by step',
             'goal' => 'Take a first-time buyer from the series page to paid, in three steps.',
-            'hook' => 'Claim your size in under a minute.',
+            'hook' => 'Give me one minute. Claim your size.',
             'scenes' => [
-                ['from' => 0, 'to' => 4, 'voice' => 'Claim your size in under a minute.', 'visual' => 'A hand holds a phone showing the BLESSLUXE series page; a thumb is ready to tap.'],
-                ['from' => 4, 'to' => 9, 'voice' => 'Open a series, pick your size and colour, tap.', 'visual' => 'The thumb taps one size, a colour swatch, then a gold button; the size turns to “held”.'],
-                ['from' => 9, 'to' => 15, 'voice' => 'Add your name and number, no account needed, and pay.', 'visual' => 'A short form is filled in and a secure payment screen appears; a green tick.'],
-                ['from' => 15, 'to' => 22, 'voice' => 'The last size paid? We tell everyone. blessluxe dot com.', 'visual' => 'The phone buzzes with a happy notification; the buyer smiles and does a small celebration.'],
+                ['from' => 0, 'to' => 3, 'voice' => 'Give me one minute. Claim your size.', 'visual' => 'A woman holds one finger up close to the lens, then flips her phone round in her other hand like a challenge. Playful, direct eye contact.'],
+                ['from' => 3, 'to' => 9, 'voice' => 'Open a series. Tap your size and your colour.', 'visual' => 'Over her shoulder: her thumb taps once, then again, on a softly blurred gold-and-cream screen. Each tap lands with a small flash of gold light.'],
+                ['from' => 9, 'to' => 15, 'voice' => 'Name, number, pay. No account needed.', 'visual' => 'She counts three quick beats on her fingers to the camera, then shrugs happily — that easy.'],
+                ['from' => 15, 'to' => 23, 'voice' => 'Your size is held for ten minutes while you pay. Nobody can take it.', 'visual' => 'She hugs the phone to her chest protectively and wags a finger at someone off-screen, laughing; a gold glow holds around the phone.'],
+                ['from' => 23, 'to' => 30, 'voice' => 'When it fills, we tell everyone. blessluxe dot com.', 'visual' => 'Her phone buzzes; she reads it, punches the air and shows the glowing phone to the camera.'],
             ],
             'cta' => 'blessluxe.com/shop/series',
             'caption' => "How to join a series:\n1️⃣ Open the series and choose your size and colour\n2️⃣ Tap to take it — it’s held while you pay\n3️⃣ Add your name, email and number (no account needed) and pay securely\n\nWhen the last size is paid, everyone is told. blessluxe.com/shop/series\n\n#BLESSLUXE #HowTo #GroupBuy #ZimbabweStyle",
@@ -78,12 +90,13 @@ class Tutorials
         'series-doesnt-fill' => [
             'title' => 'What if a series doesn’t fill?',
             'goal' => 'Remove the biggest fear about paying early: say exactly what happens to the money.',
-            'hook' => 'What if a series doesn’t fill?',
+            'hook' => 'What if nobody else joins?',
             'scenes' => [
-                ['from' => 0, 'to' => 4, 'voice' => 'What if a series doesn’t fill?', 'visual' => 'A man looks at his phone with a worried face; a calendar page flips to a deadline.'],
-                ['from' => 4, 'to' => 9, 'voice' => 'Every series has a real deadline. Unfilled, it closes.', 'visual' => 'A countdown reaches zero calmly; the series ring stops short of full; a gentle chime.'],
-                ['from' => 9, 'to' => 15, 'voice' => 'Your money comes back as credit or an emailed voucher.', 'visual' => 'His worried face turns to relief as a gold voucher card slides onto his phone screen.'],
-                ['from' => 15, 'to' => 22, 'voice' => 'Spend it on anything in the shop, at blessluxe dot com.', 'visual' => 'He browses suits on his phone and smiles, choosing one.'],
+                ['from' => 0, 'to' => 3, 'voice' => 'What if nobody else joins?', 'visual' => 'Tight on a man\'s worried face, lit by his phone in a dim room. He looks up into the lens as if asking you directly.'],
+                ['from' => 3, 'to' => 9, 'voice' => 'Fair question. You\'re paying before it\'s ordered.', 'visual' => 'He paces a step, phone in hand, gesturing to the camera — thinking it through out loud. Natural, handheld.'],
+                ['from' => 9, 'to' => 15, 'voice' => 'So every series has a real deadline. Not full? It closes.', 'visual' => 'A wall calendar: his hand circles a date. Cut to a gold ring on his phone stopping short of full, calmly, with a soft chime.'],
+                ['from' => 15, 'to' => 23, 'voice' => 'Your money comes back as credit, or a voucher by email.', 'visual' => 'His shoulders drop with relief. A gold card slides onto his phone screen; he taps it, smiles, and breathes out.'],
+                ['from' => 23, 'to' => 30, 'voice' => 'Spend it on anything. blessluxe dot com.', 'visual' => 'He scrolls through suits with a grin, picks one, and gives the camera a small nod.'],
             ],
             'cta' => 'blessluxe.com',
             'caption' => "What if a series doesn’t fill? 🤝\n\nEvery series has a real deadline. If it isn’t full by then, what you paid comes back at once — as BLESSLUXE credit if you have an account, or a voucher code by email if you don’t. Spend it on anything in the shop.\n\nblessluxe.com\n\n#BLESSLUXE #GroupBuy #ShopWithConfidence #ZimbabweStyle",
@@ -91,12 +104,13 @@ class Tutorials
         'buy-a-piece' => [
             'title' => 'Buying a single piece',
             'goal' => 'Show the plain path for someone who just wants one piece now.',
-            'hook' => 'Don’t want to wait? Buy just one.',
+            'hook' => 'Don\'t want to wait for a group?',
             'scenes' => [
-                ['from' => 0, 'to' => 4, 'voice' => 'Don’t want to wait? Buy just one.', 'visual' => 'A woman holds up a dress on a hanger in a bright room and smiles at the camera.'],
-                ['from' => 4, 'to' => 9, 'voice' => 'Open the piece, choose your size, add to bag.', 'visual' => 'A phone shows a product page; a thumb taps a size and an “add to bag” button; the bag icon pops.'],
-                ['from' => 9, 'to' => 15, 'voice' => 'Pick collection or delivery, pay securely, get your receipt.', 'visual' => 'A clean checkout screen; a choice between collecting and delivery; a green tick and a receipt email arriving.'],
-                ['from' => 15, 'to' => 22, 'voice' => 'Every single piece is waiting at blessluxe dot com.', 'visual' => 'The woman wearing the dress, turning once, delighted.'],
+                ['from' => 0, 'to' => 3, 'voice' => 'Don\'t want to wait for a group?', 'visual' => 'A woman taps her wrist where a watch would be, impatient, looking straight at the camera — then breaks into a smile.'],
+                ['from' => 3, 'to' => 9, 'voice' => 'Then don\'t. Buy the piece on its own.', 'visual' => 'She whips a single dress off a rail and holds it up proudly to the lens. Bright room, quick energy.'],
+                ['from' => 9, 'to' => 15, 'voice' => 'Pick your size. Add it to your bag.', 'visual' => 'Close on her thumb: two decisive taps on a softly blurred screen; a little gold pop of light as it lands.'],
+                ['from' => 15, 'to' => 23, 'voice' => 'Collect it in Harare, or have it brought to your door.', 'visual' => 'Split moment: she picks up a neat gold-and-black parcel at a friendly counter; then a courier hands the same parcel over at a front door.'],
+                ['from' => 23, 'to' => 30, 'voice' => 'Yours in a few taps. blessluxe dot com.', 'visual' => 'She is wearing the dress, spins once, and blows a kiss to the camera.'],
             ],
             'cta' => 'blessluxe.com/shop',
             'caption' => "Just want one piece? Easy.\n1️⃣ Choose your size and add it to your bag\n2️⃣ Pick collection or delivery\n3️⃣ Pay securely — your receipt arrives straight away\n\nblessluxe.com/shop\n\n#BLESSLUXE #ShopOnline #HarareFashion #ZimbabweStyle",
@@ -104,12 +118,13 @@ class Tutorials
         'delivery' => [
             'title' => 'Collection and delivery',
             'goal' => 'Explain the three ways to get an order, so nobody is surprised at checkout.',
-            'hook' => 'Collect it, or get it delivered. Your choice.',
+            'hook' => 'Paid. Now how does it reach you?',
             'scenes' => [
-                ['from' => 0, 'to' => 4, 'voice' => 'Collect it, or get it delivered. Your choice.', 'visual' => 'A smiling courier on a motorbike pulls up outside a Harare home with a neat gold-and-black parcel.'],
-                ['from' => 4, 'to' => 9, 'voice' => 'Collecting in Harare is free. We’ll tell you when.', 'visual' => 'A customer collects a parcel from a friendly counter and waves.'],
-                ['from' => 9, 'to' => 15, 'voice' => 'A Harare motorbike brings it to your door for a small fee.', 'visual' => 'The motorbike rides through a leafy Harare street; then a phone call to a customer in another town, both smiling.'],
-                ['from' => 15, 'to' => 22, 'voice' => 'Another town? We’ll call to arrange it. blessluxe dot com.', 'visual' => 'The customer opens the parcel at home and lifts out a beautiful garment.'],
+                ['from' => 0, 'to' => 3, 'voice' => 'Paid. Now how does it reach you?', 'visual' => 'A woman taps her phone with a flourish — done — then spreads her hands to the camera: so, now what?'],
+                ['from' => 3, 'to' => 9, 'voice' => 'Three ways. One: collect in Harare. That\'s free.', 'visual' => 'She holds up three fingers, folds down to one. Cut to her picking up a gold-and-black parcel at a bright counter, waving.'],
+                ['from' => 9, 'to' => 15, 'voice' => 'Two: a motorbike to your Harare door, small fee.', 'visual' => 'Two fingers. A courier on a motorbike rides down a leafy Harare street and pulls up at a gate with the parcel.'],
+                ['from' => 15, 'to' => 23, 'voice' => 'Three: another town? We call you and arrange the courier together.', 'visual' => 'Three fingers. A friendly team member on a phone call, nodding and writing; a customer in another town on her phone, smiling.'],
+                ['from' => 23, 'to' => 30, 'voice' => 'You choose at checkout. blessluxe dot com.', 'visual' => 'At home, she lifts a beautiful garment out of the parcel and holds it up to the light.'],
             ],
             'cta' => 'blessluxe.com',
             'caption' => "How your order reaches you 🛵\n• Collect in Harare — free, we tell you when it’s ready\n• Motorbike to your door in Harare — a small fee, paid at checkout\n• Another town — tell us where and we’ll call you to arrange it\n\nWe deliver within Zimbabwe. blessluxe.com\n\n#BLESSLUXE #HarareFashion #Delivery #ZimbabweStyle",
@@ -117,12 +132,13 @@ class Tutorials
         'imported-pieces' => [
             'title' => 'How imported pieces reach you',
             'goal' => 'Set honest expectations for imports: about a week, and where shipping is paid.',
-            'hook' => 'How long do imported pieces take?',
+            'hook' => 'How long does an import really take?',
             'scenes' => [
-                ['from' => 0, 'to' => 4, 'voice' => 'How long do imported pieces take?', 'visual' => 'A woman looks at a beautiful suit on her phone and tilts her head, curious.'],
-                ['from' => 4, 'to' => 9, 'voice' => 'Shipments leave twice a week. About seven days to Zimbabwe.', 'visual' => 'A cargo plane takes off at sunrise; a calendar pages forward gently through a week.'],
-                ['from' => 9, 'to' => 15, 'voice' => 'Each piece shows its shipping before you pay. No surprises.', 'visual' => 'A phone shows a product page and then a checkout with a separate shipping line; a nod of understanding.'],
-                ['from' => 15, 'to' => 22, 'voice' => 'See what’s new this week at blessluxe dot com.', 'visual' => 'The parcel arrives and the woman holds the suit up against herself in a mirror, smiling.'],
+                ['from' => 0, 'to' => 3, 'voice' => 'How long does an import really take?', 'visual' => 'A woman drums her fingers on a table beside her phone, looks up at the camera and tilts her head — well?'],
+                ['from' => 3, 'to' => 9, 'voice' => 'Honest answer: about seven days to Zimbabwe.', 'visual' => 'She holds up seven fingers, then tears a page off a desk calendar with a decisive flick.'],
+                ['from' => 9, 'to' => 15, 'voice' => 'Our shipments fly out twice a week.', 'visual' => 'A cargo plane lifts off at sunrise; a quick cut to a second take-off under an evening sky.'],
+                ['from' => 15, 'to' => 23, 'voice' => 'And shipping? Every piece tells you before you pay. No surprises.', 'visual' => 'Back with her: she looks at her phone, nods slowly, then shows the camera a calm open-palm gesture — nothing hidden.'],
+                ['from' => 23, 'to' => 30, 'voice' => 'See this week\'s arrivals at blessluxe dot com.', 'visual' => 'A parcel lands in her hands; she holds a sharp suit up against herself in a mirror and grins.'],
             ],
             'cta' => 'blessluxe.com',
             'caption' => "How long do imported pieces take? ✈️\n\nShipments leave twice a week and a piece takes about 7 days. Each piece shows its shipping before you pay — added at checkout, or paid when you collect. No surprises.\n\nblessluxe.com\n\n#BLESSLUXE #ZimbabweStyle #HarareFashion",
@@ -130,12 +146,13 @@ class Tutorials
         'paying-safely' => [
             'title' => 'Paying safely',
             'goal' => 'Reassure first-time online buyers about paying.',
-            'hook' => 'Scared to pay online for clothes? Watch.',
+            'hook' => 'Scared to pay online? Good. Stay careful.',
             'scenes' => [
-                ['from' => 0, 'to' => 4, 'voice' => 'Scared to pay online for clothes? Watch.', 'visual' => 'A man hesitates, thumb hovering over a pay button, then looks at the camera.'],
-                ['from' => 4, 'to' => 9, 'voice' => 'You pay BLESSLUXE on a secure page, never a person.', 'visual' => 'A secure payment screen with a padlock; a mobile phone shows a prompt to approve; the man approves it.'],
-                ['from' => 9, 'to' => 15, 'voice' => 'We never see your PIN. Your receipt arrives straight away.', 'visual' => 'A green tick and a receipt email; he relaxes and smiles.'],
-                ['from' => 15, 'to' => 22, 'voice' => 'Shop with confidence at blessluxe dot com.', 'visual' => 'He puts on the jacket he just bought and adjusts the cuffs confidently.'],
+                ['from' => 0, 'to' => 3, 'voice' => 'Scared to pay online? Good. Stay careful.', 'visual' => 'A man\'s thumb hovers over a pay button and pulls back. He looks into the lens, serious — then gives a small approving nod.'],
+                ['from' => 3, 'to' => 9, 'voice' => 'Here\'s what safe looks like. You pay the shop, never a person.', 'visual' => 'He leans in to the camera like he is sharing a tip, pointing at his phone, then shaking his head and waving away an imaginary stranger.'],
+                ['from' => 9, 'to' => 15, 'voice' => 'On a secure page. We never see your PIN.', 'visual' => 'He shields his phone with one hand as he types, glancing over his shoulder with a half-smile; a soft gold padlock-shaped glow on the screen.'],
+                ['from' => 15, 'to' => 23, 'voice' => 'You approve it on your own phone, and your receipt lands straight away.', 'visual' => 'He presses once, firmly. The phone buzzes almost at once; he turns it to the camera, relaxed, and exhales.'],
+                ['from' => 23, 'to' => 30, 'voice' => 'Shop without the worry. blessluxe dot com.', 'visual' => 'He shrugs on the jacket he just bought, adjusts the cuffs and points at the camera.'],
             ],
             'cta' => 'blessluxe.com',
             'caption' => "Paying online, safely 🔒\n\nYou pay BLESSLUXE through a secure payment page — never a person — and we never see your PIN or card details. Your receipt arrives the moment it’s paid.\n\nblessluxe.com\n\n#BLESSLUXE #ShopWithConfidence #ZimbabweStyle",
@@ -143,12 +160,13 @@ class Tutorials
         'luxe-whatsapp' => [
             'title' => 'Shop on WhatsApp with LUXE',
             'goal' => 'Get people to message the shop’s WhatsApp number and use LUXE.',
-            'hook' => 'Shop BLESSLUXE without leaving WhatsApp.',
+            'hook' => 'You can shop from a WhatsApp chat.',
             'scenes' => [
-                ['from' => 0, 'to' => 4, 'voice' => 'Shop BLESSLUXE without leaving WhatsApp.', 'visual' => 'A woman on a sofa smiles at her phone, which shows a WhatsApp chat.'],
-                ['from' => 4, 'to' => 9, 'voice' => 'Message us, and LUXE, our AI assistant, answers.', 'visual' => 'Chat bubbles appear quickly; a reply with three outfit photos and links slides in.'],
-                ['from' => 9, 'to' => 15, 'voice' => 'New pieces, your size, your order, or a real person.', 'visual' => 'The woman types “where is my order?” and gets a cheerful answer; then a friendly team member waves from a shop counter.'],
-                ['from' => 15, 'to' => 22, 'voice' => 'Say hi on WhatsApp. The number’s at blessluxe dot com.', 'visual' => 'She taps a dress link from the chat and holds the dress up, delighted.'],
+                ['from' => 0, 'to' => 3, 'voice' => 'You can shop from a WhatsApp chat.', 'visual' => 'A woman lying on a sofa holds her phone above her face, then turns it to the camera with a look of happy disbelief.'],
+                ['from' => 3, 'to' => 9, 'voice' => 'Seriously. Message us and LUXE, our AI assistant, replies.', 'visual' => 'She types fast with both thumbs; a reply arrives almost at once — her eyebrows jump and she laughs.'],
+                ['from' => 9, 'to' => 15, 'voice' => 'Ask for new pieces, your size, your order.', 'visual' => 'Quick cuts of her asking three things, counting them on her fingers; each time the phone lights up gold with an answer.'],
+                ['from' => 15, 'to' => 23, 'voice' => 'Want a human? Just say so, and a real person steps in.', 'visual' => 'A friendly team member at a shop counter picks up a phone, smiles and waves to the camera; back on the sofa she waves back.'],
+                ['from' => 23, 'to' => 30, 'voice' => 'Our number\'s on blessluxe dot com. Say hi.', 'visual' => 'She holds up a dress that has just arrived, delighted, and mimes typing a message to the camera.'],
             ],
             'cta' => 'WhatsApp the shop (number at blessluxe.com/contact)',
             'caption' => "Shop without leaving WhatsApp 💬\n\nMessage us and LUXE, our AI shopping assistant, answers any time — what’s new, what’s in your size, how a series works, where your order is. A real person steps in whenever you ask.\n\nThe number is at blessluxe.com/contact\n\n#BLESSLUXE #WhatsAppShopping #ZimbabweStyle",
@@ -156,12 +174,13 @@ class Tutorials
         'luxe-website' => [
             'title' => 'Meet LUXE on the website',
             'goal' => 'Show the website assistant: chat or talk, and she can add to the bag.',
-            'hook' => 'Too busy to scroll? Just ask.',
+            'hook' => 'Stop scrolling. Just say what you want.',
             'scenes' => [
-                ['from' => 0, 'to' => 4, 'voice' => 'Too busy to scroll? Just ask.', 'visual' => 'A busy woman on her lunch break taps a small gold sparkle button on a shopping website on her phone.'],
-                ['from' => 4, 'to' => 9, 'voice' => 'LUXE, our AI stylist, finds your size and budget.', 'visual' => 'She speaks into the phone; a few elegant outfits appear in a neat row.'],
-                ['from' => 9, 'to' => 15, 'voice' => 'Type or talk. She can add pieces to your bag.', 'visual' => 'A dress slides into a shopping bag icon with a little pop; a calendar reminder bell rings softly.'],
-                ['from' => 15, 'to' => 22, 'voice' => 'Tap the sparkle at blessluxe dot com.', 'visual' => 'She smiles and closes the phone, satisfied.'],
+                ['from' => 0, 'to' => 3, 'voice' => 'Stop scrolling. Just say what you want.', 'visual' => 'A busy woman scrolls her phone faster and faster on her lunch break; her other hand slaps down over the screen. She looks up at the camera, done.'],
+                ['from' => 3, 'to' => 9, 'voice' => 'Tap the gold sparkle and meet LUXE, our AI stylist.', 'visual' => 'Her thumb taps a small gold sparkle on a softly blurred screen; a warm gold glow spreads over her face. She smiles, intrigued.'],
+                ['from' => 9, 'to' => 15, 'voice' => 'Type it or say it out loud.', 'visual' => 'She brings the phone to her mouth and speaks into it, gesturing as if describing an outfit.'],
+                ['from' => 15, 'to' => 23, 'voice' => 'Your size, your budget, your occasion. She finds it and bags it.', 'visual' => 'Three quick nods as outfits seem to arrive on her screen; a little gold pop — and she mimes dropping something into a bag.'],
+                ['from' => 23, 'to' => 30, 'voice' => 'Try her now at blessluxe dot com.', 'visual' => 'She pockets the phone with time to spare, picks up her coffee and winks at the camera.'],
             ],
             'cta' => 'blessluxe.com',
             'caption' => "Too busy to scroll? Ask LUXE ✨\n\nOur AI stylist finds pieces in your size and budget — type or simply talk to her. She can add one to your bag or tell you when something new arrives.\n\nTap the sparkle at blessluxe.com\n\n#BLESSLUXE #AIStylist #ZimbabweStyle",
@@ -169,12 +188,13 @@ class Tutorials
         'track-order' => [
             'title' => 'Following your order',
             'goal' => 'Cut “where is my order?” messages by showing where to look.',
-            'hook' => 'Where’s my order? Here’s the quickest way.',
+            'hook' => 'Where is my order? Ten seconds.',
             'scenes' => [
-                ['from' => 0, 'to' => 4, 'voice' => 'Where’s my order? Here’s the quickest way.', 'visual' => 'A man looks out of a window, waiting, then checks his phone.'],
-                ['from' => 4, 'to' => 9, 'voice' => 'Your receipt has a tracking code. Enter it online.', 'visual' => 'He taps a code into a simple page; a map-like progress line moves forward a step.'],
-                ['from' => 9, 'to' => 15, 'voice' => 'Or just ask LUXE on WhatsApp, from the number you ordered with.', 'visual' => 'A tidy list of orders on a phone; then a WhatsApp chat answering “out for delivery”.'],
-                ['from' => 15, 'to' => 22, 'voice' => 'Track yours at blessluxe dot com, slash track.', 'visual' => 'A motorbike courier arrives and hands over the parcel; the man smiles.'],
+                ['from' => 0, 'to' => 3, 'voice' => 'Where is my order? Ten seconds.', 'visual' => 'A man stares out of a window, arms crossed, waiting. He turns to the camera and holds up both hands, ten fingers spread.'],
+                ['from' => 3, 'to' => 9, 'voice' => 'Find the tracking code on your receipt.', 'visual' => 'He pulls up something on his phone and taps it with one finger, nodding — there it is.'],
+                ['from' => 9, 'to' => 15, 'voice' => 'Type it in at blessluxe dot com, slash track.', 'visual' => 'Close on his thumbs typing quickly; a gold progress line glows and moves forward a step on the softly blurred screen.'],
+                ['from' => 15, 'to' => 23, 'voice' => 'Or ask LUXE on WhatsApp, from the number you ordered with.', 'visual' => 'He switches apps, sends one short message, and the phone lights up with a reply almost at once. He raises his eyebrows, impressed.'],
+                ['from' => 23, 'to' => 30, 'voice' => 'No waiting, no wondering. blessluxe dot com, slash track.', 'visual' => 'A motorbike courier pulls up at his gate and hands over a parcel; he lifts it to the camera with a grin.'],
             ],
             'cta' => 'blessluxe.com/track',
             'caption' => "Where’s my order? 📦\n\nYour receipt has a tracking code — enter it at blessluxe.com/track. With an account, every order is in one place. Or ask LUXE on WhatsApp from the number you ordered with.\n\n#BLESSLUXE #OrderTracking #ZimbabweStyle",
@@ -182,12 +202,13 @@ class Tutorials
         'returns' => [
             'title' => 'Returns made easy',
             'goal' => 'Explain the 30-day return so people buy with confidence.',
-            'hook' => 'What if it doesn’t fit?',
+            'hook' => 'What if it doesn\'t fit?',
             'scenes' => [
-                ['from' => 0, 'to' => 4, 'voice' => 'What if it doesn’t fit?', 'visual' => 'A woman tries on a blazer in front of a mirror and makes a “hmm” face.'],
-                ['from' => 4, 'to' => 9, 'voice' => 'Return it within thirty days, unworn, tags still on.', 'visual' => 'A calendar shows 30 days; the blazer is folded neatly with its tag visible.'],
-                ['from' => 9, 'to' => 15, 'voice' => 'Start the return from your account in two taps.', 'visual' => 'A phone shows an account page; two taps; a friendly confirmation and a notification later.'],
-                ['from' => 15, 'to' => 22, 'voice' => 'Shop with confidence at blessluxe dot com.', 'visual' => 'She tries a different size and it fits perfectly; she smiles at the mirror.'],
+                ['from' => 0, 'to' => 3, 'voice' => 'What if it doesn\'t fit?', 'visual' => 'A woman tugs at a blazer that is clearly a size too small in front of a mirror, then turns to the camera with a pained, funny face.'],
+                ['from' => 3, 'to' => 9, 'voice' => 'Then send it back. You have thirty days.', 'visual' => 'She slips the blazer off, relaxed now, and flips through a wall calendar with an easy shrug.'],
+                ['from' => 9, 'to' => 15, 'voice' => 'Unworn, tags still on. That\'s the whole rule.', 'visual' => 'She folds the blazer neatly, lifting the tag between two fingers to show it to the camera.'],
+                ['from' => 15, 'to' => 23, 'voice' => 'Start the return from your account, in two taps. We tell you what\'s next.', 'visual' => 'Two taps on her phone, counted with a nod each; the phone buzzes back and she gives a thumbs up.'],
+                ['from' => 23, 'to' => 30, 'voice' => 'So buy it. Try it. blessluxe dot com.', 'visual' => 'She tries the next size — it fits perfectly. She pops the collar and points at the mirror, then at the camera.'],
             ],
             'cta' => 'blessluxe.com/help/returns',
             'caption' => "What if it doesn’t fit? 👗\n\nYou have 30 days from payment to return it — unworn, tags on. Start it yourself from your account and we’ll let you know the outcome.\n\nblessluxe.com/help/returns\n\n#BLESSLUXE #EasyReturns #ZimbabweStyle",
@@ -195,12 +216,13 @@ class Tutorials
         'bees' => [
             'title' => 'Earn Bees on every order',
             'goal' => 'Explain the loyalty points simply, so accounts sign up and come back.',
-            'hook' => 'Did you know your orders pay you back?',
+            'hook' => 'Your shopping should pay you back.',
             'scenes' => [
-                ['from' => 0, 'to' => 4, 'voice' => 'Did you know your orders pay you back?', 'visual' => 'A friendly animated gold bee flies around a shopping bag and lands on it.'],
-                ['from' => 4, 'to' => 9, 'voice' => 'A free account earns Bees on every order.', 'visual' => 'Gold bees fill up a little honeycomb as a customer checks out and leaves a star rating.'],
-                ['from' => 9, 'to' => 15, 'voice' => 'Rate and review what you bought for a few more.', 'visual' => 'At checkout, the honeycomb empties and the total goes down; the customer smiles.'],
-                ['from' => 15, 'to' => 22, 'voice' => 'Spend Bees as money off. Start at blessluxe dot com.', 'visual' => 'The customer twirls in a new outfit while the bee flies away happily.'],
+                ['from' => 0, 'to' => 3, 'voice' => 'Your shopping should pay you back.', 'visual' => 'A friendly animated gold bee zooms straight at the lens and stops nose to nose with the camera, then spins and lands on a shopping bag.'],
+                ['from' => 3, 'to' => 9, 'voice' => 'Here, it does. They\'re called Bees.', 'visual' => 'A woman holding the bag laughs as more little gold bees circle it; she presents them to the camera like a magician.'],
+                ['from' => 9, 'to' => 15, 'voice' => 'Every order on a free account earns them.', 'visual' => 'She taps her phone to check out; a gold honeycomb beside her fills up cell by cell.'],
+                ['from' => 15, 'to' => 23, 'voice' => 'Rate or review what you bought, earn more. Then spend them as money off.', 'visual' => 'She gives a big star-shaped gesture with her hand, more bees arrive; then the honeycomb empties as she pays again and she grins at the saving.'],
+                ['from' => 23, 'to' => 30, 'voice' => 'Start earning at blessluxe dot com.', 'visual' => 'She twirls in a new outfit while the first bee does a loop and flies off.'],
             ],
             'cta' => 'blessluxe.com/account/signup',
             'caption' => "Your orders pay you back 🐝\n\nWith a free BLESSLUXE account you earn Bees on every order, plus a few for rating and reviewing. Spend them at checkout as money off your next piece.\n\nblessluxe.com/account/signup\n\n#BLESSLUXE #Rewards #ZimbabweStyle",
@@ -208,12 +230,13 @@ class Tutorials
         'free-account' => [
             'title' => 'Why make a free account?',
             'goal' => 'Turn guests into account holders, honestly — buying never needs one.',
-            'hook' => 'Why you’ll want a free account.',
+            'hook' => 'You don\'t need an account here. But…',
             'scenes' => [
-                ['from' => 0, 'to' => 4, 'voice' => 'Why you’ll want a free account.', 'visual' => 'A woman shrugs at the camera with a playful smile, phone in hand.'],
-                ['from' => 4, 'to' => 9, 'voice' => 'Bees on every order, and all your orders in one place.', 'visual' => 'Quick cuts: gold bees, a list of orders, an address filled in automatically.'],
-                ['from' => 9, 'to' => 15, 'voice' => 'If a series doesn’t fill, your money returns as credit.', 'visual' => 'A credit balance appears on screen; the AI assistant suggests the right size.'],
-                ['from' => 15, 'to' => 22, 'voice' => 'It’s free at blessluxe dot com.', 'visual' => 'She taps “create account” and gives a thumbs up.'],
+                ['from' => 0, 'to' => 3, 'voice' => 'You don\'t need an account here. But…', 'visual' => 'A woman shrugs at the camera, phone in hand — then lifts one finger and leans in with a knowing smile.'],
+                ['from' => 3, 'to' => 9, 'voice' => 'With one, every order earns you Bees.', 'visual' => 'Little gold bees swirl up around her phone as she taps; she watches them, pleased.'],
+                ['from' => 9, 'to' => 15, 'voice' => 'All your orders and addresses stay in one place.', 'visual' => 'She swipes through her phone with one easy thumb, relaxed on a sofa, nodding — everything where she left it.'],
+                ['from' => 15, 'to' => 23, 'voice' => 'And if a series doesn\'t fill, your money returns as credit, ready to spend.', 'visual' => 'A gold glow pulses on her phone; she raises her eyebrows, pleasantly surprised, and shows the camera.'],
+                ['from' => 23, 'to' => 30, 'voice' => 'It\'s free. Make yours at blessluxe dot com.', 'visual' => 'She taps once with a flourish and gives the camera a thumbs up.'],
             ],
             'cta' => 'blessluxe.com/account/signup',
             'caption' => "No account needed to shop — but here’s why you’ll want one:\n🐝 Bees on every order\n📦 Every order and its tracking in one place\n🏠 Saved addresses\n💳 Series money back straight to your credit\n✨ LUXE remembers your size\n\nFree at blessluxe.com/account/signup\n\n#BLESSLUXE #ZimbabweStyle",
@@ -221,12 +244,13 @@ class Tutorials
         'fitting-room' => [
             'title' => 'The Fitting Room: see it on you first',
             'goal' => 'Send unsure shoppers to the Fitting Room: their own photo, our pieces, before they buy.',
-            'hook' => 'Not sure how it will look on you?',
+            'hook' => 'Will it actually look good on you?',
             'scenes' => [
-                ['from' => 0, 'to' => 4, 'voice' => 'Not sure how it will look on you?', 'visual' => 'A woman holds a dress on a hanger against herself in front of a mirror, tilts her head, unsure.'],
-                ['from' => 4, 'to' => 9, 'voice' => 'In the Fitting Room, add your photo and a piece.', 'visual' => 'She takes a full-length photo of herself on her phone, then taps a dress from a row of outfits.'],
-                ['from' => 9, 'to' => 15, 'voice' => 'AI shows it on you, in a setting you choose.', 'visual' => 'On the phone, her own photo changes: she is now wearing the dress. She swipes and the background becomes a studio, then a city street. Her eyes widen, delighted.'],
-                ['from' => 15, 'to' => 22, 'voice' => 'Try it before you buy, at blessluxe dot com.', 'visual' => 'She shows the phone to a friend, both smiling; then she is wearing the real dress, turning once.'],
+                ['from' => 0, 'to' => 3, 'voice' => 'Will it actually look good on you?', 'visual' => 'A woman holds a dress against herself at a mirror, squints, turns to the camera and pulls an unsure face.'],
+                ['from' => 3, 'to' => 9, 'voice' => 'Stop guessing. Open the Fitting Room.', 'visual' => 'She tosses the dress onto a chair, grabs her phone and holds it up to the lens with a decisive look.'],
+                ['from' => 9, 'to' => 15, 'voice' => 'Add your photo. Pick a piece, or three.', 'visual' => 'She props the phone up, steps back and takes a full-length photo of herself; then three quick taps.'],
+                ['from' => 15, 'to' => 23, 'voice' => 'AI puts it on you, in your photo or a setting you choose.', 'visual' => 'On the phone, her own picture now shows her in the dress; she swipes and the background becomes a studio, then a city street. Her jaw drops.'],
+                ['from' => 23, 'to' => 30, 'voice' => 'See it before you buy. blessluxe dot com.', 'visual' => 'She runs to show a friend, both laughing; then she is wearing the real dress, turning once.'],
             ],
             'cta' => 'blessluxe.com/fitting-room',
             'caption' => "Not sure how it will look on you? 👗\n\nIn the BLESSLUXE Fitting Room you add your own photo, choose a piece — single or from a series — and AI shows it on you, in your photo or in a new setting. Each fitting is paid from your store credit, and your photos stay private to your account.\n\nIt shows the look, not the exact fit — check the sizes before you buy.\n\nblessluxe.com/fitting-room\n\n#BLESSLUXE #FittingRoom #VirtualTryOn #ZimbabweStyle #HarareFashion",
@@ -234,12 +258,13 @@ class Tutorials
         'fitting-video' => [
             'title' => 'Turn your fitting into a video',
             'goal' => 'Show that a fitting can become a short video of the shopper in the outfit.',
-            'hook' => 'Now watch yourself wearing it, moving.',
+            'hook' => 'Photos are nice. Watch this move.',
             'scenes' => [
-                ['from' => 0, 'to' => 4, 'voice' => 'Now watch yourself wearing it, moving.', 'visual' => 'A woman looks at a still picture of herself in an elegant outfit on her phone; the picture starts to move.'],
-                ['from' => 4, 'to' => 9, 'voice' => 'Any fitting can become a short video.', 'visual' => 'On the phone, the same woman in the outfit turns slowly, the fabric swaying. She watches, smiling.'],
-                ['from' => 9, 'to' => 15, 'voice' => 'Pick a turn, a walk or poses, and who makes it.', 'visual' => 'Three quick clips side by side: a slow turn, a few steps towards the camera, a change of pose. She taps one.'],
-                ['from' => 15, 'to' => 22, 'voice' => 'Save it or share it. blessluxe dot com.', 'visual' => 'She sends the clip to a friend, who replies with a heart; both laugh.'],
+                ['from' => 0, 'to' => 3, 'voice' => 'Photos are nice. Watch this move.', 'visual' => 'A woman shows the camera a still picture of herself in an elegant outfit on her phone — then the picture comes alive and turns. She gasps.'],
+                ['from' => 3, 'to' => 9, 'voice' => 'Any fitting can become a five-second video of you.', 'visual' => 'Close on the phone: she, in the outfit, turns slowly, fabric swaying. She watches with a hand over her mouth.'],
+                ['from' => 9, 'to' => 15, 'voice' => 'Pick a turn, a walk, or poses.', 'visual' => 'Three quick clips: a slow turn, a few steps toward the camera, a change of pose. She taps one with a flourish.'],
+                ['from' => 15, 'to' => 23, 'voice' => 'Choose who makes it. Each engine shows its price before you start.', 'visual' => 'She weighs two options with her hands like a scale, nods at one, and presses firmly.'],
+                ['from' => 23, 'to' => 30, 'voice' => 'Save it. Share it. blessluxe dot com.', 'visual' => 'She sends it to a friend, who answers with a heart; she laughs and spins once, copying her own video.'],
             ],
             'cta' => 'blessluxe.com/fitting-room',
             'caption' => "Your fitting, moving. 🎬\n\nIn the BLESSLUXE Fitting Room, any fitting can become a short video of you in the outfit — a slow turn, a few steps or a change of pose. You choose how it is made and see the price before you pay, from your store credit. Made by AI, so small details can differ.\n\nblessluxe.com/fitting-room\n\n#BLESSLUXE #FittingRoom #VirtualTryOn #ZimbabweStyle",
@@ -247,12 +272,13 @@ class Tutorials
         'collection-reference' => [
             'title' => 'Your collection reference',
             'goal' => 'Teach buyers who collect a piece in person to give the reference only once they hold the piece.',
-            'hook' => 'Collecting your piece in person? One rule.',
+            'hook' => 'Collecting in person? Remember one rule.',
             'scenes' => [
-                ['from' => 0, 'to' => 4, 'voice' => 'Collecting your piece in person? One rule.', 'visual' => 'A woman walks up to meet someone holding a neatly wrapped garment bag; she raises one finger, friendly.'],
-                ['from' => 4, 'to' => 9, 'voice' => 'Your order shows a six-digit collection reference.', 'visual' => 'She glances at her phone, held so the screen faces away from the other person.'],
-                ['from' => 9, 'to' => 15, 'voice' => 'Give it only when the piece is in your hands.', 'visual' => 'She takes the garment bag, opens it, checks the outfit and nods; only then does she read from her phone to the other person.'],
-                ['from' => 15, 'to' => 22, 'voice' => 'That is how we know you got it. blessluxe dot com.', 'visual' => 'She walks away happy with the bag over her arm.'],
+                ['from' => 0, 'to' => 3, 'voice' => 'Collecting in person? Remember one rule.', 'visual' => 'A woman walking down a street stops dead, turns to the camera and holds one finger right up to the lens.'],
+                ['from' => 3, 'to' => 9, 'voice' => 'Your order has a six-digit collection reference.', 'visual' => 'She taps her phone and holds it against her chest so nobody can see the screen, with a secretive smile.'],
+                ['from' => 9, 'to' => 15, 'voice' => 'It\'s on your order page and your receipt.', 'visual' => 'She points at the phone twice, quick and clear, still keeping it turned away.'],
+                ['from' => 15, 'to' => 23, 'voice' => 'Check the piece first. Give the number only when it\'s in your hands.', 'visual' => 'She meets someone holding a garment bag, opens it, feels the fabric and nods — and only then reads from her phone to them.'],
+                ['from' => 23, 'to' => 30, 'voice' => 'That number says you got it. blessluxe dot com.', 'visual' => 'She walks off with the bag over her shoulder and gives the camera a wink.'],
             ],
             'cta' => 'blessluxe.com/account',
             'caption' => "Collecting a piece in person? One rule. ☝️\n\nSome orders show a six-digit collection reference on your order page and receipt. Give it only when the piece is in your hands — never before, and never over the phone. It is how BLESSLUXE knows you received it.\n\nblessluxe.com\n\n#BLESSLUXE #ShopSafe #ZimbabweStyle #HarareFashion",
@@ -260,12 +286,13 @@ class Tutorials
         'affiliate-own' => [
             'title' => 'Affiliates: sell your own stock',
             'goal' => 'Tell affiliates (and people who could be one) they can list their own pieces and series in their shop.',
-            'hook' => 'Got your own stock? Sell it in your shop.',
+            'hook' => 'Clothes to sell, but no shop?',
             'scenes' => [
-                ['from' => 0, 'to' => 4, 'voice' => 'Got your own stock? Sell it in your shop.', 'visual' => 'A woman stands beside a rail of her own clothes at home, hands on hips, smiling at the camera.'],
-                ['from' => 4, 'to' => 9, 'voice' => 'Affiliates can now list their own pieces and series.', 'visual' => 'She photographs a dress from the rail with her phone and taps a few times; the dress appears in a tidy online shop.'],
-                ['from' => 9, 'to' => 15, 'voice' => 'We take the payment; the whole price is yours.', 'visual' => 'A buyer pays on a phone; then the woman hands the buyer a garment bag, and a gold glow shows her being paid.'],
-                ['from' => 15, 'to' => 22, 'voice' => 'Apply at blessluxe dot com, slash affiliate.', 'visual' => 'She hangs an “open” sign on the rail and gives a confident smile.'],
+                ['from' => 0, 'to' => 3, 'voice' => 'Clothes to sell, but no shop?', 'visual' => 'A woman throws open a wardrobe packed with stock, turns to the camera and spreads her arms — look at all this.'],
+                ['from' => 3, 'to' => 9, 'voice' => 'Use ours. Affiliates list their own pieces and series.', 'visual' => 'She pulls a dress off the rail, hangs it on a door and photographs it with her phone, moving fast.'],
+                ['from' => 9, 'to' => 15, 'voice' => 'Photos, price, sizes. Done in minutes.', 'visual' => 'Three quick taps counted on her fingers; she dusts off her hands, pleased with herself.'],
+                ['from' => 15, 'to' => 23, 'voice' => 'We take the payment at our checkout. The whole price is paid to you.', 'visual' => 'A buyer pays on a phone; she hands over a garment bag with a smile, and a warm gold glow rises around her.'],
+                ['from' => 23, 'to' => 30, 'voice' => 'Apply at blessluxe dot com, slash affiliate.', 'visual' => 'She hangs a small open sign on the rail and points at the camera.'],
             ],
             'cta' => 'blessluxe.com/affiliate',
             'caption' => "Got your own stock? Sell it in your BLESSLUXE shop. 💛\n\nAffiliates can list their own pieces and series beside ours. BLESSLUXE takes the payment and looks after the buyer; the whole price of your piece is paid out to you — on payment for an import, or when you enter the buyer’s collection reference for a piece already in Zimbabwe.\n\nApply: blessluxe.com/affiliate\n\n#BLESSLUXE #Affiliate #SellOnline #ZimbabweStyle",
@@ -273,12 +300,13 @@ class Tutorials
         'affiliate' => [
             'title' => 'Earn as a BLESSLUXE affiliate',
             'goal' => 'Recruit people with a following to sell through their own link.',
-            'hook' => 'Always asked where you got it? Get paid.',
+            'hook' => 'People keep asking where you got it?',
             'scenes' => [
-                ['from' => 0, 'to' => 4, 'voice' => 'Always asked where you got it? Get paid.', 'visual' => 'A stylish woman is complimented by friends at a café; she smiles knowingly.'],
-                ['from' => 4, 'to' => 9, 'voice' => 'BLESSLUXE affiliates get their own link and shop.', 'visual' => 'She shares a link from her phone; little notifications of sales pop up with a gold glow.'],
-                ['from' => 9, 'to' => 15, 'voice' => 'Earn on every sale it brings, and follow it on your dashboard.', 'visual' => 'A clean dashboard with her own shop; she chooses outfits and changes a colour.'],
-                ['from' => 15, 'to' => 22, 'voice' => 'Apply at blessluxe dot com, slash affiliate.', 'visual' => 'She raises a glass with her friends, confident.'],
+                ['from' => 0, 'to' => 3, 'voice' => 'People keep asking where you got it?', 'visual' => 'At a café, two friends lean in and point at a stylish woman\'s outfit. She turns to the camera with a slow, knowing smile.'],
+                ['from' => 3, 'to' => 9, 'voice' => 'Next time, send them your own link.', 'visual' => 'She lifts her phone and taps send with one finger, eyes on the camera, playful.'],
+                ['from' => 9, 'to' => 15, 'voice' => 'Affiliates get a shop to style their way.', 'visual' => 'She swipes through her phone choosing outfits and colours, nodding like a designer at work.'],
+                ['from' => 15, 'to' => 23, 'voice' => 'Every sale through it earns you a share of the profit. Watch it grow.', 'visual' => 'Her phone buzzes, then again, each time with a small gold glow; she shows it to her friends, who cheer.'],
+                ['from' => 23, 'to' => 30, 'voice' => 'Apply at blessluxe dot com, slash affiliate.', 'visual' => 'She raises her glass to the camera, confident.'],
             ],
             'cta' => 'blessluxe.com/affiliate',
             'caption' => "Your friends always ask where you got it? Get paid for it. 💛\n\nAs a BLESSLUXE affiliate you get your own link and shop, choose your pieces, and earn on every sale it brings — follow your sales and payouts on your dashboard.\n\nApply: blessluxe.com/affiliate\n\n#BLESSLUXE #Affiliate #EarnOnline #ZimbabweStyle",
