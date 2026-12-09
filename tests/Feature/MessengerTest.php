@@ -147,6 +147,16 @@ class MessengerTest extends TestCase
     }
 
     #[Test]
+    public function the_apps_webhook_is_never_pointed_at_a_laptop(): void
+    {
+        config(['app.url' => 'http://127.0.0.1:8000']);
+        $r = Messenger::setWebhook();
+        $this->assertFalse($r['ok']);
+        $this->assertStringContainsString('not the public site', $r['error']);
+        Http::assertNothingSent();
+    }
+
+    #[Test]
     public function asking_for_a_person_rings_the_bell_once_and_luxe_steps_back(): void
     {
         $this->deliver($this->inbound('Hello'))->assertOk();

@@ -302,10 +302,63 @@ class Messenger
             if (! $apps->successful()) return ['ok' => false, 'error' => self::scrub((string) ($apps->json('error.message') ?: 'HTTP ' . $apps->status()))];
             $fields = collect($apps->json('data') ?? [])->flatMap(fn ($a) => (array) ($a['subscribed_fields'] ?? []))->unique()->values()->all();
 
-            return ['ok' => true, 'fields' => $fields, 'subscribed' => in_array('messages', $fields, true), 'echoes' => in_array('message_echoes', $fields, true)];
+            return ['ok' => true, 'fields' => $fields, 'subscribed' => in_array('messages', $fields, true), 'echoes' => in_array('message_echoes', $fields, true), 'webhook' => self::webhook()];
         } catch (\Throwable $e) {
             return ['ok' => false, 'error' => self::scrub($e->getMessage())];
         }
+    }
+
+    public const FIELDS = 'messages,messaging_postbacks,message_echoes';
+
+    /**
+     * The APP's own webhook for Pages — a second switch beside the Page's subscription, and both must be on.
+     * The first real set-up had the address saved with NO message types ticked: Meta knew where to send and
+     * had been told to send nothing, so every message went unanswered while everything else looked right.
+     *
+     * @return array{ok: bool, url?: string, fields?: list<string>, ready?: bool, error?: string}
+     */
+    public static function webhook(): array
+    {
+        try {
+            [$app, $token] = self::app();
+            $r = Http::acceptJson()->timeout(10)->get(self::graph($app, 'subscriptions'), ['access_token' => $token]);
+            if (! $r->successful()) return ['ok' => false, 'error' => self::scrub((string) ($r->json('error.message') ?: 'HTTP ' . $r->status()))];
+            $page = collect($r->json('data') ?? [])->firstWhere('object', 'page');
+            $fields = collect($page['fields'] ?? [])->pluck('name')->all();
+            $url = (string) ($page['callback_url'] ?? '');
+
+            return ['ok' => true, 'url' => $url, 'fields' => $fields, 'ready' => $url === WhatsApp::link('/api/store/messenger/webhook') && ! empty($page['active']) && in_array('messages', $fields, true)];
+        } catch (\Throwable $e) {
+            return ['ok' => false, 'error' => self::scrub($e->getMessage())];
+        }
+    }
+
+    /** Point the app's Page webhook at this site with the message types on. Meta calls the address back with the verify token. */
+    public static function setWebhook(): array
+    {
+        // Run on a laptop this would point the live Page at 127.0.0.1 and silence LUXE: only the public site may claim it.
+        $here = WhatsApp::link('');
+        if (! str_starts_with($here, 'https://') || preg_match('~//(localhost|127\.|[^/]*\.(local|test)\b)~', $here)) {
+            return ['ok' => false, 'error' => 'not changed — this is not the public site (' . $here . '). Run it on blessluxe.com.'];
+        }
+        try {
+            [$app, $token] = self::app();
+            $r = Http::acceptJson()->timeout(20)->asForm()->post(self::graph($app, 'subscriptions'), ['object' => 'page', 'callback_url' => WhatsApp::link('/api/store/messenger/webhook'),
+                'fields' => self::FIELDS, 'verify_token' => (string) config('services.messenger.verify_token'), 'access_token' => $token]);
+
+            return $r->successful() && $r->json('success') ? ['ok' => true] : ['ok' => false, 'error' => self::scrub((string) ($r->json('error.message') ?: 'HTTP ' . $r->status()))];
+        } catch (\Throwable $e) {
+            return ['ok' => false, 'error' => self::scrub($e->getMessage())];
+        }
+    }
+
+    /** The Meta app the token belongs to, and its app token (id|secret) — asked for, never configured. @return array{0: string, 1: string} */
+    private static function app(): array
+    {
+        $id = (string) Http::withToken((string) config('services.meta_social.token'))->acceptJson()->timeout(8)->get(self::graph('app'), ['fields' => 'id'])->json('id');
+        if ($id === '') throw new \RuntimeException('Meta would not say which app the token belongs to.');
+
+        return [$id, $id . '|' . config('services.messenger.app_secret')];
     }
 
     /** Tell Meta to send this Page's messages to the app (needs pages_manage_metadata and pages_messaging). */
@@ -313,7 +366,7 @@ class Messenger
     {
         try {
             $r = Http::acceptJson()->timeout(10)->asForm()->post(self::graph((string) config('services.meta_social.page_id'), 'subscribed_apps'),
-                ['subscribed_fields' => 'messages,messaging_postbacks,message_echoes', 'access_token' => self::pageToken()]);
+                ['subscribed_fields' => self::FIELDS, 'access_token' => self::pageToken()]);
 
             return $r->successful() && $r->json('success') ? ['ok' => true] : ['ok' => false, 'error' => self::scrub((string) ($r->json('error.message') ?: 'HTTP ' . $r->status()))];
         } catch (\Throwable $e) {
@@ -339,7 +392,7 @@ class Messenger
 
     private static function scrub(string $s): string
     {
-        foreach ([(string) config('services.meta_social.token'), (string) self::$pageToken] as $t) if ($t !== '') $s = str_replace([$t, urlencode($t)], '<token>', $s);
+        foreach ([(string) config('services.meta_social.token'), (string) self::$pageToken, (string) config('services.messenger.app_secret')] as $t) if ($t !== '') $s = str_replace([$t, urlencode($t)], '<token>', $s);
 
         return $s;
     }
