@@ -327,7 +327,7 @@ export default {
                             <p class="text-zinc-500 mt-1.5">
                                 <template v-if="!presenters.length">{{ choose[t.id].style === 'talking' ? 'No stylist is approved yet, and talking to the camera needs one. ' : 'No stylist is approved yet, so the presenter is invented each time. ' }}</template>
                                 <template v-else-if="choose[t.id].style === 'talking'">She says the whole script herself — listen to it right through before posting. </template>
-                                <router-link to="/admin/agents" class="underline">Add or upload a presenter on the Marketing agents page</router-link> — an AI-made model only, never a real person's photo. The scripts say "she"; a man you choose is shown in her place.
+                                <router-link to="/admin/agents" class="underline">Add a presenter on the Marketing agents page</router-link> — an invented AI stylist, or a real person who has agreed to it. The scripts say "she"; a man you choose is shown in her place.
                             </p>
                         </div>
                         <label v-if="choose[t.id].style === 'website'" class="block text-xs text-zinc-600">Screenshots of the page this explains (from your phone or computer)

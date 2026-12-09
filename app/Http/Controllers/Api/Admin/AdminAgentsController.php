@@ -288,6 +288,7 @@ class AdminAgentsController extends Controller
     {
         if (Persona::where('status', '!=', 'retired')->count() >= Personas::MAX) return response()->json(['error' => 'That is the most stylists the shop can have. Retire one first.'], 422);
         $p = Persona::create($this->personaFields($request, true) + ['status' => 'draft']);
+        // "A real person" is only a claim here; it becomes true with the say-so and photos (personaPhotos).
 
         return ['persona' => self::personaShape($p)] + self::state();
     }
@@ -300,6 +301,7 @@ class AdminAgentsController extends Controller
         $status = $request->validate(['status' => ['sometimes', Rule::in(['active', 'retired'])]])['status'] ?? null;
         if ($status === 'active' && ! $p->portrait_url) return response()->json(['error' => 'Approve a portrait first — she needs a face before she can work.'], 422);
         $p->update($data + ($status ? ['status' => $status] : []));
+        if ($status === 'retired') Personas::forget($p);
 
         return ['persona' => self::personaShape($p)] + self::state();
     }
@@ -326,13 +328,39 @@ class AdminAgentsController extends Controller
     public function uploadPortrait(Request $request, string $id)
     {
         $p = Persona::findOrFail($id);
-        $request->validate([
-            'image'    => ['required', 'file', 'image', 'mimes:jpg,jpeg,png,webp', 'max:10240'],
-            'invented' => ['accepted'],
-        ], ['invented.accepted' => 'Tick the box to confirm this is an AI-made model and not a photo of a real person.']);
+        // An invented model needs the "nobody real" tick; a real presenter's own sheet needs their say-so instead.
+        $request->validate(['image' => ['required', 'file', 'image', 'mimes:jpg,jpeg,png,webp', 'max:10240']]
+            + ($p->real ? ['consent' => ['accepted']] : ['invented' => ['accepted']]), [
+            'invented.accepted' => 'Tick the box to confirm this is an AI-made model and not a photo of a real person.',
+            'consent.accepted'  => 'Tick the box to confirm they have agreed to this.',
+        ]);
 
         Personas::upload($p, $request->file('image'));
         \Illuminate\Support\Facades\Log::info('[agents] a model picture was uploaded', ['persona' => (string) $p->id, 'by' => Auth::guard('web')->user()?->email]);
+
+        return ['persona' => self::personaShape($p->fresh())] + self::state();
+    }
+
+    /**
+     * POST /api/admin/agents/personas/{id}/photos { photos[], consent } — a REAL person's own photos,
+     * only with the tick that they agreed (who ticked it is kept). Free: nothing is made here — the
+     * sheet is the next press (`portrait`), so neither request runs long.
+     */
+    public function personaPhotos(Request $request, string $id)
+    {
+        $p = Persona::findOrFail($id);
+        $request->validate([
+            'photos'   => ['required', 'array', 'min:' . Personas::MIN_PHOTOS, 'max:' . Personas::MAX_PHOTOS],
+            'photos.*' => ['file', 'image', 'mimes:jpg,jpeg,png,webp', 'max:10240'],
+            'consent'  => ['accepted'],
+        ], ['consent.accepted' => 'Tick the box to confirm they have agreed to appear as the shop\'s presenter in AI-made pictures and videos.',
+            'photos.min' => 'Add at least ' . Personas::MIN_PHOTOS . ' clear photos of them.']);
+        try {
+            Personas::photos($p, (array) $request->file('photos'), Auth::guard('web')->user()?->email);
+        } catch (\Throwable $e) {
+            return response()->json(['error' => $e->getMessage()], 422);
+        }
+        \Illuminate\Support\Facades\Log::info('[agents] a real presenter was added with their permission', ['persona' => (string) $p->id, 'by' => Auth::guard('web')->user()?->email]);
 
         return ['persona' => self::personaShape($p->fresh())] + self::state();
     }
@@ -354,18 +382,24 @@ class AdminAgentsController extends Controller
     {
         $need = $creating ? 'required' : 'sometimes';
 
-        return $request->validate([
+        $d = $request->validate([
             'name'   => [$need, 'string', 'min:2', 'max:40'],
             'gender' => [$need, Rule::in(['woman', 'man'])],
-            'look'   => [$need, 'string', 'min:20', 'max:600'],
+            // For a real person the "look" is only notes on which hair and glasses to keep — optional.
+            'look'   => $request->boolean('real') || Persona::where('id', $request->route('id'))->value('real') ? ['sometimes', 'nullable', 'string', 'max:600'] : [$need, 'string', 'min:20', 'max:600'],
             'voice'  => ['sometimes', 'nullable', 'string', 'max:300'],
         ], ['look.min' => 'Describe how they look in a sentence or two — age, hair, build, style.']);
+        if (array_key_exists('look', $d)) $d['look'] = (string) $d['look'];
+        elseif ($creating) $d['look'] = '';
+
+        return $d;
     }
 
     private static function personaShape(Persona $p): array
     {
         return ['id' => (string) $p->id, 'name' => $p->name, 'gender' => $p->gender, 'look' => $p->look, 'voice' => $p->voice,
-            'portrait_url' => $p->portrait_url, 'preview_url' => $p->preview_url, 'status' => $p->status];
+            'portrait_url' => $p->portrait_url, 'preview_url' => $p->preview_url, 'status' => $p->status,
+            'real' => (bool) $p->real, 'photos' => count((array) $p->photos), 'consent_at' => $p->consent_at?->toIso8601String()];
     }
 
     /** GET /api/admin/agents/connections?fresh=1 — ask Meta again what the token can reach. */
@@ -389,7 +423,7 @@ class AdminAgentsController extends Controller
             // What the reels are following today (read from the cache; never searched for on a page load).
             'trends' => \App\Services\Agents\Trends::cached(),
             'personas' => Persona::where('status', '!=', 'retired')->orderBy('created_at')->get()->map(fn ($p) => self::personaShape($p))->all(),
-            'max_personas' => Personas::MAX,
+            'max_personas' => Personas::MAX, 'persona_photos' => [Personas::MIN_PHOTOS, Personas::MAX_PHOTOS],
             'reel_estimate' => Video::estimate(),
             'influencer_estimate' => Video::estimate('influencer'),
             // Who can make an influencer reel (the extra engines need FAL_KEY on this server).

@@ -12,5 +12,5 @@ class Persona extends Model
 
     protected $guarded = [];
 
-    protected $casts = ['last_used_at' => 'datetime'];
+    protected $casts = ['last_used_at' => 'datetime', 'real' => 'boolean', 'consent_at' => 'datetime', 'photos' => 'array'];
 }

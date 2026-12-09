@@ -4,6 +4,7 @@ import { spokenWords } from '../../lib/speech.js';
 import { Check, ChevronDown, Clapperboard, Copy, Download, ImagePlus, PenLine, Play, RefreshCw, Send, UserPlus, X } from 'lucide-vue-next';
 import QuickPager from '../components/QuickPager.vue';
 import TikTokPost from '../components/TikTokPost.vue';
+import { resizeImage } from '../../lib/image-resize.js';
 
 /**
  * The marketing agents' office: the switch and the budget at the top, then the
@@ -26,8 +27,8 @@ export default {
             tab: 'review', items: [], counts: {}, pagination: null, page: 1, per: 10, loading: true,
             checking: false,
             // The shop's AI stylists
-            personaForm: { open: false, name: '', gender: 'woman', look: '', voice: '', file: null, invented: false, busy: false, error: '' },
-            personaUpload: { id: '', file: null, invented: false },   // an existing stylist being given an uploaded picture
+            personaForm: { open: false, kind: 'invented', name: '', gender: 'woman', look: '', voice: '', file: null, invented: false, photos: [], consent: false, busy: false, error: '' },
+            personaUpload: { id: '', file: null, invented: false, photos: [] },   // an existing stylist being given an uploaded picture
             personaBusy: {},             // id => what is being done to her
             reelEngine: 'google',        // who makes an influencer reel (chosen per press)
             reelStyle: 'show_first',     // show_first: try-on then she talks · talk_first: she talks, then her voice over the try-on
@@ -129,16 +130,45 @@ export default {
         async addPersona() {
             const f = this.personaForm; f.busy = true; f.error = '';
             try {
+                if (f.kind === 'real') { await this.addRealPersona(f); return; }
                 if (f.file && !f.invented) { f.error = 'Tick the box to confirm this is an AI-made model and not a photo of a real person.'; return; }
                 // With your own picture the description is optional: the picture says how they look.
                 const look = f.look.trim() || (f.file ? 'The model shown in the uploaded reference picture.' : '');
                 const r = await api.post('/api/admin/agents/personas', { name: f.name.trim(), gender: f.gender, look, voice: f.voice.trim() });
                 this.adopt(r);
                 const file = f.file;
-                this.personaForm = { open: false, name: '', gender: 'woman', look: '', voice: '', file: null, invented: false, busy: false, error: '' };
+                this.personaForm = { open: false, kind: 'invented', name: '', gender: 'woman', look: '', voice: '', file: null, invented: false, photos: [], consent: false, busy: false, error: '' };
                 // Your own picture costs nothing; otherwise a first portrait is made (paid).
                 if (file) this.uploadPersona(r.persona, file); else this.personaDo(r.persona, 'portrait');
             } catch (e) { f.error = e.payload?.error || Object.values(e.payload?.errors || {})[0]?.[0] || 'Could not add them.'; } finally { f.busy = false; }
+        },
+        /**
+         * A real person, with their permission: their own photos go up (shrunk here first — phone photos
+         * are big), then their character sheet is made from them — a preview until "yes, that's her".
+         */
+        async addRealPersona(f) {
+            const [min, max] = this.state.persona_photos || [2, 6];
+            if (f.photos.length < min) { f.error = `Add at least ${min} clear photos of them (up to ${max}).`; return; }
+            if (!f.consent) { f.error = 'Tick the box to confirm they have agreed.'; return; }
+            const r = await api.post('/api/admin/agents/personas', { name: f.name.trim(), gender: f.gender, look: f.look.trim(), voice: f.voice.trim(), real: true });
+            this.adopt(r);
+            const photos = f.photos;
+            this.personaForm = { open: false, kind: 'invented', name: '', gender: 'woman', look: '', voice: '', file: null, invented: false, photos: [], consent: false, busy: false, error: '' };
+            await this.sendPhotos(r.persona, photos);
+        },
+        async sendPhotos(p, photos) {
+            this.error = '';
+            this.personaBusy[p.id] = 'Uploading the photos…';
+            try {
+                const fd = new FormData();
+                for (const file of photos) fd.append('photos[]', await resizeImage(file, { max: 1600, quality: 0.9 }).catch(() => file));
+                fd.append('consent', '1');
+                this.adopt(await api.post(`/api/admin/agents/personas/${p.id}/photos`, fd));
+                this.personaUpload = { id: '', file: null, invented: false, photos: [] };
+                delete this.personaBusy[p.id];
+                if (this.state.settings.enabled) await this.personaDo(p, 'portrait');
+                else this.note = `${p.name}'s photos are saved. Switch the agents on, then press "Make the character sheet".`;
+            } catch (e) { this.fail(e, 'The photos could not be uploaded.'); } finally { delete this.personaBusy[p.id]; }
         },
         /** Give a stylist the owner's own model picture or character sheet. Free; it still waits for "yes, that's her". */
         async uploadPersona(p, file) {
@@ -147,7 +177,7 @@ export default {
             try {
                 const fd = new FormData();
                 fd.append('image', file);
-                fd.append('invented', '1');
+                fd.append(p.real ? 'consent' : 'invented', '1');
                 this.adopt(await api.post(`/api/admin/agents/personas/${p.id}/upload`, fd));
                 this.personaUpload = { id: '', file: null, invented: false };
             } catch (e) { this.fail(e, 'The picture could not be uploaded.'); } finally { delete this.personaBusy[p.id]; }
@@ -155,7 +185,7 @@ export default {
         /** portrait (paid, one picture) · approve · retire */
         async personaDo(p, what) {
             this.error = '';
-            this.personaBusy[p.id] = { portrait: 'Making a portrait…', approve: 'Saving…', retire: 'Retiring…' }[what];
+            this.personaBusy[p.id] = { portrait: p.real ? 'Making the character sheet — about a minute…' : 'Making a portrait…', approve: 'Saving…', retire: 'Retiring…' }[what];
             try {
                 const r = what === 'retire'
                     ? await api.put(`/api/admin/agents/personas/${p.id}`, { status: 'retired' })
@@ -555,7 +585,7 @@ export default {
             <div class="flex flex-wrap items-start justify-between gap-3 mb-3">
                 <div>
                     <h2 class="font-medium">Stylists</h2>
-                    <p class="text-xs text-zinc-500 max-w-2xl">An invented person whose face appears in the pictures, so shoppers recognise who is showing the piece. Every post she is in says she is the shop's AI stylist. With none, each picture has a different model.</p>
+                    <p class="text-xs text-zinc-500 max-w-2xl">The face in the pictures and videos, so shoppers recognise who is showing the piece: an invented AI stylist (every post says she is AI), or a real person who has agreed to it (every post says she appears with her permission and that it was made with AI). With none, each picture has a different model.</p>
                 </div>
                 <button v-if="state.personas.length < state.max_personas && !personaForm.open" class="border border-zinc-300 px-3 py-2 text-sm flex items-center gap-1.5 hover:bg-zinc-50" @click="personaForm.open = true"><UserPlus class="w-4 h-4" /> Add a stylist</button>
             </div>
@@ -568,37 +598,59 @@ export default {
                         <span v-if="p.preview_url" class="absolute top-2 left-2 bg-amber-500 text-white text-[10px] tracking-wide uppercase px-2 py-1">{{ p.portrait_url ? 'New look to approve' : 'Approve her?' }}</span>
                         <span v-else-if="p.status === 'active'" class="absolute top-2 left-2 bg-emerald-600 text-white text-[10px] tracking-wide uppercase px-2 py-1">Working</span>
                     </div>
-                    <p class="text-sm font-medium mt-1.5">{{ p.name }} <span class="text-xs font-normal text-zinc-500">· models {{ p.gender === 'man' ? "men's" : "women's" }} pieces</span></p>
+                    <p v-if="p.real" class="text-[11px] text-zinc-600 mt-1.5">Real person · with permission</p>
+                    <p :class="['text-sm font-medium', p.real ? '' : 'mt-1.5']">{{ p.name }} <span class="text-xs font-normal text-zinc-500">· models {{ p.gender === 'man' ? "men's" : "women's" }} pieces</span></p>
                     <p v-if="personaBusy[p.id]" class="text-xs text-zinc-600 flex items-center gap-1.5 mt-1"><RefreshCw class="w-3.5 h-3.5 animate-spin" /> {{ personaBusy[p.id] }}</p>
                     <div v-else class="flex flex-wrap gap-x-3 gap-y-1 mt-1 text-xs">
                         <button v-if="p.preview_url" class="text-emerald-700 font-medium underline" @click="personaDo(p, 'approve')">Yes, that's {{ p.gender === 'man' ? 'him' : 'her' }}</button>
-                        <button class="text-zinc-600 underline disabled:opacity-40" :disabled="!state.settings.enabled" :title="state.settings.enabled ? 'One picture, about 9 cents' : 'Switch the agents on first'" @click="personaDo(p, 'portrait')">{{ p.preview_url || p.portrait_url ? 'Try another look' : 'Make a portrait' }}</button>
-                        <button class="text-zinc-600 underline" @click="personaUpload = { id: personaUpload.id === p.id ? '' : p.id, file: null, invented: false }">Upload my own</button>
+                        <button class="text-zinc-600 underline disabled:opacity-40" :disabled="!state.settings.enabled" :title="state.settings.enabled ? 'One picture, about 9 cents' : 'Switch the agents on first'" @click="personaDo(p, 'portrait')">{{ p.real ? (p.preview_url || p.portrait_url ? 'Make the sheet again' : 'Make the character sheet') : (p.preview_url || p.portrait_url ? 'Try another look' : 'Make a portrait') }}</button>
+                        <button class="text-zinc-600 underline" @click="personaUpload = { id: personaUpload.id === p.id ? '' : p.id, file: null, invented: false, photos: [] }">{{ p.real ? 'Photos or my own sheet' : 'Upload my own' }}</button>
                         <button class="text-zinc-500 underline hover:text-red-700" @click="personaDo(p, 'retire')">Retire</button>
                     </div>
                     <div v-if="personaUpload.id === p.id && !personaBusy[p.id]" class="mt-2 p-2 border border-zinc-200 bg-zinc-50 text-xs space-y-2">
                         <input type="file" accept="image/jpeg,image/png,image/webp" class="w-full text-xs" :aria-label="`A model picture for ${p.name}`" @change="personaUpload.file = $event.target.files[0] || null" />
-                        <label class="flex items-start gap-1.5 cursor-pointer"><input v-model="personaUpload.invented" type="checkbox" class="w-4 h-4 mt-0.5 shrink-0" /> <span>AI-made — not a photo of a real person</span></label>
+                        <label class="flex items-start gap-1.5 cursor-pointer"><input v-model="personaUpload.invented" type="checkbox" class="w-4 h-4 mt-0.5 shrink-0" /> <span>{{ p.real ? `A character sheet of ${p.name}, who has agreed to this` : 'AI-made — not a photo of a real person' }}</span></label>
                         <button class="bg-black text-white px-3 py-1.5 disabled:opacity-40" :disabled="!personaUpload.file || !personaUpload.invented" @click="uploadPersona(p, personaUpload.file)">Upload</button>
+                        <template v-if="p.real">
+                            <p class="pt-2 border-t border-zinc-200">Or new photos of {{ p.name }} to make the sheet from ({{ p.photos }} kept now):</p>
+                            <input type="file" multiple accept="image/jpeg,image/png,image/webp" class="w-full text-xs" :aria-label="`New photos of ${p.name}`" @change="personaUpload.photos = [...($event.target.files || [])].slice(0, 6)" />
+                            <button class="bg-black text-white px-3 py-1.5 disabled:opacity-40" :disabled="personaUpload.photos.length < 2 || !personaUpload.invented" @click="sendPhotos(p, personaUpload.photos)">Use these photos</button>
+                        </template>
                     </div>
                 </div>
                 <p v-if="!state.personas.length && !personaForm.open" class="text-sm text-zinc-500">No stylists yet.</p>
             </div>
 
             <form v-if="personaForm.open" class="mt-4 pt-4 border-t border-zinc-100 grid grid-cols-1 sm:grid-cols-2 gap-3 max-w-3xl" @submit.prevent="addPersona">
+                <div class="sm:col-span-2 flex flex-wrap gap-2 text-sm">
+                    <button v-for="k in [['invented', 'An invented AI stylist'], ['real', 'A real person, with their permission']]" :key="k[0]" type="button" :aria-pressed="personaForm.kind === k[0]" :class="['px-3 py-2 border min-h-11', personaForm.kind === k[0] ? 'bg-black text-white border-black' : 'border-zinc-300 hover:bg-zinc-50']" @click="personaForm.kind = k[0]">{{ k[1] }}</button>
+                </div>
                 <label class="text-xs text-zinc-600">First name
                     <input v-model="personaForm.name" type="text" maxlength="40" required placeholder="Tari" class="mt-1 w-full border border-zinc-300 px-3 py-2 text-sm" />
                 </label>
                 <label class="text-xs text-zinc-600">Models
                     <select v-model="personaForm.gender" class="mt-1 w-full border border-zinc-300 px-3 py-2 text-sm bg-white"><option value="woman">Women's pieces</option><option value="man">Men's pieces</option></select>
                 </label>
-                <label class="text-xs text-zinc-600 sm:col-span-2">How they look — an invented person, never someone real
+                <div v-if="personaForm.kind === 'real'" class="sm:col-span-2 border border-zinc-200 bg-zinc-50 p-3 space-y-2">
+                    <label class="block text-xs text-zinc-600">Photos of them — {{ (state.persona_photos || [2, 6]).join(' to ') }}
+                        <input type="file" multiple accept="image/jpeg,image/png,image/webp" class="mt-1 block w-full text-sm" @change="personaForm.photos = [...($event.target.files || [])].slice(0, (state.persona_photos || [2, 6])[1])" />
+                    </label>
+                    <p class="text-xs text-zinc-500">Clear, well-lit photos: the face from the front, one from the side if you have it, and at least one showing them full length. <b>Only them in each photo</b> — crop out anyone else, and never a photo with a child in it. The first photo decides the hair and glasses unless you say otherwise below. They are sent to Google to make the sheet.</p>
+                    <label class="block text-xs text-zinc-600">Notes (optional) — which hair, glasses or look to keep
+                        <input v-model="personaForm.look" type="text" maxlength="600" placeholder="The braided updo and the clear-framed glasses." class="mt-1 w-full border border-zinc-300 px-3 py-2 text-sm bg-white" />
+                    </label>
+                    <label class="flex items-start gap-2 text-xs text-zinc-700 cursor-pointer">
+                        <input v-model="personaForm.consent" type="checkbox" class="w-4 h-4 mt-0.5 shrink-0" />
+                        <span>{{ personaForm.name.trim() || 'This person' }} has agreed to appear as the shop's presenter in pictures and videos made by AI, and knows each one will say so. (Who ticked this, and when, is kept.)</span>
+                    </label>
+                </div>
+                <label v-if="personaForm.kind !== 'real'" class="text-xs text-zinc-600 sm:col-span-2">How they look — an invented person, never someone real
                     <textarea v-model="personaForm.look" rows="2" maxlength="600" :required="!personaForm.file" class="mt-1 w-full border border-zinc-300 px-3 py-2 text-sm" placeholder="A Zimbabwean woman of about thirty with deep brown skin, natural shoulder-length hair, a medium build and a warm smile."></textarea>
                 </label>
                 <label class="text-xs text-zinc-600 sm:col-span-2">How posts about them should sound (optional)
                     <input v-model="personaForm.voice" type="text" maxlength="300" placeholder="Warm and practical; talks about where she would wear it." class="mt-1 w-full border border-zinc-300 px-3 py-2 text-sm" />
                 </label>
-                <div class="sm:col-span-2 border border-zinc-200 bg-zinc-50 p-3 space-y-2">
+                <div v-if="personaForm.kind !== 'real'" class="sm:col-span-2 border border-zinc-200 bg-zinc-50 p-3 space-y-2">
                     <label class="block text-xs text-zinc-600">Or upload your own model (optional)
                         <input type="file" accept="image/jpeg,image/png,image/webp" class="mt-1 block w-full text-sm" @change="personaForm.file = $event.target.files[0] || null" />
                     </label>
@@ -609,9 +661,9 @@ export default {
                     </label>
                 </div>
                 <p v-if="personaForm.error" class="text-xs text-red-700 sm:col-span-2">{{ personaForm.error }}</p>
-                <p class="text-xs text-zinc-500 sm:col-span-2">{{ personaForm.file ? 'Uploading your own picture costs nothing.' : 'Adding makes a first portrait (about 9 cents).' }} Nothing uses them until you approve the face.</p>
+                <p class="text-xs text-zinc-500 sm:col-span-2">{{ personaForm.kind === 'real' ? 'Adding makes their character sheet from the photos — front, side and full length (about 9 cents).' : personaForm.file ? 'Uploading your own picture costs nothing.' : 'Adding makes a first portrait (about 9 cents).' }} Nothing uses them until you approve the face.</p>
                 <div class="flex gap-2 sm:col-span-2">
-                    <button type="submit" class="bg-gold text-white px-4 py-2 text-sm disabled:opacity-40" :disabled="personaForm.busy || (!personaForm.file && !state.settings.enabled) || (personaForm.file && !personaForm.invented)">{{ personaForm.busy ? 'Adding…' : personaForm.file ? 'Add with my picture' : 'Add and make a portrait' }}</button>
+                    <button type="submit" class="bg-gold text-white px-4 py-2 text-sm disabled:opacity-40" :disabled="personaForm.busy || (personaForm.kind === 'real' ? (personaForm.photos.length < 2 || !personaForm.consent) : ((!personaForm.file && !state.settings.enabled) || (personaForm.file && !personaForm.invented)))">{{ personaForm.busy ? 'Adding…' : personaForm.kind === 'real' ? 'Add and make the character sheet' : personaForm.file ? 'Add with my picture' : 'Add and make a portrait' }}</button>
                     <button type="button" class="border border-zinc-300 px-4 py-2 text-sm" @click="personaForm.open = false">Cancel</button>
                     <span v-if="!state.settings.enabled && !personaForm.file" class="text-xs text-amber-800 self-center">Switch the agents on first.</span>
                 </div>

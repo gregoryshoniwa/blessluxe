@@ -478,6 +478,53 @@ class AgentsTest extends TestCase
     }
 
     #[Test]
+    public function a_real_person_presents_only_with_their_say_so_and_is_never_called_invented(): void
+    {
+        Agents::setConfig(['enabled' => true]);
+        $this->fakeAi([]);
+        $this->staff();
+        $photo = fn () => \Illuminate\Http\UploadedFile::fake()->image('me.jpg', 600, 800);
+        $json = ['Accept' => 'application/json'];
+
+        // No description needed: the photos say how she looks.
+        $p = $this->postJson('/api/admin/agents/personas', ['name' => 'Blessing', 'gender' => 'woman', 'real' => true])->assertOk()->json('persona');
+        $this->assertFalse($p['real']);                                              // saying so is not enough
+        // Without the tick, or with one photo: nothing is kept.
+        $this->post("/api/admin/agents/personas/{$p['id']}/photos", ['photos' => [$photo(), $photo()]], $json)->assertStatus(422);
+        $this->post("/api/admin/agents/personas/{$p['id']}/photos", ['photos' => [$photo()], 'consent' => '1'], $json)->assertStatus(422);
+        $this->assertNull(\App\Models\Persona::find($p['id'])->photos);
+
+        $ok = $this->post("/api/admin/agents/personas/{$p['id']}/photos", ['photos' => [$photo(), $photo(), $photo()], 'consent' => '1'], $json)->assertOk()->json('persona');
+        $this->assertSame([true, 3, null], [$ok['real'], $ok['photos'], $ok['preview_url']]);
+        $row = \App\Models\Persona::find($p['id']);
+        $this->assertNotNull($row->consent_at);
+        $this->assertNotEmpty($row->consent_by);
+
+        // The sheet is made FROM her photos, told to keep her herself, and is a preview until approved.
+        $sheet = $this->postJson("/api/admin/agents/personas/{$p['id']}/portrait")->assertOk()->json('persona.preview_url');
+        $this->assertNotNull($sheet);
+        $sent = collect(Http::recorded())->map(fn ($x) => $x[0])->last(fn (Sent $r) => str_contains($r->url(), 'flash-image'))->data();
+        $parts = $sent['contents'][0]['parts'];
+        $this->assertCount(4, $parts);                                               // the words + her three photos
+        $this->assertStringContainsString('THIS IS THE SAME PERSON', $parts[0]['text']);
+        $this->assertStringContainsString('any child', $parts[0]['text']);
+        $this->assertNull(\App\Services\Agents\Personas::pickFor('Women'));
+        $this->postJson("/api/admin/agents/personas/{$p['id']}/approve")->assertOk();
+
+        // What is said under her posts: with her permission, and made with AI — never "AI stylist".
+        $line = \App\Services\Agents\Personas::line(\App\Models\Persona::find($p['id']));
+        $this->assertStringContainsString('appears with her permission', $line);
+        $this->assertStringContainsString('made with AI', $line);
+        $this->assertStringNotContainsString('AI stylist', $line);
+
+        // Retired: her own photos are not kept.
+        $kept = \App\Models\Persona::find($p['id'])->photos;
+        $this->putJson("/api/admin/agents/personas/{$p['id']}", ['status' => 'retired'])->assertOk();
+        foreach ($kept as $u) $this->assertFalse(Media::exists($u));
+        $this->assertNull(\App\Models\Persona::find($p['id'])->photos);
+    }
+
+    #[Test]
     public function a_stylist_is_only_used_once_a_person_has_approved_her_face(): void
     {
         Agents::setConfig(['enabled' => true]);

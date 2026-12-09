@@ -102,7 +102,10 @@ class TutorialPosts
         $row = fn (array $patch) => DB::table('tutorial_posts')->where('tutorial_video_id', $videoId)->where('platform', $platform)->update($patch + ['updated_at' => now()]);
         $portrait = $v->format === 'portrait';
         // Facebook and Instagram have no AI switch of their own for us to set: the words say it.
-        $said = str_contains(mb_strtolower($caption), 'made with ai') ? $caption : rtrim($caption) . "\n\n" . self::AI_LINE;
+        // A real presenter (there with their permission) is named as that, beside the AI label.
+        $real = ! empty($v->presenter) ? \App\Models\Persona::where('name', $v->presenter)->where('real', true)->first() : null;
+        $line = $real ? "🎬 {$real->name} appears with " . ($real->gender === 'man' ? 'his' : 'her') . ' permission — video made with AI.' : self::AI_LINE;
+        $said = str_contains(mb_strtolower($caption), 'made with ai') ? $caption : rtrim($caption) . "\n\n" . $line;
 
         try {
             switch ($platform) {
