@@ -50,7 +50,9 @@ class Studio
         GeminiService::$usageContext = ['surface' => Agents::SURFACE];
         GeminiService::$lastUsage = null;
         try {
-            $out = (new GeminiService())->generateImage(self::prompt($item, $man, (bool) $face), $face ? [$ref, $face] : [$ref], self::SHAPE);
+            // A sheet of several views shows a small face: a close-up cut from it goes last, and is the authority on the face.
+            $closeUp = $face ? Personas::faceRef($persona) : null;
+            $out = (new GeminiService())->generateImage(self::prompt($item, $man, (bool) $face) . ($closeUp ? Personas::faceNote('The last reference image') : ''), array_values(array_filter([$ref, $face, $closeUp])), self::SHAPE);
         } catch (\Throwable $e) {
             // The post still has a picture — the shop's own. A failed render is not a failed post.
             Log::warning('[agents] the Studio could not render', ['item' => $item->id, 'error' => $e->getMessage()]);

@@ -187,6 +187,10 @@ class Video
         if ($item->image_ai && $item->source_image_url && ($product = Media::asReference($item->source_image_url))) { $refs[] = $product; $hasProduct = true; }
         $persona = Personas::of($item);
         if ($persona?->portrait_url && ($face = Media::asReference($persona->portrait_url))) $refs[] = $face;
+        // Her sheet says who she is; a close-up cut from it (the LAST picture) is what holds the face.
+        $described = count($refs);
+        $closeUp = isset($face) && $face ? Personas::faceRef($persona) : null;
+        if ($closeUp) $refs[] = $closeUp;
 
         Agents::requireBudget(self::estimate($mode, $item, $engine, $style) + 0.05);
         GeminiService::$usageContext = ['surface' => Agents::SURFACE];
@@ -198,7 +202,7 @@ class Video
                 $cfg = self::ENGINES[$engine];
                 $total = $plan['first'] + $plan['more'];
                 $job = Fal::start($cfg['endpoint'], [
-                    'prompt' => self::onePassPrompt($item, $cfg['ref'], count($refs), $hasProduct, $persona),
+                    'prompt' => self::onePassPrompt($item, $cfg['ref'], $described, $hasProduct, $persona) . ($closeUp ? Personas::faceNote(sprintf($cfg['ref'], count($refs))) : ''),
                     $cfg['images'] => array_map(fn ($r) => "data:{$r['mime']};base64,{$r['base64']}", $refs),
                     'resolution' => $cfg['resolution'], 'aspect_ratio' => '9:16',
                     'duration' => $cfg['duration'] === 'string' ? (string) $total : $total,
@@ -216,7 +220,7 @@ class Video
             // The shot-by-shot plan first (one text call, and the day's trends), then the first part of the clip.
             $plan = self::plan($item, $mode);
             $item->reel_plan = $plan + ['stage' => 1];                         // the prompt reads the plan from the draft
-            $job = (new GeminiService())->startVideo($refs, self::prompt($item, count($refs), $persona), $plan['first']);
+            $job = (new GeminiService())->startVideo($refs, self::prompt($item, $described, $persona) . ($closeUp ? Personas::faceNote('The last reference image') : ''), $plan['first']);
             $item->reel_plan = $plan + ['stage' => 1, 'job_1' => $job];
             $item->cost = (float) $item->cost + (float) ($plan['cost'] ?? 0);   // the plan's text call (0 when the kept plan is reused)
         } finally {

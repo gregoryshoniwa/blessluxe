@@ -48,6 +48,8 @@ use Illuminate\Support\Str;
 class Personas
 {
     public const MAX = 12;
+    /** The model that finds the face in a sheet (measured: Flash-Lite boxes the panel, Flash the face). */
+    public const FACE_MODEL = 'gemini-3.5-flash';
     public const FOLDER = 'agents/personas';
     /** A real person's own photos, for their character sheet. */
     public const MIN_PHOTOS = 2;
@@ -213,6 +215,84 @@ TXT;
     {
         if (! $p->preview_url) throw new \RuntimeException('Make a portrait first.');
         if ($p->portrait_url) Media::delete($p->portrait_url);
-        $p->update(['portrait_url' => $p->preview_url, 'preview_url' => null, 'status' => 'active']);
+        // The close-up belonged to the old face.
+        if ($p->face_url) Media::delete($p->face_url);
+        $p->update(['portrait_url' => $p->preview_url, 'preview_url' => null, 'face_url' => null, 'status' => 'active']);
+    }
+
+    /**
+     * A close-up of her face, to send BESIDE her sheet. A sheet of five views gives a video model a
+     * face a few hundred pixels wide, and the first video made from one "didn't look like her" (the
+     * owner, Dec 2026). So the largest front-facing face is found once (one small vision call), cut
+     * out with room around it, kept as `face_url`, and passed as the LAST reference picture with
+     * `faceNote()`. Only for a wide picture (a sheet) — an ordinary portrait is already a face.
+     * Null when there is nothing to add; never a reason for a video to fail.
+     */
+    public static function faceRef(Persona $p): ?array
+    {
+        if ($p->face_url && ($r = Media::asReference($p->face_url))) return $r;
+        $sheet = Media::asReference($p->portrait_url);
+        if (! $sheet) return null;
+        $bytes = base64_decode($sheet['base64']);
+        $d = @getimagesizefromstring($bytes);
+        if (! $d || $d[0] < $d[1] * 1.2) return null;
+        try {
+            GeminiService::$usageContext = ['surface' => Agents::SURFACE];
+            $src = @imagecreatefromstring($bytes);
+            if (! $src) return null;
+            // Asked of FACE_MODEL: the shop's small text model boxes the whole panel, every time.
+            // It looks again at what it cut out, up to three times, until the face fills the picture.
+            [$x, $y, $side, $found] = [0, 0, 0, false];
+            [$W, $H] = [$d[0], $d[1]];
+            $look = $sheet;
+            for ($pass = 0; $pass < 3; $pass++) {
+                $raw = (new GeminiService())->generateText(
+                    'You locate a face in a picture of one person (it may be a reference sheet showing them in several views). Answer with JSON only: {"box_2d": [ymin, xmin, ymax, xmax]} — the bounding box, in 0-1000 coordinates of the whole image, of the LARGEST face that looks straight at the camera. The box is TIGHT around the face itself — from the hairline to the bottom of the chin, and from one cheek edge to the other: skin only, NOT the hair around it, NOT the neck or shoulders, and never the whole panel the face is in. {"box_2d": null} if there is none.',
+                    'Find the face.',
+                    ['images' => [$look], 'json_mode' => true, 'temperature' => 0.0, 'max_output_tokens' => 2000, 'model' => self::FACE_MODEL],
+                );
+                $a = json_decode((string) $raw, true);
+                $b = is_array($a) ? ($a['box_2d'] ?? $a[0]['box_2d'] ?? null) : null;
+                if (! is_array($b) || count($b) !== 4) break;
+                [$y0, $x0, $y1, $x1] = array_map(fn ($v) => max(0, min(1000, (float) $v)) / 1000, array_values($b));
+                $w = ($x1 - $x0) * $W;
+                $h = ($y1 - $y0) * $H;
+                if ($w < 40 || $h < 40) break;
+                // A little room for the hairline, ears and chin — a square 1.45× the face.
+                $s2 = (int) min(max($w, $h) * 1.45, $W, $H);
+                $nx = (int) max(0, min($W - $s2, ($x0 + $x1) / 2 * $W - $s2 / 2));
+                $ny = (int) max(0, min($H - $s2, ($y0 + $y1) / 2 * $H - $s2 / 2));
+                [$x, $y, $side, $found] = [$x + $nx, $y + $ny, $s2, true];
+                // Already filling it: nothing more to gain.
+                if ($s2 >= 0.8 * min($W, $H)) break;
+                $cut = imagecreatetruecolor($s2, $s2);
+                imagecopy($cut, $src, 0, 0, $x, $y, $s2, $s2);
+                ob_start();
+                imagejpeg($cut, null, 90);
+                $look = ['mime' => 'image/jpeg', 'base64' => base64_encode((string) ob_get_clean())];
+                [$W, $H] = [$s2, $s2];
+            }
+            if (! $found || $side < 80) return null;
+            $out = imagecreatetruecolor(1024, 1024);
+            imagecopyresampled($out, $src, 0, 0, $x, $y, 1024, 1024, $side, $side);
+            ob_start();
+            imagejpeg($out, null, 92);
+            $jpeg = (string) ob_get_clean();
+            $p->update(['face_url' => Media::put(self::FOLDER . '/' . $p->id, 'jpg', $jpeg)]);
+
+            return ['mime' => 'image/jpeg', 'base64' => base64_encode($jpeg)];
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::warning('[agents] no face close-up', ['persona' => $p->id, 'error' => $e->getMessage()]);
+
+            return null;
+        } finally {
+            GeminiService::$usageContext = [];
+        }
+    }
+
+    /** What a prompt says about the close-up; `$name` is how that engine names the picture. */
+    public static function faceNote(string $name): string
+    {
+        return "\n\nTHE FACE: {$name} is a close-up of the SAME person's face, and it is the authority on what they look like. In every shot the face must match it exactly — the same face shape and fullness, forehead and hairline, eyebrows, eyes, nose, lips, skin tone, and glasses if they wear them — so that people who know this person recognise them at once. Do not make them slimmer, younger, older, lighter or more conventionally pretty, and do not drift to a different face when they turn, smile or speak. Take the BODY and build from the person reference sheet.";
     }
 }

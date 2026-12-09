@@ -198,18 +198,22 @@ class TutorialVideos
             }
             if ($p && ($face = Media::asReference($p->portrait_url))) { $refs[] = $face; $presenter = $p; }
             elseif ($p && $presenterId) throw new \RuntimeException("{$p->name}'s portrait could not be read — choose another presenter. Nothing has been paid for.");
+            // Her sheet says who she is; a close-up cut from it (the LAST picture) is what holds the face.
+            $described = count($refs);
+            if (isset($presenter) && ($closeUp = Personas::faceRef($presenter))) $refs[] = $closeUp;
         }
         if ($talking && ! isset($presenter)) throw new \RuntimeException('Talking to the camera needs an approved stylist to be the face — approve or upload one on the Marketing agents page. Nothing has been paid for.');
         if ($fal) {
             if (! $refs) throw new \RuntimeException("{$cfg['name']} works from a picture: approve a stylist for the presenter style, or use the website style with screenshots. The cartoon style is made by Google only. Nothing has been paid for.");
             // Each engine names its reference pictures its own way; say what each one IS.
             $names = [];
-            foreach ($refs as $i => $_) {
-                $isFace = isset($presenter) && $i === count($refs) - 1;
-                $names[] = sprintf($cfg['ref'], $i + 1) . ($isFace ? ' is the presenter: the exact same person, not a lookalike, in every scene' : ' is a real screenshot of the BLESSLUXE website, to be shown exactly as it is');
+            $described ??= count($refs);
+            foreach (array_slice($refs, 0, $described) as $i => $_) {
+                $isFace = isset($presenter) && $i === $described - 1;
+                $names[] = sprintf($cfg['ref'], $i + 1) . ($isFace ? ' is the presenter: the exact same person, not a lookalike, in every scene (it may be a sheet of several views: take only who the person is from it, never its layout or clothing)' : ' is a real screenshot of the BLESSLUXE website, to be shown exactly as it is');
             }
             $job = \App\Services\AI\Fal::start($cfg['endpoint'], [
-                'prompt' => 'THE PICTURES: ' . implode('; ', $names) . ".\n\n" . self::prompt($tutorial, $format, $style, 0, $seconds, count($refs), $presenter ?? null),
+                'prompt' => 'THE PICTURES: ' . implode('; ', $names) . ".\n\n" . self::prompt($tutorial, $format, $style, 0, $seconds, $described, $presenter ?? null) . (count($refs) > $described ? Personas::faceNote(sprintf($cfg['ref'], count($refs))) : ''),
                 $cfg['images'] => array_map(fn ($r) => "data:{$r['mime']};base64,{$r['base64']}", $refs),
                 'resolution' => $cfg['resolution'], 'aspect_ratio' => self::FORMATS[$format],
                 'duration' => $cfg['duration'] === 'string' ? (string) $seconds : $seconds,
@@ -228,7 +232,7 @@ class TutorialVideos
 
         GeminiService::$usageContext = ['surface' => Agents::SURFACE];
         try {
-            $job = (new GeminiService())->startVideo($refs, self::prompt($tutorial, $format, $style, 0, $first, count($refs), $presenter ?? null), $first, self::FORMATS[$format]);
+            $job = (new GeminiService())->startVideo($refs, self::prompt($tutorial, $format, $style, 0, $first, $described ?? count($refs), $presenter ?? null) . (count($refs) > ($described ?? count($refs)) ? Personas::faceNote('The last reference image') : ''), $first, self::FORMATS[$format]);
         } finally {
             GeminiService::$usageContext = [];
         }
