@@ -8,7 +8,6 @@ import ChatWidget from './components/ChatWidget.vue';
 import DialogHost from '../components/DialogHost.vue';
 import CartDrawer from './components/CartDrawer.vue';
 import RouteProgress from './components/RouteProgress.vue';
-import ConsentBar from './components/ConsentBar.vue';
 import Breadcrumbs from './components/Breadcrumbs.vue';
 
 export default {
@@ -61,6 +60,5 @@ export default {
     <!-- One bag for the whole shop; the Hive has no cart chrome of its own. -->
     <CartDrawer v-if="!inHive" />
     <RouteProgress />
-    <ConsentBar />
     <DialogHost />
 </template>

@@ -15,9 +15,21 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="csrf-token" content="{{ csrf_token() }}">
-    {{-- Google Analytics: only the id travels here. Nothing from Google loads until the visitor says OK (analytics.js). --}}
+    {{-- Google Analytics (storefront only): on unless this device switched it off on the privacy page. See analytics.js. --}}
     @if (config('services.google_tag.id'))
         <meta name="google-tag" content="{{ config('services.google_tag.id') }}">
+        <script>
+            (function () {
+                try { if (localStorage.getItem('blessluxe:analytics') === 'no') return; } catch (e) {}
+                window.dataLayer = window.dataLayer || [];
+                window.gtag = function () { dataLayer.push(arguments); };
+                gtag('js', new Date());
+                var s = document.createElement('script');
+                s.async = true;
+                s.src = 'https://www.googletagmanager.com/gtm.js?id={{ urlencode(config('services.google_tag.id')) }}';
+                document.head.appendChild(s);
+            })();
+        </script>
     @endif
     <link rel="icon" href="/icon.png">
     {{-- Bless Hive installs as an app ("Add to Home Screen"). --}}

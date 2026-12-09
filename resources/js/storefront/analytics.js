@@ -1,58 +1,35 @@
 import { reactive } from 'vue';
 
 /**
- * Google Analytics, and only after the visitor said yes.
+ * Google Analytics on the shop — on for every visitor unless they switched it off.
  *
- * The privacy page promises it: nothing from Google is loaded, and no analytics cookie is
- * set, until "OK" is pressed on the bar (ConsentBar.vue). "No thanks" is remembered too,
- * and the choice can be changed from the privacy page. With no tag id on the server
- * (GOOGLE_TAG_ID) none of this exists — no bar, no script.
+ * The owner's choice (Dec 2026): the shop serves Zimbabwe and southern Africa for now, so
+ * the tag simply loads (the first version asked first, with a bar; nobody saw data and
+ * Google's own installer could not find the tag). It is loaded by the shell
+ * (store.blade.php), not here, so it is there from the first paint. What is kept from
+ * the first version is the way OUT: the privacy page's switch stores "no" on this device
+ * and the shell then loads nothing from Google. With no GOOGLE_TAG_ID there is no tag.
  *
- * Page views need no code here: GA4's enhanced measurement counts a page each time the
- * address changes, which is how this shop moves between pages.
+ * Page views need no code: GA4's enhanced measurement counts a page each time the address
+ * changes, which is how this shop moves between pages.
  */
-const KEY = 'blessluxe:analytics';      // 'yes' | 'no'
+const KEY = 'blessluxe:analytics';      // 'no' = switched off on this device
 const id = document.querySelector('meta[name="google-tag"]')?.content || '';
 
-function stored() {
-    try { return localStorage.getItem(KEY); } catch { return null; }
+function off() {
+    try { return localStorage.getItem(KEY) === 'no'; } catch { return false; }
 }
 
-export const analytics = reactive({
-    available: id !== '',
-    choice: stored(),                   // null until they choose
-});
+export const analytics = reactive({ available: id !== '', off: off() });
 
-let loaded = false;
-function load() {
-    if (loaded || !id) return;
-    loaded = true;
-    window.dataLayer = window.dataLayer || [];
-    window.gtag = function () { window.dataLayer.push(arguments); };
-    window.gtag('js', new Date());
-    const s = document.createElement('script');
-    s.async = true;
-    s.src = 'https://www.googletagmanager.com/gtm.js?id=' + encodeURIComponent(id);
-    document.head.appendChild(s);
+/** The privacy page's switch. Off takes full effect from the next page load (Google's script is already on this one). */
+export function setAnalytics(on) {
+    analytics.off = !on;
+    try { on ? localStorage.removeItem(KEY) : localStorage.setItem(KEY, 'no'); } catch { /* private mode: nothing to keep */ }
 }
 
-export function choose(yes) {
-    analytics.choice = yes ? 'yes' : 'no';
-    try { localStorage.setItem(KEY, analytics.choice); } catch { /* private mode: asked again next visit */ }
-    if (yes) load();
-    // Saying no after a yes: Google's script is already on this page, so it stops with the next page load.
-}
-
-/** Ask again (the link on the privacy page). */
-export function reopen() {
-    analytics.choice = null;
-    try { localStorage.removeItem(KEY); } catch { /* nothing kept */ }
-}
-
-/** A shopping event, by GA4's own names (add_to_cart, begin_checkout, purchase). Nothing is sent without a yes. */
+/** A shopping event, by GA4's own names (add_to_cart, begin_checkout, purchase). */
 export function track(name, params = {}) {
-    if (analytics.choice !== 'yes' || !window.gtag) return;
+    if (analytics.off || !window.gtag) return;
     try { window.gtag('event', name, params); } catch { /* analytics never breaks the shop */ }
 }
-
-if (analytics.choice === 'yes') load();
