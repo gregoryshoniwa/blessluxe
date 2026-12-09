@@ -48,7 +48,9 @@ class AdminAgentsController extends Controller
             'reels'         => ['sometimes', 'boolean'],
             'reel_seconds'  => ['sometimes', 'integer', 'min:' . Agents::LIMITS['reel_seconds'][0], 'max:' . Agents::LIMITS['reel_seconds'][1]],
             'auto_post'     => ['sometimes', 'array'],
-            'auto_post.*'   => [Rule::in(Publisher::PLATFORMS)],
+            'auto_post.*'   => [Rule::in(array_merge(Publisher::PLATFORMS, array_keys(Publisher::STORIES)))],
+            'stories'       => ['sometimes', 'boolean'],
+            'story_music'   => ['sometimes', Rule::in(array_keys(\App\Services\Agents\Stories::MUSIC))],
             'reel_voice'    => ['sometimes', 'boolean'],
             'reel_trends'   => ['sometimes', 'boolean'],
             'post_mode'     => ['sometimes', Rule::in(['now', 'schedule'])],
@@ -158,6 +160,7 @@ class AdminAgentsController extends Controller
                 Studio::discard($item);
                 // A reel made from the old picture no longer matches the post.
                 if ($item->video_url || $item->video_status) Video::discard($item);
+                if ($item->story_url || $item->story_status) \App\Services\Agents\Stories::discard($item);
                 $item->cost += Studio::picture($item);
             } else {
                 $item->cost += Writer::write($item);
@@ -189,7 +192,7 @@ class AdminAgentsController extends Controller
         match ($data['decision']) {
             'approve' => $item->fill(['status' => 'approved', 'reviewed_by' => $who, 'reviewed_at' => now()]),
             // The reason is the Director's lesson for next time — see Director::brief().
-            'reject'  => tap($item, fn ($i) => Video::discard($i))->fill(['status' => 'rejected', 'reject_reason' => trim((string) ($data['reason'] ?? '')) ?: null, 'reviewed_by' => $who, 'reviewed_at' => now()]),
+            'reject'  => tap($item, function ($i) { Video::discard($i); \App\Services\Agents\Stories::discard($i); })->fill(['status' => 'rejected', 'reject_reason' => trim((string) ($data['reason'] ?? '')) ?: null, 'reviewed_by' => $who, 'reviewed_at' => now()]),
             'posted'  => $item->fill(['status' => 'posted', 'posted_at' => now()]),
             'reopen'  => $item->fill(['status' => $item->caption ? ($item->issues ? 'flagged' : 'review') : 'planned', 'reject_reason' => null]),
         };
@@ -228,7 +231,7 @@ class AdminAgentsController extends Controller
     public function publish(Request $request, string $id)
     {
         $item = ContentItem::findOrFail($id);
-        $platform = $request->validate(['platform' => ['required', Rule::in(Publisher::PLATFORMS)]])['platform'];
+        $platform = $request->validate(['platform' => ['required', Rule::in(array_merge(Publisher::PLATFORMS, array_keys(Publisher::STORIES)))]])['platform'];
         $r = Publisher::publish($item, $platform, (string) Auth::guard('web')->id());
 
         return response()->json(['result' => $r, 'item' => self::shape($item->fresh())], $r['status'] === 'failed' ? 422 : 200);
@@ -277,6 +280,41 @@ class AdminAgentsController extends Controller
     {
         $item = ContentItem::findOrFail($id);
         Video::discard($item);
+
+        return ['item' => self::shape($item->fresh())];
+    }
+
+    // ─── Stories ───────────────────────────────────────────────────
+
+    /** POST /api/admin/agents/items/{id}/story { music } — start a story clip (the picture moving, with music). Paid. */
+    public function startStory(Request $request, string $id)
+    {
+        $item = ContentItem::findOrFail($id);
+        $music = $request->validate(['music' => ['sometimes', Rule::in(array_keys(\App\Services\Agents\Stories::MUSIC))]])['music'] ?? 'afro';
+        try {
+            \App\Services\Agents\Stories::start($item, $music);
+        } catch (OutOfBudget $e) {
+            return response()->json(['error' => $e->getMessage() . ' Raise the cap or wait for next month.'], 422);
+        } catch (\Throwable $e) {
+            return response()->json(['error' => $e->getMessage()], 422);
+        }
+
+        return ['item' => self::shape($item->fresh())] + self::state();
+    }
+
+    /** GET /api/admin/agents/items/{id}/story — is the clip ready yet? Collects it the moment it is. */
+    public function story(string $id)
+    {
+        $item = \App\Services\Agents\Stories::collect(ContentItem::findOrFail($id));
+
+        return ['item' => self::shape($item)] + ($item->story_status === 'making' ? [] : self::state());
+    }
+
+    /** DELETE /api/admin/agents/items/{id}/story — the story is the picture after all. */
+    public function removeStory(string $id)
+    {
+        $item = ContentItem::findOrFail($id);
+        \App\Services\Agents\Stories::discard($item);
 
         return ['item' => self::shape($item->fresh())];
     }
@@ -425,6 +463,8 @@ class AdminAgentsController extends Controller
             'personas' => Persona::where('status', '!=', 'retired')->orderBy('created_at')->get()->map(fn ($p) => self::personaShape($p))->all(),
             'max_personas' => Personas::MAX, 'persona_photos' => [Personas::MIN_PHOTOS, Personas::MAX_PHOTOS],
             'reel_estimate' => Video::estimate(),
+            'story_estimate' => \App\Services\Agents\Stories::estimate(),
+            'story_music' => collect(\App\Services\Agents\Stories::MUSIC)->map(fn ($m, $id) => ['id' => $id, 'name' => $m['name']])->values()->all(),
             'influencer_estimate' => Video::estimate('influencer'),
             // Who can make an influencer reel (the extra engines need FAL_KEY on this server).
             'reel_engines' => Video::engines(),
@@ -453,6 +493,7 @@ class AdminAgentsController extends Controller
             'posts' => Publisher::posts((string) $i->id),
             'persona' => $i->persona_id ? Persona::where('id', $i->persona_id)->value('name') : null,
             'video_url' => $i->video_url, 'video_status' => $i->video_status, 'video_error' => $i->video_error,
+            'story_url' => $i->story_url, 'story_status' => $i->story_status, 'story_error' => $i->story_error, 'story_music' => $i->story_music,
             'issues' => (array) $i->issues, 'cost' => round((float) $i->cost, 4), 'error' => $i->error, 'reject_reason' => $i->reject_reason,
             'created_at' => $i->created_at?->toIso8601String(), 'reviewed_at' => $i->reviewed_at?->toIso8601String(), 'posted_at' => $i->posted_at?->toIso8601String(),
             'scheduled_for' => $i->scheduled_for?->toIso8601String(), 'reel_script' => $i->reel_script, 'reel_talk' => $i->reel_talk,

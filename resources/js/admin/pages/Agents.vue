@@ -16,7 +16,7 @@ import { resizeImage } from '../../lib/image-resize.js';
  * No queue runs in production, so "Make today's drafts" plans first (one
  * request) and then makes each draft in its own request, one after another.
  */
-const PLATFORM_NAMES = { instagram: 'Instagram', facebook: 'Facebook', tiktok: 'TikTok', youtube: 'YouTube', whatsapp: 'WhatsApp' };
+const PLATFORM_NAMES = { instagram: 'Instagram', facebook: 'Facebook', tiktok: 'TikTok', youtube: 'YouTube', whatsapp: 'WhatsApp', facebook_story: 'Facebook Stories', instagram_story: 'Instagram Stories' };
 
 export default {
     name: 'AdminAgents',
@@ -33,6 +33,7 @@ export default {
             reelEngine: 'google',        // who makes an influencer reel (chosen per press)
             reelStyle: 'show_first',     // show_first: try-on then she talks · talk_first: she talks, then her voice over the try-on
             reelSound: 'music',          // music, or just the room
+            storyTimers: {}, storyMusic: 'afro',
             reelTimers: {},              // item id => the poll that is asking after its reel
             tiktokOpen: '',              // the draft whose TikTok posting screen is open
             youtube: null,               // the draft whose reel is being sent to YouTube: { id, title, privacy, busy, error }
@@ -77,7 +78,7 @@ export default {
             this.$router.replace({ query: { ...this.$route.query, youtube: undefined } });
         }
     },
-    beforeUnmount() { Object.values(this.reelTimers).forEach(clearTimeout); Object.values(this.tiktokTimers).forEach(clearTimeout); },
+    beforeUnmount() { Object.values(this.reelTimers).forEach(clearTimeout); Object.values(this.storyTimers).forEach(clearTimeout); Object.values(this.tiktokTimers).forEach(clearTimeout); },
     methods: {
         // The form is only refilled when asked: a run finishing must not wipe half-typed settings.
         adopt(r, refill = false) {
@@ -120,6 +121,34 @@ export default {
                 this.reelTimers[item.id] = setTimeout(ask, 8000);
             };
             this.reelTimers[item.id] = setTimeout(ask, 8000);
+        },
+        // ─── Stories: the picture full-screen for a day, or a short clip of it with music ───
+        async makeStory(item) {
+            this.error = '';
+            try {
+                const r = await api.post(`/api/admin/agents/items/${item.id}/story`, { music: this.storyMusic });
+                this.adopt(r); this.replace(r.item); this.watchStory(r.item);
+            } catch (e) { this.fail(e, 'The story clip could not be started.'); }
+        },
+        watchStory(item) {
+            if (item.story_status !== 'making' || this.storyTimers[item.id]) return;
+            const ask = async () => {
+                delete this.storyTimers[item.id];
+                if (!document.hidden) {
+                    try {
+                        const r = await api.get(`/api/admin/agents/items/${item.id}/story`);
+                        if (r.settings) this.adopt(r);
+                        if (this.items.some((x) => x.id === item.id)) this.replace(r.item);
+                        if (r.item.story_status !== 'making') return;
+                    } catch { /* ask again */ }
+                }
+                this.storyTimers[item.id] = setTimeout(ask, 8000);
+            };
+            this.storyTimers[item.id] = setTimeout(ask, 8000);
+        },
+        async removeStory(item) {
+            const r = await api.del(`/api/admin/agents/items/${item.id}/story`);
+            this.replace(r.item);
         },
         async removeReel(item) {
             const r = await api.del(`/api/admin/agents/items/${item.id}/reel`);
@@ -250,6 +279,7 @@ export default {
         wentTo(i) { return Object.entries(i.posts || {}).filter(([, p]) => p.status === 'posted').map(([p]) => PLATFORM_NAMES[p] || p); },
         ensureView(i) {
             this.watchReel(i);
+            this.watchStory(i);
             this.watchTikTok(i);
             if (!this.view[i.id]) this.view[i.id] = { platform: Object.keys(i.variants || {})[0] || '', compare: false, rejecting: false, reason: '', dirty: false, busy: '', copied: '', showReel: i.video_status === 'ready' };
             else if (!i.variants?.[this.view[i.id].platform]) this.view[i.id].platform = Object.keys(i.variants || {})[0] || '';
@@ -474,6 +504,15 @@ export default {
                         </label>
                     </div>
                     <label class="flex items-start gap-2 text-xs text-zinc-700 cursor-pointer">
+                        <input v-model="form.stories" type="checkbox" class="mt-0.5 w-4 h-4" />
+                        <span>Make a story clip with music for every morning's drafts too
+                            <span class="block text-zinc-500">The draft's picture gently moving for {{ 6 }} seconds with instrumental music, for Facebook and Instagram Stories — about {{ money(state.story_estimate) }} each. Left off, a story is just the picture (free), or you make a clip on the drafts you choose.</span>
+                            <select v-if="form.stories" v-model="form.story_music" class="mt-1.5 border border-zinc-300 px-2 py-1.5 text-sm bg-white" aria-label="Music for the daily story clips" @click.stop>
+                                <option v-for="m in state.story_music" :key="m.id" :value="m.id">{{ m.name }}</option>
+                            </select>
+                        </span>
+                    </label>
+                    <label class="flex items-start gap-2 text-xs text-zinc-700 cursor-pointer">
                         <input v-model="form.reels" type="checkbox" class="mt-0.5 w-4 h-4" />
                         <span>Make a reel for every morning's drafts too
                             <span class="block text-zinc-500">A reel is a {{ form.reel_seconds }}-second try-on video made from the draft's picture, about {{ money(state.reel_estimate) }} each. Left off, you make one with a button on the drafts you like.</span>
@@ -522,6 +561,9 @@ export default {
                                 </p>
                                 <label v-if="state.connections[p].connected" class="flex items-center gap-2 mt-1.5 text-xs text-zinc-700 cursor-pointer min-h-8">
                                     <input type="checkbox" :checked="form.auto_post.includes(p)" class="w-4 h-4" @change="toggleAutoPost(p)" /> Post there the moment I approve
+                                </label>
+                                <label v-if="state.connections[p].connected" class="flex items-center gap-2 text-xs text-zinc-700 cursor-pointer min-h-8">
+                                    <input type="checkbox" :checked="form.auto_post.includes(p + '_story')" class="w-4 h-4" @change="toggleAutoPost(p + '_story')" /> And as a story (its clip with music if it has one, else the picture)
                                 </label>
                                 <p v-else class="text-xs text-zinc-500 mt-1">{{ state.connections[p].error }}</p>
                             </div>
@@ -773,6 +815,29 @@ export default {
                         </template>
                         <p v-if="i.video_status === 'ready'" class="text-[11px] text-zinc-500 mt-1.5">Watch and LISTEN to it through before approving: nothing checks a video or its sound for you. With a reel, "Post" sends the reel, not the picture.</p>
                     </div>
+                    <!-- The story: the picture full-screen for 24 hours, or a short clip of it with music. -->
+                    <div v-if="['review', 'flagged', 'approved', 'posted'].includes(i.status) && i.image_url" class="mt-2 border border-zinc-200 p-2 text-xs space-y-1.5">
+                        <p class="font-medium text-zinc-800">Story <span class="font-normal text-zinc-500">· Facebook and Instagram, gone after a day</span></p>
+                        <p v-if="i.story_status === 'making'" class="flex items-center gap-1.5 text-zinc-700"><RefreshCw class="w-3.5 h-3.5 animate-spin" /> Making the clip with music — about a minute.</p>
+                        <template v-else-if="i.story_status === 'ready'">
+                            <video :src="i.story_url" :poster="i.image_url" controls playsinline preload="none" class="w-full aspect-[9/16] bg-black"></video>
+                            <p class="text-[11px] text-zinc-500">Watch and listen before you post it: nothing checks a clip or its music for you.</p>
+                            <div class="flex flex-wrap gap-2">
+                                <a :href="i.story_url" download class="underline text-zinc-600">Download</a>
+                                <button class="underline text-zinc-600" @click="removeStory(i)">Use the picture instead</button>
+                            </div>
+                        </template>
+                        <template v-else>
+                            <p v-if="i.story_status === 'failed'" class="text-red-700">{{ i.story_error || 'The clip could not be made.' }}</p>
+                            <p class="text-zinc-500">Posted as it is, the story is this picture (free). Or bring it to life with music:</p>
+                            <div class="flex flex-wrap items-center gap-2">
+                                <select v-model="storyMusic" class="border border-zinc-300 px-2 py-1.5 text-sm bg-white" aria-label="Music">
+                                    <option v-for="m in state?.story_music || []" :key="m.id" :value="m.id">{{ m.name }}</option>
+                                </select>
+                                <button class="border border-zinc-300 px-2 py-1.5 hover:bg-zinc-50 disabled:opacity-40" :disabled="!state?.settings.enabled" @click="makeStory(i)">Make a clip with music · about {{ money(state?.story_estimate) }}</button>
+                            </div>
+                        </template>
+                    </div>
                     <p v-if="i.image_ai && ['approved', 'review', 'flagged'].includes(i.status)" class="text-[11px] text-zinc-500 mt-2">When you post this, switch on the platform's own "AI-generated" label as well.</p>
                 </div>
 
@@ -813,7 +878,7 @@ export default {
                     <!-- Where it has been posted from here -->
                     <ul v-if="Object.keys(i.posts || {}).length" class="text-sm space-y-1">
                         <li v-for="(post, p) in i.posts" :key="p" :class="post.status === 'failed' ? 'text-red-700' : 'text-zinc-700'">
-                            <template v-if="post.status === 'posted'">✓ On {{ PLATFORM_NAMES[p] }} · <a :href="post.permalink" target="_blank" rel="noopener" class="underline">see the post</a></template>
+                            <template v-if="post.status === 'posted'">✓ On {{ PLATFORM_NAMES[p] }}<template v-if="post.permalink"> · <a :href="post.permalink" target="_blank" rel="noopener" class="underline">see the post</a></template><template v-else-if="String(p).endsWith('_story')"> · up for 24 hours</template></template>
                             <template v-else-if="post.status === 'failed'">{{ PLATFORM_NAMES[p] }} did not take it: {{ post.error }}</template>
                             <template v-else-if="p === 'tiktok'">TikTok is processing it — this can take a few minutes…</template>
                             <template v-else>Posting to {{ PLATFORM_NAMES[p] }}…</template>
@@ -860,6 +925,15 @@ export default {
                         <button v-if="['approved', 'posted'].includes(i.status) && i.video_status === 'ready' && state?.youtube?.connected && !['posted', 'posting'].includes(i.posts.youtube?.status) && youtube?.id !== i.id" class="bg-black text-white px-3 py-2 text-sm flex items-center gap-1.5" @click="youtube = { id: i.id, title: (i.title || '').slice(0, 100), privacy: '', busy: false, error: '' }">
                             <Send class="w-4 h-4" /> {{ i.posts.youtube?.status === 'failed' ? 'Try YouTube again' : 'Post the reel to YouTube…' }}
                         </button>
+                        <!-- A story can go up from a draft that is ready or already posted: it is its own thing, once per place. -->
+                        <template v-if="['approved', 'posted'].includes(i.status) && i.story_status !== 'making'">
+                            <template v-for="p in ['facebook', 'instagram']" :key="p + '_story'">
+                                <button v-if="i.posts[p + '_story']?.status !== 'posted'" class="border border-gold text-gold-dark px-3 py-2 text-sm flex items-center gap-1.5 disabled:opacity-40"
+                                    :disabled="!state?.connections[p].connected" :title="state?.connections[p].connected ? '' : state?.connections[p].error" @click="publish(i, p + '_story')">
+                                    <Send class="w-4 h-4" /> {{ i.posts[p + '_story']?.status === 'failed' ? `Try the ${PLATFORM_NAMES[p]} story again` : i.posts[p + '_story']?.status === 'posting' ? `Finish the ${PLATFORM_NAMES[p]} story` : `${PLATFORM_NAMES[p]} story${i.story_status === 'ready' ? ' · with music' : ''}` }}
+                                </button>
+                            </template>
+                        </template>
                         <template v-if="i.status === 'approved'">
                             <template v-for="p in ['facebook', 'instagram']" :key="p">
                                 <button v-if="i.variants[p] && i.posts[p]?.status !== 'posted'" class="bg-gold text-white px-3 py-2 text-sm flex items-center gap-1.5 disabled:opacity-40"

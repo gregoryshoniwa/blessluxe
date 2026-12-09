@@ -110,7 +110,8 @@ class TutorialPosts
         try {
             switch ($platform) {
                 case 'facebook':
-                    [$id, $link] = Publisher::videoToFacebook((string) $v->url, $said);
+                    // Portrait is a Reel (full-screen); landscape is a feed video, which is the shape a feed shows whole.
+                    [$id, $link] = $v->format === 'portrait' ? Publisher::reelToFacebookPage((string) $v->url, $said) : Publisher::videoToFacebook((string) $v->url, $said);
                     break;
                 case 'instagram':
                     $meta = Publisher::connections();

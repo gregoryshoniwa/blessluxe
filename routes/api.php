@@ -599,6 +599,9 @@ Route::middleware('web')->prefix('admin')->group(function () {
         Route::post  ('/agents/items/{id}/reel',   [\App\Http\Controllers\Api\Admin\AdminAgentsController::class, 'startReel'])->middleware('throttle:10,1');
         Route::get   ('/agents/items/{id}/reel',   [\App\Http\Controllers\Api\Admin\AdminAgentsController::class, 'reel']);
         Route::delete('/agents/items/{id}/reel',   [\App\Http\Controllers\Api\Admin\AdminAgentsController::class, 'removeReel']);
+        Route::post  ('/agents/items/{id}/story',  [\App\Http\Controllers\Api\Admin\AdminAgentsController::class, 'startStory'])->middleware('throttle:10,1');
+        Route::get   ('/agents/items/{id}/story',  [\App\Http\Controllers\Api\Admin\AdminAgentsController::class, 'story']);
+        Route::delete('/agents/items/{id}/story',  [\App\Http\Controllers\Api\Admin\AdminAgentsController::class, 'removeStory']);
         // The shop's AI stylists.
         Route::post('/agents/personas',                [\App\Http\Controllers\Api\Admin\AdminAgentsController::class, 'storePersona']);
         Route::put ('/agents/personas/{id}',           [\App\Http\Controllers\Api\Admin\AdminAgentsController::class, 'updatePersona']);

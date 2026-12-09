@@ -49,6 +49,8 @@ class Agents
         'voice'         => '',       // the owner's own notes on how the brand speaks
         'auto_post'     => [],       // platforms posted to the moment a person approves (see Publisher)
         'reels'         => false,    // make a reel for every DAILY draft too (each is about 7 cents a second)
+        'stories'       => false,    // make a story clip (the picture moving, with music) for every DAILY draft too
+        'story_music'   => 'afro',   // the music those daily clips get (Stories::MUSIC)
         'reel_seconds'  => 8,
         'reel_voice'    => true,     // a voice-over speaks the draft's reel line (and music under it); off = music only
         'reel_trends'   => true,     // each reel's plan follows what is trending in Zimbabwe (one Google search a day, ~2 cents)
@@ -84,9 +86,11 @@ class Agents
         $s['enabled'] = (bool) $s['enabled'];
         $s['pictures'] = (bool) $s['pictures'];
         $s['reels'] = (bool) $s['reels'];
+        $s['stories'] = (bool) $s['stories'];
+        $s['story_music'] = isset(Stories::MUSIC[$s['story_music']]) ? $s['story_music'] : 'afro';
         $s['platforms'] = array_values(array_intersect(self::PLATFORMS, (array) $s['platforms'])) ?: self::PLATFORMS;
         $s['voice'] = Str::limit(trim(strip_tags((string) $s['voice'])), 600, '');
-        $s['auto_post'] = array_values(array_intersect(Publisher::PLATFORMS, (array) $s['auto_post']));
+        $s['auto_post'] = array_values(array_intersect(array_merge(Publisher::PLATFORMS, array_keys(Publisher::STORIES)), (array) $s['auto_post']));
         $s['reel_voice'] = (bool) $s['reel_voice'];
         $s['reel_trends'] = (bool) $s['reel_trends'];
         $s['post_mode'] = $s['post_mode'] === 'schedule' ? 'schedule' : 'now';
@@ -142,7 +146,7 @@ class Agents
         $platforms = self::settings()['auto_post'];
         foreach (ContentItem::where('status', 'approved')->whereNotNull('scheduled_for')->where('scheduled_for', '<=', now())->orderBy('scheduled_for')->limit(10)->get() as $item) {
             $still = false;
-            foreach (array_intersect($platforms, array_keys((array) $item->variants)) as $platform) {
+            foreach (array_merge(array_intersect($platforms, array_keys((array) $item->variants)), array_intersect(array_keys(Publisher::STORIES), $platforms)) as $platform) {
                 $r = Publisher::publish($item->fresh(), $platform, null);
                 $r['status'] === 'posting' ? $still = true : ($r['status'] === 'posted' ? $out['posted']++ : $out['failed']++);
             }
@@ -315,7 +319,25 @@ class Agents
             }
         }
 
-        return ['ran' => true, 'planned' => count($plan['items']), 'made' => $made] + ($reels ? ['reels' => $reels] : []);
+        // A story clip for each, the same way.
+        $stories = 0;
+        if (self::settings()['stories']) {
+            $making = [];
+            foreach ($drafts as $item) {
+                try { Stories::start($item->fresh(), self::settings()['story_music']); $making[] = $item->fresh(); } catch (\Throwable $e) { Log::info('[agents] no story clip for a draft', ['item' => $item->id, 'why' => $e->getMessage()]); }
+            }
+            for ($i = 0; $i < 30 && $making; $i++) {
+                if (! app()->runningUnitTests()) sleep(8);
+                $making = array_values(array_filter($making, function ($item) use (&$stories) {
+                    $item = Stories::collect($item);
+                    if ($item->story_status === 'ready') $stories++;
+
+                    return $item->story_status === 'making';
+                }));
+            }
+        }
+
+        return ['ran' => true, 'planned' => count($plan['items']), 'made' => $made] + ($reels ? ['reels' => $reels] : []) + ($stories ? ['stories' => $stories] : []);
     }
 
     /** When the scheduler last called in — null means it never has (it isn't switched on). */

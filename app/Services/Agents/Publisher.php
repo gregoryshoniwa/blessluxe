@@ -36,6 +36,14 @@ class Publisher
 {
     public const PLATFORMS = ['facebook', 'instagram'];
 
+    /**
+     * Stories: the draft's picture full-screen for 24 hours — or its story clip (the picture
+     * gently moving, with music; see Stories) when one has been made. Each is its own
+     * `content_posts` row, so a draft can be a post AND a story, once each. A story has no
+     * caption and no link, and it never decides whether the DRAFT is "posted" (settle()).
+     */
+    public const STORIES = ['facebook_story' => 'facebook', 'instagram_story' => 'instagram'];
+
     /** Instagram's feed takes a picture between 4:5 and 1.91:1, JPEG only. */
     private const IG_MIN_RATIO = 0.8;
     private const IG_MAX_RATIO = 1.91;
@@ -96,6 +104,7 @@ class Publisher
      */
     public static function publish(ContentItem $item, string $platform, ?string $adminId = null): array
     {
+        if (isset(self::STORIES[$platform])) return self::story($item, $platform, $adminId);
         if (! in_array($platform, self::PLATFORMS, true)) return self::result('failed', null, 'Unknown platform.');
         if (! in_array($item->status, ['approved', 'posted'], true)) return self::result('failed', null, 'Only an approved draft can be posted.');
         $text = trim((string) (($item->variants ?? [])[$platform] ?? ''));
@@ -165,10 +174,160 @@ class Publisher
      */
     public static function dueOnApproval(ContentItem $item): array
     {
-        return array_values(array_filter(
-            array_intersect(self::PLATFORMS, (array) (Agents::settings()['auto_post'] ?? [])),
-            fn ($platform) => isset(($item->variants ?? [])[$platform]),
+        $ticked = (array) (Agents::settings()['auto_post'] ?? []);
+
+        return array_values(array_merge(
+            array_filter(array_intersect(self::PLATFORMS, $ticked), fn ($platform) => isset(($item->variants ?? [])[$platform])),
+            // A story needs only the picture.
+            $item->image_url ? array_values(array_intersect(array_keys(self::STORIES), $ticked)) : [],
         ));
+    }
+
+    // ─── Stories ───────────────────────────────────────────────────
+
+    /**
+     * Put an approved draft up as a story: its clip with music when one is ready, else its picture.
+     * Claimed first (once per draft per place), and the draft must still be buyable at the door.
+     *
+     * @return array{status: string, permalink: ?string, error: ?string}
+     */
+    public static function story(ContentItem $item, string $platform, ?string $adminId = null): array
+    {
+        $where = self::STORIES[$platform] ?? null;
+        if (! $where) return self::result('failed', null, 'Unknown platform.');
+        if (! in_array($item->status, ['approved', 'posted'], true)) return self::result('failed', null, 'Only an approved draft can be posted.');
+        if ($item->story_status === 'making') return self::result('failed', null, 'Its story clip is still being made. Wait for it, or remove the clip to post the picture.');
+        if (! $item->image_url) return self::result('failed', null, 'This draft has no picture.');
+        $connection = self::connections()[$where];
+        if (! $connection['connected']) return self::result('failed', null, (string) $connection['error']);
+
+        $existing = DB::table('content_posts')->where('content_item_id', $item->id)->where('platform', $platform)->first();
+        if ($existing?->status === 'posted') return self::result('posted', $existing->permalink, null);
+        $container = $existing?->status === 'posting' ? ($existing->external_id ?: null) : null;
+        if ($existing?->status === 'posting' && ! $container && now()->subMinutes(3)->lt($existing->updated_at)) return self::result('posting', null, 'This is being posted right now.');
+        try {
+            $existing
+                ? DB::table('content_posts')->where('id', $existing->id)->update(['status' => 'posting', 'error' => null, 'admin_id' => $adminId, 'updated_at' => now()])
+                : DB::table('content_posts')->insert(['content_item_id' => $item->id, 'platform' => $platform, 'status' => 'posting', 'admin_id' => $adminId, 'created_at' => now(), 'updated_at' => now()]);
+        } catch (\Illuminate\Database\UniqueConstraintViolationException) {
+            return self::result('posting', null, 'This is being posted right now.');
+        }
+        $row = fn (array $patch) => DB::table('content_posts')->where('content_item_id', $item->id)->where('platform', $platform)->update($patch + ['updated_at' => now()]);
+
+        // A story says nothing, but it still shows a piece: not one that has sold out or been taken down.
+        $moved = array_values(array_filter(Guard::rules($item), fn ($i) => ! str_contains($i, 'version has lost its link')));
+        if ($moved) {
+            $row(['status' => 'failed', 'error' => 'Not posted — ' . $moved[0]]);
+            return self::result('failed', null, 'Not posted — ' . $moved[0]);
+        }
+
+        try {
+            set_time_limit(120);
+            $clip = $item->story_status === 'ready' && $item->story_url ? (string) $item->story_url : null;
+            [$id, $permalink] = $where === 'facebook'
+                ? self::storyToFacebook($item, $clip)
+                : self::storyToInstagram($item, $clip, (string) $connection['id'], $container, $row);
+            $row(['status' => 'posted', 'external_id' => $id, 'permalink' => $permalink, 'error' => null]);
+
+            return self::result('posted', $permalink, null);
+        } catch (StillProcessing $e) {
+            return self::result('posting', null, $e->getMessage());
+        } catch (\Throwable $e) {
+            $error = Str::limit(self::scrub($e->getMessage()), 400, '…');
+            Log::warning('[agents] could not post a story', ['item' => $item->id, 'platform' => $platform, 'error' => $error]);
+            $row(['status' => 'failed', 'error' => $error]);
+
+            return self::result('failed', null, $error);
+        }
+    }
+
+    /**
+     * The picture as a story fills a phone: put WHOLE on a 9:16 cream canvas (never cropped), JPEG.
+     * @return string the bytes
+     */
+    private static function storyPicture(ContentItem $item): string
+    {
+        $bytes = Media::get($item->image_url);
+        $img = $bytes ? @imagecreatefromstring($bytes) : false;
+        if (! $img) throw new \RuntimeException('The picture could not be read.');
+        [$w, $h] = [imagesx($img), imagesy($img)];
+        $canvas = imagecreatetruecolor(1080, 1920);
+        imagefill($canvas, 0, 0, imagecolorallocate($canvas, 0xFD, 0xF8, 0xF3));     // --color-cream
+        $scale = min(1080 / $w, 1920 / $h);
+        [$nw, $nh] = [(int) round($w * $scale), (int) round($h * $scale)];
+        imagecopyresampled($canvas, $img, (int) ((1080 - $nw) / 2), (int) ((1920 - $nh) / 2), 0, 0, $nw, $nh, $w, $h);
+        ob_start();
+        imagejpeg($canvas, null, 90);
+
+        return (string) ob_get_clean();
+    }
+
+    /** A Page story (Meta's Page Stories API): a photo uploaded unpublished then made a story, or a clip in three steps. */
+    private static function storyToFacebook(ContentItem $item, ?string $clip): array
+    {
+        $page = (string) config('services.meta_social.page_id');
+        $pageToken = self::api()->get(self::graph($page), ['fields' => 'access_token'])->json('access_token');
+        if (! $pageToken) throw new \RuntimeException('The token cannot post to this Page. It needs the Page assigned to it and the pages_manage_posts permission.');
+        $why = fn ($r) => $r->json('error.error_user_msg') ?: $r->json('error.message') ?: 'HTTP ' . $r->status();
+
+        if ($clip) {
+            $bytes = Media::get($clip);
+            if (! $bytes) throw new \RuntimeException('The story clip could not be read.');
+            $start = Http::timeout(30)->connectTimeout(5)->acceptJson()->post(self::graph($page, 'video_stories'), ['upload_phase' => 'start', 'access_token' => $pageToken]);
+            $videoId = (string) $start->json('video_id');
+            $uploadUrl = (string) $start->json('upload_url');
+            if (! $start->successful() || $videoId === '' || ! str_starts_with($uploadUrl, 'https://rupload.facebook.com/')) throw new \RuntimeException('Facebook would not start the story: ' . $why($start));
+            $up = Http::timeout(90)->connectTimeout(5)->acceptJson()
+                ->withHeaders(['Authorization' => 'OAuth ' . $pageToken, 'offset' => '0', 'file_size' => (string) strlen($bytes)])
+                ->withBody($bytes, 'application/octet-stream')->post($uploadUrl);
+            if (! $up->successful() || ! $up->json('success')) throw new \RuntimeException('Facebook did not take the story clip: ' . $why($up));
+            $done = Http::timeout(30)->connectTimeout(5)->acceptJson()->post(self::graph($page, 'video_stories'), ['upload_phase' => 'finish', 'video_id' => $videoId, 'is_ai_generated' => 'true', 'access_token' => $pageToken]);
+            if (! $done->successful() || ! $done->json('success')) throw new \RuntimeException('Facebook did not publish the story: ' . $why($done));
+
+            return [(string) ($done->json('post_id') ?: $videoId), null];
+        }
+
+        $photo = Http::timeout(60)->connectTimeout(5)->acceptJson()->attach('source', self::storyPicture($item), 'story.jpg')
+            ->post(self::graph($page, 'photos'), ['published' => 'false', 'access_token' => $pageToken]);
+        $photoId = (string) $photo->json('id');
+        if (! $photo->successful() || $photoId === '') throw new \RuntimeException('Facebook refused the picture: ' . $why($photo));
+        $done = Http::timeout(30)->connectTimeout(5)->acceptJson()->post(self::graph($page, 'photo_stories'), ['photo_id' => $photoId, 'access_token' => $pageToken]);
+        if (! $done->successful() || ! $done->json('success')) throw new \RuntimeException('Facebook did not publish the story: ' . $why($done));
+
+        return [(string) ($done->json('post_id') ?: $photoId), null];
+    }
+
+    /** An Instagram story: a STORIES container Instagram fetches itself (so: production only), then published. */
+    private static function storyToInstagram(ContentItem $item, ?string $clip, string $igId, ?string $container, \Closure $row): array
+    {
+        $why = fn ($r) => $r->json('error.error_user_msg') ?: $r->json('error.message') ?: 'HTTP ' . $r->status();
+        if (! $container) {
+            $media = $clip
+                ? ['video_url' => self::publicUrl($clip)]
+                : ['image_url' => self::publicUrl(Media::put('agents/instagram', 'jpg', self::storyPicture($item)))];
+            $made = self::api()->timeout(60)->post(self::graph($igId, 'media'), ['media_type' => 'STORIES'] + $media + ($clip || $item->image_ai ? ['is_ai_generated' => 'true'] : []));
+            $container = (string) $made->json('id');
+            if (! $made->successful() || $container === '') throw new \RuntimeException('Instagram refused the story: ' . $why($made));
+            $row(['external_id' => $container]);
+        }
+        // About 35 seconds at most in one request; the page presses again by itself.
+        for ($i = 0; $i < 7; $i++) {
+            $state = (string) self::api()->get(self::graph($container), ['fields' => 'status_code'])->json('status_code');
+            if ($state === 'FINISHED' || ($state === '' && ! $clip)) {
+                $published = self::api()->timeout(60)->post(self::graph($igId, 'media_publish'), ['creation_id' => $container]);
+                $id = (string) $published->json('id');
+                if (! $published->successful() || $id === '') throw new \RuntimeException('Instagram did not publish the story: ' . $why($published));
+
+                return [$id, self::api()->get(self::graph($id), ['fields' => 'permalink'])->json('permalink') ?: null];
+            }
+            if ($state === 'ERROR' || $state === 'EXPIRED') {
+                $row(['external_id' => null]);
+                throw new \RuntimeException('Instagram could not process the story. Try again.');
+            }
+            usleep(app()->runningUnitTests() ? 0 : 5000000);
+        }
+
+        throw new StillProcessing('Instagram is still preparing the story. It carries on from here — press again in a minute if this page has not finished it.');
     }
 
     /** The draft is "posted" once it is up everywhere it could be posted from here. */
@@ -234,7 +393,48 @@ class Publisher
     /** The clip uploaded to the Page as a video, with the caption as its description. */
     private static function reelToFacebook(ContentItem $item, string $text): array
     {
-        return self::videoToFacebook((string) $item->video_url, $text);
+        return self::reelToFacebookPage((string) $item->video_url, $text);
+    }
+
+    /**
+     * A VERTICAL clip goes up as a Facebook REEL, not as a feed video: a 9:16 clip posted to
+     * `/videos` sits in the feed between two black bars on a computer (the owner's screenshot,
+     * Dec 2026); as a Reel it plays full-screen and is shown in the Reels tab. Meta's Reels
+     * Publishing API: start → the bytes to rupload → finish with `video_state=PUBLISHED`
+     * (9:16, 3–90 s, at least 540×960 — ours are 720×1280). If the Reel can't be STARTED or
+     * uploaded, nothing is up yet, so it falls back to an ordinary video post; a refusal at
+     * the last step is a failure and is said (falling back there could post it twice).
+     *
+     * @return array{0: string, 1: string}
+     */
+    public static function reelToFacebookPage(string $videoUrl, string $text): array
+    {
+        $page = (string) config('services.meta_social.page_id');
+        $pageToken = self::api()->get(self::graph($page), ['fields' => 'access_token'])->json('access_token');
+        if (! $pageToken) throw new \RuntimeException('The token cannot post to this Page. It needs the Page assigned to it and the pages_manage_posts permission.');
+        $bytes = Media::get($videoUrl);
+        if (! $bytes) throw new \RuntimeException('The video could not be read.');
+
+        try {
+            $start = Http::timeout(30)->connectTimeout(5)->acceptJson()->post(self::graph($page, 'video_reels'), ['upload_phase' => 'start', 'access_token' => $pageToken]);
+            $videoId = (string) $start->json('video_id');
+            $uploadUrl = (string) $start->json('upload_url');
+            if (! $start->successful() || $videoId === '' || ! str_starts_with($uploadUrl, 'https://rupload.facebook.com/')) throw new \RuntimeException((string) ($start->json('error.message') ?: 'HTTP ' . $start->status()));
+            $up = Http::timeout(90)->connectTimeout(5)->acceptJson()
+                ->withHeaders(['Authorization' => 'OAuth ' . $pageToken, 'offset' => '0', 'file_size' => (string) strlen($bytes)])
+                ->withBody($bytes, 'application/octet-stream')->post($uploadUrl);
+            if (! $up->successful() || ! $up->json('success')) throw new \RuntimeException((string) ($up->json('error.message') ?: 'HTTP ' . $up->status()));
+        } catch (\Throwable $e) {
+            Log::info('[agents] not a Reel this time — posted as a video', ['why' => self::scrub($e->getMessage())]);
+
+            return self::videoToFacebook($videoUrl, $text);
+        }
+        $done = Http::timeout(30)->connectTimeout(5)->acceptJson()->post(self::graph($page, 'video_reels'), [
+            'upload_phase' => 'finish', 'video_id' => $videoId, 'video_state' => 'PUBLISHED', 'description' => $text, 'is_ai_generated' => 'true', 'access_token' => $pageToken,
+        ]);
+        if (! $done->successful() || ! $done->json('success')) throw new \RuntimeException('Facebook did not publish the reel: ' . ($done->json('error.error_user_msg') ?: $done->json('error.message') ?: 'HTTP ' . $done->status()));
+
+        return [$videoId, 'https://www.facebook.com/reel/' . $videoId];
     }
 
     /** Any clip of ours (a draft's reel, a tutorial) onto the Page, as bytes. @return array{0: string, 1: string} */
