@@ -121,6 +121,39 @@ class WhatsAppTest extends TestCase
     }
 
     #[Test]
+    public function a_link_to_a_page_the_shop_does_not_have_is_put_right_before_it_is_sent(): void
+    {
+        // The owner's screenshot: a would-be seller was sent to /shops/affiliate/apply — "page not found".
+        $this->assertSame('Apply here: https://shop.test/affiliate/apply', WhatsApp::reply('Apply here: https://shop.test/shops/affiliate/apply'));
+        $this->assertSame('Apply at https://shop.test/affiliate/apply.', WhatsApp::reply('Apply at /affiliate/apply.'));
+        $this->assertSame('See https://shop.test for more.', WhatsApp::reply('See https://shop.test/our-story for more.'));
+        // Real addresses are left exactly as they are.
+        foreach (['https://shop.test/shop/series/ABC123', 'https://shop.test/shop/linen-dress?size=M', 'https://shop.test/account/signup', 'https://shop.test/@rudo', 'https://other.test/shops/x'] as $ok) {
+            $this->assertSame($ok, WhatsApp::reply($ok));
+        }
+    }
+
+    #[Test]
+    public function someone_who_tapped_an_advert_is_answered_about_the_advert(): void
+    {
+        $this->fakeBoth('You can sell your own stock in your BLESSLUXE shop.');
+        $payload = $this->inbound('Hello! Can I get more info on this?');
+        $payload['entry'][0]['changes'][0]['value']['messages'][0]['referral'] = [
+            'source_type' => 'ad', 'source_url' => 'https://instagram.com/p/x', 'headline' => 'Bless-Luxe', 'body' => 'Got your own stock? Sell it in your BLESSLUXE shop.',
+        ];
+        $this->deliver($payload)->assertOk();
+
+        // The team sees where they came from, and so does LUXE — now and later in the chat.
+        $this->assertStringContainsString('Got your own stock?', (string) DB::table('whatsapp_messages')->where('direction', 'in')->value('body'));
+        $asked = collect(Http::recorded())->map(fn ($pair) => $pair[0])->first(fn (Sent $r) => str_contains($r->url(), 'generativelanguage'));
+        $asked = json_encode($asked?->data(), JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+        $this->assertStringContainsString('Got your own stock? Sell it in your BLESSLUXE shop.', $asked);
+        $this->assertStringContainsString('POTENTIAL CUSTOMER OR SELLER', $asked);
+        $this->assertStringContainsString('https://shop.test/account/signup', $asked);
+        $this->assertCount(1, $this->sent());
+    }
+
+    #[Test]
     public function luxe_is_offered_no_bag_or_wishlist_tools_on_whatsapp(): void
     {
         $this->fakeBoth();

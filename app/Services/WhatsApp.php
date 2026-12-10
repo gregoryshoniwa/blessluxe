@@ -342,9 +342,13 @@ class WhatsApp
                     // A file they sent: Meta gives a handle, the bytes are fetched afterwards (see handle()).
                     $mediaId = in_array($type, ['image', 'video', 'document', 'audio', 'sticker'], true) ? (string) ($m[$type]['id'] ?? '') : '';
                     $kind = $type === 'image' ? 'image' : ($text !== '' ? 'text' : 'other');
+                    // They tapped one of our adverts: Meta says which. Kept with the message, so the team
+                    // and LUXE both know what "more info on this" is about — now and later in the chat.
+                    $ad = self::advert($m['referral'] ?? null);
+                    $kept = $text !== '' && $ad !== '' ? $text . "\n\n[Came from our advert: “{$ad}”]" : $text;
                     $inserted = DB::table('whatsapp_messages')->insertOrIgnore([
                         'id' => (string) Str::ulid(), 'phone' => $phone, 'direction' => 'in', 'wa_message_id' => $waId,
-                        'kind' => $kind, 'body' => $text !== '' ? Str::limit($text, 4000, '') : ($kind === 'image' ? null : "[$type]"),
+                        'kind' => $kind, 'body' => $kept !== '' ? Str::limit($kept, 4000, '') : ($kind === 'image' ? null : "[$type]"),
                         'media_id' => $mediaId ?: null, 'media_mime' => $mediaId ? Str::limit((string) ($m[$type]['mime_type'] ?? ''), 80, '') : null,
                         'status' => 'received', 'created_at' => now(), 'updated_at' => now(),
                     ]);
@@ -352,7 +356,7 @@ class WhatsApp
 
                     self::touch($phone, $kind === 'image' ? '📷 ' . ($text ?: 'Photo') : ($text ?: "[$type]"), true, Str::limit($names[$m['from']] ?? '', 120, ''));
 
-                    $fresh[] = ['id' => $waId, 'phone' => $phone, 'type' => $type, 'text' => $text, 'media_id' => $kind === 'image' ? $mediaId : ''];
+                    $fresh[] = ['id' => $waId, 'phone' => $phone, 'type' => $type, 'text' => $text, 'media_id' => $kind === 'image' ? $mediaId : '', 'ad' => $ad];
                 }
 
                 // sent → delivered → read, never backwards; "failed" carries Meta's reason.
@@ -412,7 +416,10 @@ class WhatsApp
                 'history'        => self::history($phone, $m['id']),
                 'note'           => self::luxeNote(),
             ]);
-            $result = app(ShoppingAgent::class)->processInput($m['text'], $context);
+            // The advert's words go in with the message: "more info on this" means the advert.
+            $said = empty($m['ad']) ? $m['text']
+                : "[They tapped one of BLESSLUXE's adverts on Facebook or Instagram, and WhatsApp wrote this first message for them. The advert said: “{$m['ad']}”. \"This\" is what the advert is about — answer about it.]\n" . $m['text'];
+            $result = app(ShoppingAgent::class)->processInput($said, $context);
             self::text($phone, self::reply((string) $result['text'], $result['products'] ?? []));
         } catch (\Throwable $e) {
             Log::warning('[whatsapp] LUXE could not answer', ['error' => self::scrub($e->getMessage())]);
@@ -420,15 +427,32 @@ class WhatsApp
         }
     }
 
+    /** What an advert they tapped said (Meta's `referral`): its headline and words, as plain text. */
+    private static function advert(mixed $referral): string
+    {
+        if (! is_array($referral)) return '';
+        $parts = array_filter(array_map(fn ($k) => trim(preg_replace('/\s+/u', ' ', strip_tags((string) ($referral[$k] ?? '')))), ['headline', 'body']));
+
+        return Str::limit(str_replace(['“', '”', '[', ']'], ['"', '"', '(', ')'], implode(' — ', array_unique($parts))), 500, '…');
+    }
+
     /** What LUXE is told about where she is. Added to her usual prompt. */
     private static function luxeNote(): string
     {
         $base = self::link('');
+        $sell = \App\Services\SiteLinks::shows('affiliate');
+        $what = 'BLESSLUXE sells fashion online in Zimbabwe — single pieces, and series (group buys: one size each, at the group\'s price)'
+            . ($sell ? '; and anyone who wants to sell can apply for their own BLESSLUXE shop as an affiliate' : '');
+        $invite = "a free account at {$base}/account/signup if they are here to shop"
+            . ($sell ? ", or the affiliate application at {$base}/affiliate/apply if they want to sell" : '');
 
         return "## YOU ARE ON WHATSAPP (this overrides anything above that assumes the website)\n"
             . "- Write like a WhatsApp message: a few short lines. No headings, no tables. Bold is *one asterisk each side*.\n"
             . "- You cannot see or change a bag, a wishlist or a discount from here, and nobody is signed in. To buy, give the link and they finish on the site.\n"
             . "- Always write links in full: a piece is {$base}/shop/{handle}, a series is {$base}/shop/series/{code}, all series are at {$base}/shop/series.\n"
+            . "- Every address in HOW BLESSLUXE WORKS is a path on this site: write it as {$base} followed by the path EXACTLY as given there — {$base}/account/signup, {$base}/affiliate/apply. Never invent, guess or change an address; if you don't have one for something, give {$base} itself.\n"
+            . "- EVERYONE WHO WRITES HERE IS A POTENTIAL CUSTOMER OR SELLER — never answer as if you don't know why they came. Most arrive from our adverts on Facebook and Instagram with a message WhatsApp wrote for them (\"Hello! Can I get more info on this?\"). When the advert's words are given with the message, \"this\" is the advert: answer about exactly that, straight away. When they are not, do NOT reply only \"which piece do you mean?\" — say in two short lines what we are ({$what}), give {$base}/shop/series and {$base}/shop, and then ask what they are after.\n"
+            . "- In a FIRST conversation (and whenever they came from an advert), end that first answer by inviting them, once: {$invite}. One line, with the link. After that, bring it up again only when it fits what they ask, and never make help depend on it.\n"
             . "- For an order, ask for the order number. It can only be looked up from the WhatsApp number that was given at checkout; anyone can follow a parcel at {$base}/track.\n"
             . "- If they ask for a person, are upset, or have a payment, refund or delivery problem you cannot settle, call ask_for_person and tell them the team will reply in this chat.\n"
             . "- You know who you are talking to by their number (see WHO THIS IS): use their name, and don't re-introduce yourself to someone who has written before.\n"
@@ -463,6 +487,28 @@ class WhatsApp
             ->reverse()->map(fn ($r) => ['role' => $r->direction === 'in' ? 'user' : 'assistant', 'content' => (string) $r->body])->values()->all();
     }
 
+    /** The first step of every address the shop really has. */
+    private const PAGES = 'shop|track|contact|help|gift-voucher|account|faq|affiliate|terms|privacy|fitting-room|showroom|hive|wishlist|cart|checkout';
+
+    /**
+     * A link to our own site that leads nowhere is put right before it is sent:
+     * she once wrote /shops/affiliate/apply and a would-be seller met "page not
+     * found". If a real address is inside the one she wrote, that is used;
+     * otherwise the link becomes the home page — never a 404.
+     */
+    public static function mendLinks(string $text): string
+    {
+        $host = preg_quote((string) preg_replace('/^www\./', '', (string) parse_url(self::link(''), PHP_URL_HOST)), '~');
+        if ($host === '') return $text;
+
+        return (string) preg_replace_callback('~((?:https?://)?(?:www\.)?' . $host . ')(/[\w\-/@?=&%.]*[\w/])~i', function ($m) {
+            if (preg_match('~^/(?:(?:' . self::PAGES . ')(?=[/?]|$)|@)~', $m[2])) return $m[0];
+            if (preg_match('~/(?:' . self::PAGES . ')(?=[/?]|$).*$~', $m[2], $real)) return $m[1] . $real[0];
+
+            return $m[1];
+        }, $text);
+    }
+
     /** LUXE writes for the website widget; WhatsApp reads plain text. Pieces she found become links. */
     public static function reply(string $text, array $products = []): string
     {
@@ -470,8 +516,8 @@ class WhatsApp
         $text = preg_replace('/\[([^\]]+)\]\(([^)\s]+)\)/', '$1: $2', $text);          // [label](url) → label: url
         $text = preg_replace('/\*\*(.+?)\*\*/s', '*$1*', $text);                        // **bold** → *bold*
         $text = preg_replace('/^#{1,6}\s*(.+)$/m', '*$1*', $text);                      // # Heading → *Heading*
-        $text = preg_replace('~(?<![\w:/.])(/(?:shop|track|contact|help|gift-voucher|account|faq)\b[\w\-/?=&%.]*)~', $base . '$1', $text);
-        $text = trim($text);
+        $text = preg_replace('~(?<![\w:/.])(/(?:' . self::PAGES . ')\b[\w\-/?=&%.]*)~', $base . '$1', $text);
+        $text = trim(self::mendLinks($text));
 
         // Pieces she found are added as links ONLY when she wrote no link to a piece or a series herself:
         // tacked on regardless, three suits once followed an answer about women's wear.

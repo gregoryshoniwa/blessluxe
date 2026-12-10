@@ -102,9 +102,23 @@ class Guard
             }
         }
 
+        // Said WHERE: the page shows one version at a time, and a flag about words that aren't on screen reads as a mistake.
         $promised = [];
-        foreach (self::PROMISES as $phrase => $what) if (str_contains($lower, $phrase)) $promised[$what] = true;
-        foreach (array_keys($promised) as $what) $issues[] = "Promises {$what}, which the shop doesn't offer as a rule. Remove it unless it is true for this post.";
+        foreach (self::parts($item) as $where => $part) {
+            $part = Str::lower($part);
+            foreach (self::PROMISES as $phrase => $what) {
+                if (! str_contains($part, $phrase)) continue;
+                // A series that doesn't fill DOES give the money back — as credit or a voucher. Saying so is the rule, not a promise.
+                if ($phrase === 'money back' && $item->subject_type === 'series' && self::moneyBackAsCredit($part)) continue;
+                $promised[$what][$where] = true;
+            }
+        }
+        foreach ($promised as $what => $places) {
+            $in = implode(', ', array_keys($places));
+            $issues[] = $what === 'a money-back promise' && $item->subject_type === 'series'
+                ? "Says \"money back\" ({$in}). A series that doesn't fill comes back as BLESSLUXE credit or a voucher — say that, in the same sentence."
+                : "Promises {$what}, which the shop doesn't offer as a rule. Remove it unless it is true for this post. (Found in: {$in}.)";
+        }
 
         if (preg_match('/\bbli[tz]{1,2}s?\b/i', $text)) $issues[] = 'Uses the old name for the loyalty points. They are called Bees.';
         if (count((array) $item->hashtags) > 30) $issues[] = 'More than 30 hashtags — Instagram refuses that.';
@@ -118,6 +132,27 @@ class Guard
         }
 
         return $issues;
+    }
+
+    /** Every text a draft carries, by the name the page gives it. */
+    private static function parts(ContentItem $item): array
+    {
+        $parts = ['the main caption' => (string) $item->caption];
+        foreach ((array) $item->variants as $platform => $text) if (is_string($text)) $parts['the ' . Str::headline((string) $platform) . ' text'] = (string) $text;
+        $parts["the reel's voice-over"] = (string) $item->reel_script;
+        $parts['the influencer line'] = (string) $item->reel_talk;
+
+        return array_filter($parts, fn ($t) => trim($t) !== '');
+    }
+
+    /** Is every "money back" in a sentence that also says credit or a voucher? */
+    private static function moneyBackAsCredit(string $lower): bool
+    {
+        foreach (preg_split('/(?<=[.!?\n])\s*/', $lower) ?: [] as $sentence) {
+            if (str_contains($sentence, 'money back') && ! preg_match('/\b(credit|voucher)\b/', $sentence)) return false;
+        }
+
+        return true;
     }
 
     private static function system(bool $withPictures): string

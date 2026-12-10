@@ -53,6 +53,8 @@ const routes = [
     { path: '/affiliate/apply',      name: 'affiliate-apply',   component: () => import('./pages/AffiliateApply.vue'), meta: { crumbs: [{ label: 'Affiliates', to: '/affiliate' }, { label: 'Apply' }] } },
     { path: '/affiliate/shop/:code', name: 'affiliate-shop', component: () => import('./pages/AffiliateShop.vue'), meta: { crumbs: false } },
     { path: '/affiliate/:code/dashboard', name: 'affiliate-dashboard', component: () => import('./pages/AffiliateDashboard.vue'), meta: { crumbs: [{ label: 'Affiliates', to: '/affiliate' }, { label: 'Dashboard' }] } },
+    // LUXE once sent people to /shops/affiliate/apply — those messages are still in their chats.
+    { path: '/shops/:rest(.*)*', redirect: (to) => ({ path: '/' + [].concat(to.params.rest || []).join('/'), query: to.query }) },
     { path: '/:pathMatch(.*)*', name: 'not-found', component: () => import('./pages/NotFound.vue'), meta: { crumbs: false } },
 ];
 

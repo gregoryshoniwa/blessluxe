@@ -964,6 +964,30 @@ class AgentsTest extends TestCase
     }
 
     #[Test]
+    public function money_back_as_credit_is_a_series_own_rule_and_a_flag_says_where_the_words_are(): void
+    {
+        $item = $this->approved();
+        $money = fn (array $fill) => array_values(array_filter(
+            \App\Services\Agents\Guard::rules(tap($item->fresh())->forceFill($fill + ['caption' => 'A set for the weekend.', 'variants' => []])),
+            fn ($i) => str_contains(strtolower($i), 'money')));
+
+        // The owner's screenshot: flagged on the TikTok tab, where the words were not — they were in another version.
+        $found = $money(['variants' => ['tiktok' => 'Clean weekend style.', 'facebook' => 'Money back if it does not suit you.']]);
+        $this->assertCount(1, $found);
+        $this->assertStringContainsString('the Facebook text', $found[0]);
+        $this->assertStringNotContainsString('Tiktok', $found[0]);
+
+        // A series really does give the money back, as credit or a voucher: saying so is not a promise.
+        $series = ['subject_type' => 'series'];
+        $this->assertSame([], $money($series + ['reel_script' => 'If it does not fill, you get your money back as BLESSLUXE credit or a voucher.']));
+        // Without those words it reads as cash back, which the shop does not do — and the flag says what to write.
+        $bare = $money($series + ['reel_script' => 'If it does not fill, you get your money back.']);
+        $this->assertCount(1, $bare);
+        $this->assertStringContainsString("the reel's voice-over", $bare[0]);
+        $this->assertStringContainsString('credit or a voucher', $bare[0]);
+    }
+
+    #[Test]
     public function every_post_ends_with_the_shops_whatsapp_when_a_number_is_set(): void
     {
         $item = $this->approved();
