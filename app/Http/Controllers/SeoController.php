@@ -22,10 +22,10 @@ class SeoController extends Controller
 {
     /** Static page meta — title + description for the SPA's main routes. */
     private const STATIC_META = [
-        ''            => ['BLESSLUXE — Luxury Atelier', 'Curated drops, group buys and Bees loyalty for the BLESSLUXE woman.'],
+        ''            => ['BLESSLUXE — Luxury Atelier', 'Fashion for women, men and children in Zimbabwe — single pieces and series (group buys), with Bees rewards.'],
         'shop'        => ['Shop — BLESSLUXE',           'Browse the latest BLESSLUXE arrivals across dresses, tops, bags and more.'],
         'help/returns' => ['Returns — BLESSLUXE',       'Unworn, tags on, within 30 days — and you can start it yourself from your account.'],
-        'contact'      => ['Contact — BLESSLUXE',       'WhatsApp, email or phone. We reply within one working day.'],
+        'contact'      => ['Contact — BLESSLUXE',       'WhatsApp, email or phone. LUXE answers at once; a person replies within the hour, 8am to 8pm.'],
         'privacy'      => ['Privacy Policy — BLESSLUXE', 'What we collect, why, who handles it for us, and the rights you have over it.'],
         'terms'        => ['Terms & Conditions — BLESSLUXE', 'The agreement between us: prices, delivery, returns, series, Bees and the Hive.'],
         'shop/series' => ['Series — BLESSLUXE',         'Curated group buys. Claim your size before the series fills.'],
@@ -135,7 +135,7 @@ class SeoController extends Controller
         $base = rtrim(config('app.url', url('/')), '/');
         $defaults = [
             'title'        => 'BLESSLUXE — Luxury Atelier',
-            'description'  => 'Curated luxury women\'s fashion. Drops, group buys and Bees loyalty.',
+            'description'  => 'Fashion for women, men and children in Zimbabwe — single pieces and series (group buys), with Bees rewards.',
             // A made share card (public/share.jpg, 1200x630): the gold logo on black, small enough
             // that WhatsApp's SQUARE crop still holds all of it. logo.png is wide and transparent,
             // so WhatsApp showed a blurry slice of the lettering.

@@ -28,7 +28,7 @@
                         </p>
                     @endif
                     <p style="line-height:1.6;color:#444;margin:0 0 16px;">
-                        Funds will appear on your original payment method within 3–7 business days, depending on your bank or wallet.
+                        Funds return to your original payment method, usually within a few working days — your bank or mobile money provider decides how quickly.
                     </p>
                     <p style="font-size:13px;line-height:1.5;color:#666;margin:0;">
                         Questions about this refund? Reach out to <a href="mailto:info@blessluxe.com" style="color:#B8860B;">info@blessluxe.com</a>.

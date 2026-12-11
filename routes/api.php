@@ -578,6 +578,25 @@ Route::middleware('web')->prefix('admin')->group(function () {
         Route::delete('/agents/youtube',           [\App\Http\Controllers\Api\Admin\AdminYouTubeController::class, 'disconnect']);
         Route::post  ('/agents/items/{id}/youtube', [\App\Http\Controllers\Api\Admin\AdminYouTubeController::class, 'postReel'])->middleware('throttle:10,1');
 
+        // The War Room: the owner's AI staff — talk, proposals, hiring. They advise; they never act on the shop.
+        Route::get ('/war-room',                          [\App\Http\Controllers\Api\Admin\AdminWarRoomController::class, 'show']);
+        Route::put ('/war-room',                          [\App\Http\Controllers\Api\Admin\AdminWarRoomController::class, 'update']);
+        Route::post('/war-room/staff',                    [\App\Http\Controllers\Api\Admin\AdminWarRoomController::class, 'hire']);
+        Route::put ('/war-room/staff/{id}',               [\App\Http\Controllers\Api\Admin\AdminWarRoomController::class, 'staff']);
+        Route::get ('/war-room/thread',                   [\App\Http\Controllers\Api\Admin\AdminWarRoomController::class, 'thread']);
+        Route::post('/war-room/say',                      [\App\Http\Controllers\Api\Admin\AdminWarRoomController::class, 'say'])->middleware('throttle:30,1');
+        Route::post('/war-room/answer',                   [\App\Http\Controllers\Api\Admin\AdminWarRoomController::class, 'answer'])->middleware('throttle:60,1');
+        Route::get ('/war-room/proposals',                [\App\Http\Controllers\Api\Admin\AdminWarRoomController::class, 'proposals']);
+        Route::get ('/war-room/proposals/{id}',           [\App\Http\Controllers\Api\Admin\AdminWarRoomController::class, 'proposal']);
+        Route::post('/war-room/staff/{id}/propose',       [\App\Http\Controllers\Api\Admin\AdminWarRoomController::class, 'propose'])->middleware('throttle:20,1');
+        Route::post('/war-room/staff/{id}/sit',           [\App\Http\Controllers\Api\Admin\AdminWarRoomController::class, 'sit'])->middleware('throttle:40,1');
+        Route::post('/war-room/proposals/{id}/picture',   [\App\Http\Controllers\Api\Admin\AdminWarRoomController::class, 'picture'])->middleware('throttle:15,1');
+        Route::post('/war-room/proposals/{id}/decide',    [\App\Http\Controllers\Api\Admin\AdminWarRoomController::class, 'decide']);
+        Route::post('/war-room/proposals/{id}/tick',      [\App\Http\Controllers\Api\Admin\AdminWarRoomController::class, 'tick']);
+        Route::post('/war-room/proposals/{id}/keep',      [\App\Http\Controllers\Api\Admin\AdminWarRoomController::class, 'keep']);
+        Route::post('/war-room/sitting',                  [\App\Http\Controllers\Api\Admin\AdminWarRoomController::class, 'sitting']);
+        Route::post('/war-room/sitting/close',            [\App\Http\Controllers\Api\Admin\AdminWarRoomController::class, 'close'])->middleware('throttle:6,1');
+
         // The marketing agents: the switch, the budget and the drafts waiting for a person.
         Route::get ('/agents',                     [\App\Http\Controllers\Api\Admin\AdminAgentsController::class, 'show']);
         Route::put ('/agents',                     [\App\Http\Controllers\Api\Admin\AdminAgentsController::class, 'update']);

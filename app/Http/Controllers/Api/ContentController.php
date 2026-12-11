@@ -65,8 +65,9 @@ class ContentController extends Controller
     {
         $rows = DB::table('faqs')
             ->where('is_active', true)
-            ->orderBy('category')
+            // Categories appear in the order of their first question (Buying before Bees), not by alphabet.
             ->orderBy('sort_order')
+            ->orderBy('category')
             ->get(['id', 'question', 'answer', 'category', 'sort_order']);
 
         $byCategory = $rows->groupBy(fn ($r) => $r->category ?: 'General')

@@ -117,7 +117,7 @@ class AdminAiController extends Controller
             'bullets'  => ['nullable', 'array'],
             'tone'     => ['nullable', 'string', 'max:80'],
         ]);
-        $system = "You are a senior copywriter for BLESSLUXE, a luxury women's fashion brand. Write concise, sensual, evocative product descriptions in 70-120 words. No bullet lists, no hype words like 'amazing'. Speak to a customer who appreciates craft and quiet luxury.";
+        $system = "You are a senior copywriter for BLESSLUXE, a luxury fashion house for women, men and children. Write concise, sensual, evocative product descriptions in 70-120 words. No bullet lists, no hype words like 'amazing'. Speak to a customer who appreciates craft and quiet luxury.";
         $user = "Product: {$data['title']}\n" .
             (! empty($data['subtitle']) ? "Subtitle: {$data['subtitle']}\n" : '') .
             (! empty($data['bullets']) ? "Notes:\n  - " . implode("\n  - ", $data['bullets']) . "\n" : '') .

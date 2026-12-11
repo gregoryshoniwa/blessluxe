@@ -65,7 +65,7 @@ export default {
                         <span class="font-display text-base group-open:text-gold transition-colors">Who can apply?</span>
                         <span class="text-gold-dark text-xl group-open:rotate-45 transition-transform">+</span>
                     </summary>
-                    <p class="text-sm text-black/65 mt-3 leading-relaxed">Anyone with an active audience — stylists, content creators, friends-of-the-brand. We review every application within a couple of business days.</p>
+                    <p class="text-sm text-black/65 mt-3 leading-relaxed">Anyone with an active audience — stylists, content creators, friends-of-the-brand. We review every application within two working days.</p>
                 </details>
                 <details class="border-b border-gold/15 py-3 group">
                     <summary class="cursor-pointer flex items-center justify-between list-none">

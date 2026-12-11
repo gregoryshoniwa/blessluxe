@@ -6,18 +6,18 @@ use App\Services\AI\AgentContext;
 
 class ApplyDiscountTool extends AiTool
 {
-    private const CODES = [
-        'WELCOME10' => ['type' => 'percent', 'value' => 10, 'description' => '10% off your first order'],
-        'LUXE20'    => ['type' => 'percent', 'value' => 20, 'min_order' => 15000, 'description' => '20% off orders over $150'],
-        'FREESHIP'  => ['type' => 'fixed',   'value' => 0,  'description' => 'Free shipping on all orders'],
-        'SAVE25'    => ['type' => 'fixed',   'value' => 2500, 'min_order' => 10000, 'description' => '$25 off orders over $100'],
-    ];
-
+    /**
+     * The shop has NO promo codes. This tool once held four made-up ones (WELCOME10,
+     * FREESHIP…) and told LUXE a code was "applied" while the checkout took nothing
+     * off — a promise the till didn't keep. It stays one of the 12 tools so LUXE has
+     * a truthful answer when a shopper asks about a code; if real codes are ever
+     * built, they are read from the database here and honoured in payments/initiate.
+     */
     public function definition(): array
     {
         return [
             'name' => 'apply_discount',
-            'description' => 'Validate or apply a promo code to the cart.',
+            'description' => 'Check a promo code a shopper mentions. The shop has no promo codes at the moment — this says so.',
             'parameters' => [
                 'type' => 'object',
                 'properties' => [
@@ -32,27 +32,8 @@ class ApplyDiscountTool extends AiTool
     public function execute(array $params, AgentContext $context): array
     {
         $code = strtoupper(trim((string) ($params['code'] ?? '')));
-        $action = (string) ($params['action'] ?? 'apply');
-        if ($action === 'remove') {
-            return $this->ok(['removed' => $code]);
-        }
-        if (! isset(self::CODES[$code])) {
-            return $this->fail("Code {$code} is not valid.");
-        }
-        $info = self::CODES[$code];
 
-        // Compute cart total to validate min_order.
-        $cartTotal = 0;
-        if ($context->cart) {
-            $cartTotal = (int) $context->cart->lineItems()->sum(\DB::raw('unit_price * quantity'));
-        }
-        if (! empty($info['min_order']) && $cartTotal < $info['min_order']) {
-            return $this->fail("Code {$code} needs a minimum order of $" . number_format($info['min_order']/100, 2) . '.');
-        }
-        return $this->ok([
-            'code'        => $code,
-            'description' => $info['description'],
-            'applied'     => $action === 'apply',
-        ]);
+        return $this->fail("BLESSLUXE has no promo codes at the moment" . ($code !== '' ? ", so {$code} can't be used" : '')
+            . '. Say so plainly and never promise a discount. What does lower a price: Bees an account holder has earned (spent at checkout), and joining a series, which is priced below a single piece.');
     }
 }

@@ -25,6 +25,7 @@ export default {
                     title: 'Quick',
                     items: [
                         { to: '/admin/quick', label: 'Quick process' },
+                        { to: '/admin/war-room', label: 'War Room' },
                     ],
                 },
                 {

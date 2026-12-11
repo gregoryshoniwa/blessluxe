@@ -58,7 +58,7 @@ export default {
                         class="h-12 w-auto brightness-0 invert mb-6"
                     />
                     <p class="text-white/70 text-sm leading-relaxed mb-6">
-                        Curating luxury fashion for the modern woman. Embrace elegance,
+                        Luxury fashion for women, men and children. Embrace elegance,
                         embody confidence, experience BLESSLUXE.
                     </p>
                     <div class="flex gap-3">

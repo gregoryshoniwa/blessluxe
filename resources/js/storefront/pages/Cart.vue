@@ -1,20 +1,17 @@
 <script>
 import { api } from '../../lib/api.js';
 import { toast } from '../../lib/dialog.js';
-import { Minus, Plus, Trash2, ArrowRight, Tag, Lock, Truck, RotateCw, Heart } from 'lucide-vue-next';
+import { Minus, Plus, Trash2, ArrowRight, Lock, Truck, RotateCw, Heart } from 'lucide-vue-next';
 
 export default {
     name: 'CartPage',
-    components: { Minus, Plus, Trash2, ArrowRight, Tag, Lock, Truck, RotateCw, Heart },
+    components: { Minus, Plus, Trash2, ArrowRight, Lock, Truck, RotateCw, Heart },
     data() {
         return {
             cart: null,
             loading: true,
             hasCustomer: null,           // null = checking, true/false = result
             updating: {},
-            promoCode: '',
-            promoApplied: false,
-            promoError: '',
         };
     },
     computed: {
@@ -22,8 +19,9 @@ export default {
         isEmpty()  { return this.items.length === 0; },
         itemCount(){ return this.cart?.item_count || 0; },
         subtotal() { return (this.cart?.subtotal || 0) / 100; },
-        discount() { return this.promoApplied ? this.subtotal * 0.1 : 0; },
-        total()    { return Math.max(0, this.subtotal - this.discount); },
+        // What the checkout adds for bringing imported pieces in (read from each piece on the server).
+        shipping() { return (this.cart?.shipping?.charge || 0) / 100; },
+        total()    { return this.subtotal + this.shipping; },
         money()    { return (n) => `$${Number(n).toFixed(2)}`; },
     },
     mounted() {
@@ -62,14 +60,6 @@ export default {
                 window.dispatchEvent(new CustomEvent('blessluxe:cart-updated'));
             } finally {
                 this.updating[line.id] = false;
-            }
-        },
-        applyPromo() {
-            this.promoError = '';
-            if (this.promoCode.trim().toUpperCase() === 'WELCOME10') {
-                this.promoApplied = true;
-            } else {
-                this.promoError = 'That code isn’t valid.';
             }
         },
     },
@@ -223,57 +213,20 @@ export default {
                     <div class="bg-cream-dark/50 p-6 sticky top-24">
                         <h2 class="font-display text-lg tracking-widest uppercase mb-6">Order Summary</h2>
 
-                        <!-- Promo -->
-                        <div class="mb-6">
-                            <label class="text-sm font-medium mb-2 block">Promo Code</label>
-                            <div class="flex gap-2">
-                                <div class="relative flex-1">
-                                    <Tag class="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-black/40" />
-                                    <input
-                                        v-model="promoCode"
-                                        type="text"
-                                        placeholder="Enter code"
-                                        :disabled="promoApplied"
-                                        :class="[
-                                            'w-full pl-10 pr-4 py-2.5 border border-black/20 bg-white text-sm focus:outline-none focus:border-gold',
-                                            promoApplied && 'bg-emerald-50 border-emerald-500',
-                                        ]"
-                                    />
-                                </div>
-                                <button
-                                    @click="applyPromo"
-                                    :disabled="promoApplied || !promoCode"
-                                    :class="[
-                                        'px-4 py-2 text-sm font-semibold transition-colors',
-                                        promoApplied
-                                            ? 'bg-emerald-500 text-white'
-                                            : 'bg-black text-white hover:bg-black/80 disabled:opacity-50',
-                                    ]"
-                                >
-                                    {{ promoApplied ? '✓ Applied' : 'Apply' }}
-                                </button>
-                            </div>
-                            <p v-if="promoApplied" class="text-xs text-emerald-600 mt-1">10% discount applied!</p>
-                            <p v-else-if="promoError" class="text-xs text-red-600 mt-1">{{ promoError }}</p>
-                            <p v-else class="text-[10px] tracking-widest uppercase text-black/40 mt-1">
-                                Try <span class="font-mono">WELCOME10</span>
-                            </p>
-                        </div>
-
                         <!-- Totals -->
                         <div class="space-y-3 text-sm border-t border-gold/20 pt-4">
                             <div class="flex justify-between">
                                 <span class="text-black/60">Subtotal</span>
                                 <span>{{ money(subtotal) }}</span>
                             </div>
-                            <div v-if="promoApplied" class="flex justify-between text-emerald-600">
-                                <span>Discount (10%)</span>
-                                <span>-{{ money(discount) }}</span>
-                            </div>
                             <div class="flex justify-between">
                                 <span class="text-black/60">Shipping</span>
-                                <span class="text-emerald-600">Free</span>
+                                <!-- The same three answers the checkout gives: an amount, paid on collection, or none (already in Zimbabwe). Never "free". -->
+                                <span v-if="shipping">{{ money(shipping) }}</span>
+                                <span v-else-if="cart?.shipping?.on_collection" class="text-black/70">Paid on collection</span>
+                                <span v-else class="text-black/70">Nothing to pay</span>
                             </div>
+                            <p v-if="shipping && cart?.shipping?.on_collection" class="text-xs text-black/50 -mt-1">The shipping on the rest is paid on collection.</p>
                             <div class="flex justify-between pt-3 border-t border-gold/20 text-base font-semibold">
                                 <span>Total</span>
                                 <span>{{ money(total) }}</span>

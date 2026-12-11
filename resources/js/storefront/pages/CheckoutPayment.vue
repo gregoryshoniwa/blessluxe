@@ -529,7 +529,7 @@ export default {
                                 <!-- An imported piece's shipping is paid when it is collected; a piece already here has none. -->
                                 <span v-if="shippingCents">{{ money(shippingCents) }}</span>
                                 <span v-else-if="cart?.shipping?.on_collection" class="text-black/70">Paid on collection</span>
-                                <span v-else class="text-emerald-600">Free</span>
+                                <span v-else class="text-black/70">Nothing to pay</span>
                             </div>
                             <p v-if="shippingCents" class="text-xs text-black/50 -mt-1">
                                 For bringing your {{ cart?.series_only ? 'series size' : 'imported pieces' }} in{{ cart?.shipping?.on_collection ? '; the shipping on the rest is paid on collection' : '' }}.

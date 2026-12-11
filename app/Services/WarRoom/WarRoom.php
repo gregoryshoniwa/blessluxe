@@ -1,0 +1,760 @@
+<?php
+
+namespace App\Services\WarRoom;
+
+use App\Models\AiUsageLog;
+use App\Services\Agents\OutOfBudget;
+use App\Services\AI\AiConfig;
+use App\Services\AI\Fal;
+use App\Services\AI\GeminiService;
+use App\Services\Media;
+use App\Services\Notifications;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
+
+/**
+ * The War Room (/admin/war-room): the owner's AI company. A roster of roles —
+ * marketing, creative, PR, sales and care, operations, finance — each an AI
+ * with a name, a brief, a model it really runs on and the shop's own figures
+ * to read (Desk). The owner talks to the room or to one of them, asks for a
+ * proposal, accepts or turns it down, hires and dismisses. Every morning they
+ * sit without the owner and leave proposals (and, from the designers, a
+ * picture) waiting.
+ *
+ * THE RULES THAT MAKE IT SAFE TO LEAVE RUNNING:
+ *
+ *  - THEY ADVISE, THEY DO NOT ACT. Nobody here can post, message a customer,
+ *    change a price, move an order or spend the shop's money. A proposal is
+ *    words (and maybe a picture) for a person to carry out. Never give this
+ *    class anything that posts, messages a customer or writes to the shop.
+ *  - NUMBERS COME FROM THE DESK, NEVER FROM THE MODEL. Each is told that a
+ *    figure not in its facts is not known, and to ask the owner instead.
+ *  - EVERY PAID CALL IS BUDGETED AND HAS AN OWNER. All spend goes to
+ *    ai_usage_logs under surface `war_room` with the staff member in `meta`;
+ *    that is their "salary". The month's cap is a hard stop.
+ *  - A DISMISSED MEMBER COSTS NOTHING. No call is ever made for someone fired.
+ *  - THEY ARE AI ROLES, NOT PEOPLE. Names and experience are invented and the
+ *    page says so; nothing they write is published as a person's words.
+ *  - OFF MEANS OFF. Ships off.
+ */
+class WarRoom
+{
+    public const KEY = 'war_room';
+    public const SURFACE = 'war_room';
+    public const TIMEZONE = 'Africa/Harare';
+    public const DIR = 'ai/war-room';
+    public const ROOM = 'room';
+
+    public const DEFAULTS = [
+        'enabled'     => false,
+        'monthly_cap' => 2000,   // cents: $20
+        'daily'       => true,   // the morning sitting, when the scheduler calls
+        'pictures'    => true,   // the designers attach a picture to their morning proposal
+        'focus'       => 'Get the first 100 sales.', // the owner's standing goal — every member is told it
+    ];
+
+    public const LIMITS = ['monthly_cap' => [0, 100000]];
+    public const MAX_STAFF = 30;
+
+    /** Held back before a call so the cap is never overshot by the call that crosses it. */
+    public const RESERVE_TEXT = 0.03;
+    public const RESERVE_IMAGE = 0.10;
+
+    /**
+     * The text models a member can run on (ids and prices read from Google's
+     * pages on 11 Dec 2026 — the prices themselves live on GeminiService).
+     * Dearer = better judgement; cheaper = fine for routine answers.
+     */
+    public const MODELS = [
+        'gemini-3.5-flash-lite' => ['name' => 'Gemini 3.5 Flash-Lite', 'for' => 'Routine answers — the cheapest'],
+        'gemini-3.8-flash'      => ['name' => 'Gemini 3.8 Flash',      'for' => 'Planning and writing'],
+        'gemini-4-hydrogen'     => ['name' => 'Gemini 4 Hydrogen',     'for' => 'Strategy and judgement'],
+        'gemini-4-neon'         => ['name' => 'Gemini 4 Neon',         'for' => 'The strongest here — and the dearest'],
+    ];
+
+    /** Who can make a picture, and what one costs (Google's price page; fal's model page). */
+    public const PICTURES = [
+        'google'   => ['name' => 'Nano Banana 2 (Google)', 'cost' => 0.07],
+        'seedream' => ['name' => 'Seedream 4.5 (fal.ai)', 'cost' => 0.04, 'endpoint' => 'fal-ai/bytedance/seedream/v4.5/text-to-image'],
+    ];
+
+    /** shape => [what it is for, Google's ratio, Seedream's size] */
+    public const SHAPES = [
+        'wide' => ['Website banner or page cover', '16:9', ['width' => 2560, 'height' => 1440]],
+        'post' => ['A post for the feed', '4:5', ['width' => 1920, 'height' => 2400]],
+        'tall' => ['A story or status', '9:16', ['width' => 1440, 'height' => 2560]],
+    ];
+
+    /** Rides on every picture, whatever was asked for. Mood pictures: the clothes are invented. */
+    private const PICTURE_HOUSE = 'Photorealistic luxury fashion campaign photograph for BLESSLUXE, an African fashion house in Zimbabwe. '
+        . 'Natural skin texture, real fabric, soft warm light; a cream, black and gold palette unless told otherwise. '
+        . 'No text, lettering, numbers, prices, logos, watermarks, borders or collage — one single photograph with calm space where words could later be placed. '
+        . 'Any person shown is an adult. Never show a child or a minor: for children\'s clothing show the garments on their own, beautifully styled. Never a real or recognisable person.';
+
+    /** How long a web request waits on fal before handing over to the page's polling. */
+    public const PICTURE_WAIT = 22;
+    public static ?int $pictureWait = null;
+
+    // ─── Settings ──────────────────────────────────────────────────
+
+    public static function settings(): array
+    {
+        $saved = json_decode((string) DB::table('settings')->where('key', self::KEY)->value('value'), true);
+        if (! is_array($saved)) {
+            $saved = self::DEFAULTS;
+            DB::table('settings')->updateOrInsert(['key' => self::KEY], ['value' => json_encode($saved), 'updated_at' => now()]);
+        }
+        $s = array_merge(self::DEFAULTS, array_intersect_key($saved, self::DEFAULTS));
+        foreach (['enabled', 'daily', 'pictures'] as $k) $s[$k] = (bool) $s[$k];
+        $s['monthly_cap'] = max(self::LIMITS['monthly_cap'][0], min(self::LIMITS['monthly_cap'][1], (int) $s['monthly_cap']));
+        $s['focus'] = Str::limit(trim(strip_tags((string) $s['focus'])), 600, '');
+
+        return $s;
+    }
+
+    public static function setConfig(array $patch): array
+    {
+        $next = array_merge(self::settings(), array_intersect_key($patch, self::DEFAULTS));
+        DB::table('settings')->updateOrInsert(['key' => self::KEY], ['value' => json_encode($next), 'updated_at' => now()]);
+
+        return self::settings();
+    }
+
+    /** The market brief: the owner's own text once they have saved one, the researched default until then. */
+    public static function brief(): string
+    {
+        $saved = trim((string) DB::table('settings')->where('key', self::KEY . '.brief')->value('value'));
+
+        return $saved !== '' ? $saved : Playbook::DEFAULT;
+    }
+
+    public static function setBrief(?string $text): void
+    {
+        DB::table('settings')->updateOrInsert(['key' => self::KEY . '.brief'], ['value' => Str::limit(trim(strip_tags((string) $text)), 12000, ''), 'updated_at' => now()]);
+    }
+
+    // ─── Money ─────────────────────────────────────────────────────
+
+    public static function spent(): float
+    {
+        return (float) DB::table('ai_usage_logs')->where('surface', self::SURFACE)->where('created_at', '>=', now()->startOfMonth())->sum('cost');
+    }
+
+    public static function left(): float
+    {
+        return max(0.0, self::settings()['monthly_cap'] / 100 - self::spent());
+    }
+
+    public static function requireBudget(float $reserve): void
+    {
+        if (self::left() < $reserve) throw new OutOfBudget('The War Room has reached this month\'s spending cap. Raise it in the room\'s settings to carry on.');
+    }
+
+    /**
+     * What each member cost: this month and last, from the ledger every AI call
+     * writes to. @return array<string, array{month: float, last: float, calls: int}>
+     */
+    public static function salaries(): array
+    {
+        $month = now()->startOfMonth();
+        $out = [];
+        // meta is JSON; summed here rather than in SQL so MySQL and the tests' SQLite agree.
+        foreach (DB::table('ai_usage_logs')->where('surface', self::SURFACE)->where('created_at', '>=', $month->copy()->subMonth())->get(['cost', 'meta', 'created_at']) as $r) {
+            $who = json_decode((string) $r->meta, true)['staff'] ?? '-';
+            $out[$who] ??= ['month' => 0.0, 'last' => 0.0, 'calls' => 0];
+            if ($r->created_at >= $month->toDateTimeString()) { $out[$who]['month'] += (float) $r->cost; $out[$who]['calls']++; }
+            else $out[$who]['last'] += (float) $r->cost;
+        }
+
+        return $out;
+    }
+
+    // ─── The staff ─────────────────────────────────────────────────
+
+    /** The built-in company, written down once. Someone dismissed stays dismissed. */
+    public static function seed(): void
+    {
+        $have = DB::table('war_room_staff')->whereNotNull('key')->pluck('key')->flip();
+        foreach (Roster::STAFF as $key => $r) {
+            if (isset($have[$key])) continue;
+            DB::table('war_room_staff')->insert([
+                'id' => (string) Str::ulid(), 'key' => $key, 'name' => $r['name'], 'title' => $r['title'], 'department' => $r['department'],
+                'profile' => $r['profile'], 'brief' => $r['brief'], 'model' => $r['model'], 'picture_engine' => $r['picture_engine'] ?? null,
+                'desks' => json_encode($r['desks']), 'search' => ! empty($r['search']), 'status' => 'active', 'hired_at' => now(), 'created_at' => now(), 'updated_at' => now(),
+            ]);
+        }
+    }
+
+    public static function member(string $id): ?object
+    {
+        $m = DB::table('war_room_staff')->where('id', $id)->first();
+        if ($m) $m->desks = json_decode((string) $m->desks, true) ?: [];
+
+        return $m;
+    }
+
+    /** Someone who may be asked to work: on the roster and not dismissed. */
+    private static function working(string $id): object
+    {
+        $m = self::member($id);
+        if (! $m) throw new \RuntimeException('That person is not on the roster.');
+        if ($m->status !== 'active') throw new \RuntimeException($m->name . ' no longer works here. Hire them back to ask them.');
+
+        return $m;
+    }
+
+    /** @return list<array> the roster as the page shows it, salaries included */
+    public static function staff(): array
+    {
+        self::seed();
+        $pay = self::salaries();
+        $order = array_flip(array_keys(Roster::DEPARTMENTS));
+
+        return DB::table('war_room_staff')->orderBy('created_at')->orderBy('id')->get()->map(function ($m) use ($pay) {
+            [$in, $out] = GeminiService::modelPrice($m->model);
+            $p = $pay[$m->id] ?? ['month' => 0.0, 'last' => 0.0, 'calls' => 0];
+
+            return [
+                'id' => $m->id, 'key' => $m->key, 'name' => $m->name, 'title' => $m->title, 'department' => $m->department,
+                'department_name' => Roster::DEPARTMENTS[$m->department] ?? Str::headline($m->department),
+                'profile' => $m->profile, 'brief' => $m->brief, 'model' => $m->model, 'model_name' => self::MODELS[$m->model]['name'] ?? $m->model,
+                'price_in' => $in, 'price_out' => $out,
+                'picture_engine' => $m->picture_engine, 'picture_name' => self::PICTURES[$m->picture_engine]['name'] ?? null, 'picture_cost' => self::PICTURES[$m->picture_engine]['cost'] ?? null,
+                'desks' => json_decode((string) $m->desks, true) ?: [], 'search' => (bool) $m->search,
+                'status' => $m->status, 'hired_at' => self::iso($m->hired_at), 'fired_at' => self::iso($m->fired_at),
+                'salary' => round($p['month'], 4), 'salary_last' => round($p['last'], 4), 'calls' => $p['calls'],
+            ];
+        })->sortBy(fn ($m) => $order[$m['department']] ?? 99)->values()->all();
+    }
+
+    /** Clean what the owner typed for a new hire or a change. Unknown models, desks and engines are dropped. */
+    public static function clean(array $in, bool $new): array
+    {
+        $out = [];
+        foreach (['name' => 80, 'title' => 120] as $k => $max) {
+            if (array_key_exists($k, $in)) $out[$k] = Str::limit(trim(strip_tags((string) $in[$k])), $max, '');
+        }
+        foreach (['profile' => 800, 'brief' => 2000] as $k => $max) {
+            if (array_key_exists($k, $in)) $out[$k] = Str::limit(trim(strip_tags((string) $in[$k])), $max, '');
+        }
+        if (array_key_exists('department', $in)) $out['department'] = isset(Roster::DEPARTMENTS[$in['department']]) ? $in['department'] : 'marketing';
+        if (array_key_exists('model', $in)) $out['model'] = isset(self::MODELS[$in['model']]) ? $in['model'] : AiConfig::DEFAULT_MODEL;
+        if (array_key_exists('picture_engine', $in)) $out['picture_engine'] = isset(self::PICTURES[$in['picture_engine']]) ? $in['picture_engine'] : null;
+        if (array_key_exists('desks', $in)) $out['desks'] = json_encode(array_values(array_intersect(array_keys(Desk::DESKS), (array) $in['desks'])));
+        if (array_key_exists('search', $in)) $out['search'] = (bool) $in['search'];
+        if ($new) $out += ['department' => 'marketing', 'model' => AiConfig::DEFAULT_MODEL, 'desks' => json_encode(['sales', 'catalogue']), 'search' => false, 'profile' => '', 'brief' => ''];
+
+        return $out;
+    }
+
+    public static function hire(array $in): string
+    {
+        if (DB::table('war_room_staff')->count() >= self::MAX_STAFF) throw new \RuntimeException('The roster is full (' . self::MAX_STAFF . '). Change someone\'s role instead.');
+        $row = self::clean($in, true);
+        if (($row['name'] ?? '') === '' || ($row['title'] ?? '') === '') throw new \RuntimeException('A new member needs a name and a job title.');
+        $id = (string) Str::ulid();
+        DB::table('war_room_staff')->insert($row + ['id' => $id, 'status' => 'active', 'hired_at' => now(), 'created_at' => now(), 'updated_at' => now()]);
+
+        return $id;
+    }
+
+    public static function setStatus(string $id, bool $active): void
+    {
+        DB::table('war_room_staff')->where('id', $id)->update($active
+            ? ['status' => 'active', 'hired_at' => now(), 'fired_at' => null, 'updated_at' => now()]
+            : ['status' => 'fired', 'fired_at' => now(), 'updated_at' => now()]);
+    }
+
+    // ─── Talking ───────────────────────────────────────────────────
+
+    /** Who a member is and the rules they keep, as the model's instructions. */
+    public static function persona(object $m): string
+    {
+        $focus = self::settings()['focus'];
+
+        return "You are {$m->name}, {$m->title} at BLESSLUXE — an online fashion shop in Zimbabwe (women's, men's and children's wear, imported mainly from Turkey; single pieces and \"series\", which are group buys where each buyer takes one size and the run is imported once every size is paid). "
+            . "You are one of the owner's AI staff in the War Room, a private room only the owner sees. Experience you work at: {$m->profile}\n"
+            . "How you work: {$m->brief}\n"
+            . ($focus !== '' ? "The owner's standing goal: {$focus}\n" : '')
+            . "\nRULES YOU NEVER BREAK:\n"
+            . "- Every figure you state must be in the FACTS you are given. If a number is not there, say it is not on record and ask the owner for it — never estimate it as if it were known. A benchmark from another country is called that.\n"
+            . "- You cannot do anything yourself: you cannot post, message customers, change prices, move orders or spend money. You advise and propose; the owner (or their team) does it. Say which admin screen or which person does each step.\n"
+            . "- Never propose fake urgency or countdowns, invented testimonials or reviews, bought followers, unlabelled AI pictures, AI pictures of children, or anything posted without the owner's approval.\n"
+            . "- A series that does not fill comes back as BLESSLUXE credit or a voucher — never say money back, cash or to the card. Loyalty points are called Bees. Delivery is within Zimbabwe only.\n"
+            . "- Write like a capable colleague talking to the owner: plain words, short, specific to THIS shop today. No flattery, no \"great question\", no generic marketing lecture, no markdown headings. Use short bullet lines only when listing steps.\n"
+            . "- You are an AI playing this role. If asked, say so. Do not claim a real career, real clients or real past results.";
+    }
+
+    /** The last messages of a thread, oldest first, as a transcript the model can follow. */
+    private static function transcript(string $thread, int $limit = 16): string
+    {
+        $rows = DB::table('war_room_messages')->where('thread', $thread)->whereIn('kind', ['chat', 'proposal', 'briefing'])->orderByDesc('id')->limit($limit)->get()->reverse();
+        $names = DB::table('war_room_staff')->pluck('name', 'id');
+        $lines = [];
+        foreach ($rows as $r) {
+            $who = $r->author === 'owner' ? 'THE OWNER' : ($names[$r->staff_id] ?? 'A colleague');
+            $p = $r->proposal ? json_decode($r->proposal, true) : null;
+            $said = $p ? '[proposal] ' . ($p['title'] ?? '') . ' — ' . ($p['summary'] ?? '') : (string) $r->body;
+            $lines[] = $who . ': ' . Str::limit(trim($said), 900);
+        }
+
+        return $lines ? implode("\n", $lines) : '(nothing said yet)';
+    }
+
+    /**
+     * One budgeted call for a member, on their own model. A model Google refuses
+     * (retired, or not open to this key) is tried once more on the shop's default
+     * model rather than leaving the member mute — and the log says so.
+     *
+     * @return array{0: string, 1: float} the text and what it cost
+     */
+    public static function ask(object $m, string $system, string $user, array $opts = []): array
+    {
+        if (! self::settings()['enabled']) throw new \RuntimeException('The War Room is switched off.');
+        self::requireBudget(self::RESERVE_TEXT);
+        $g = app(GeminiService::class);
+        if (! $g->isConfigured()) throw new \RuntimeException('The Google AI key is not set.');
+        GeminiService::$usageContext = ['surface' => self::SURFACE, 'meta' => ['staff' => $m->id]];
+        $cost = 0.0;
+        try {
+            GeminiService::$lastUsage = null;
+            try {
+                $text = $g->generateText($system, $user, $opts + ['model' => $m->model, 'temperature' => 0.7, 'max_output_tokens' => 3000]);
+            } catch (\RuntimeException $e) {
+                if ($m->model === AiConfig::model() || ! preg_match('/\b(400|404)\b|not found|no longer available|not supported/i', $e->getMessage())) throw $e;
+                Log::warning('[war room] a member\'s model was refused; answered on the default model', ['staff' => $m->id, 'model' => $m->model, 'error' => $e->getMessage()]);
+                $text = $g->generateText($system, $user, $opts + ['model' => AiConfig::model(), 'temperature' => 0.7, 'max_output_tokens' => 3000]);
+            }
+            $cost = (float) (GeminiService::$lastUsage['cost'] ?? 0);
+        } finally {
+            GeminiService::$usageContext = [];
+        }
+
+        return [$text, $cost];
+    }
+
+    private static function json(string $raw): array
+    {
+        $json = json_decode(trim(preg_replace('/^```(?:json)?|```$/m', '', $raw)), true);
+
+        return is_array($json) ? $json : [];
+    }
+
+    private static function write(array $row): object
+    {
+        $id = (string) Str::ulid();
+        DB::table('war_room_messages')->insert($row + ['id' => $id, 'kind' => 'chat', 'cost' => 0, 'created_at' => now(), 'updated_at' => now()]);
+
+        return DB::table('war_room_messages')->where('id', $id)->first();
+    }
+
+    /** A thread is the meeting, or a private word with one member. */
+    public static function threadOf(?string $staffId): string
+    {
+        return $staffId ? 'staff:' . $staffId : self::ROOM;
+    }
+
+    /**
+     * The owner speaks. Stored at once; the answer is NOT made here — the page
+     * asks each member named in `to_answer` in its own request, so no request
+     * waits on more than one model call.
+     *
+     * @return array{message: array, to_answer: list<string>}
+     */
+    public static function say(string $thread, string $body, ?int $adminId): array
+    {
+        if (! self::settings()['enabled']) throw new \RuntimeException('The War Room is switched off.');
+        $body = Str::limit(trim($body), 4000, '');
+        if ($body === '') throw new \RuntimeException('Say something first.');
+        $msg = self::write(['thread' => $thread, 'author' => 'owner', 'admin_id' => $adminId, 'body' => $body]);
+
+        return ['message' => self::present($msg), 'to_answer' => self::route($thread, $body)];
+    }
+
+    /**
+     * Who should answer. In a private thread: that member. In the meeting: anyone
+     * the owner named; everyone when they said so; otherwise the Chief of Staff
+     * picks up to three (one small call) — and with no chief, the first three.
+     *
+     * @return list<string> staff ids
+     */
+    public static function route(string $thread, string $body): array
+    {
+        self::seed();
+        $active = DB::table('war_room_staff')->where('status', 'active')->orderBy('created_at')->orderBy('id')->get();
+        if (str_starts_with($thread, 'staff:')) {
+            $id = substr($thread, 6);
+
+            return $active->contains('id', $id) ? [$id] : [];
+        }
+        if ($active->isEmpty()) return [];
+
+        $lower = Str::lower($body);
+        if (preg_match('/\b(everyone|everybody|all of you|whole team|each of you)\b/', $lower)) return $active->pluck('id')->take(8)->all();
+        $named = $active->filter(function ($m) use ($lower) {
+            $first = Str::lower(Str::before($m->name, ' '));
+
+            return (bool) preg_match('/\b' . preg_quote($first, '/') . '\b/', $lower) || str_contains($lower, Str::lower($m->title));
+        });
+        if ($named->isNotEmpty()) return $named->pluck('id')->take(6)->values()->all();
+
+        $chief = $active->firstWhere('key', 'chief');
+        if ($chief) {
+            try {
+                $list = $active->map(fn ($m) => "{$m->id} = {$m->name}, {$m->title}")->implode("\n");
+                $chief->model = AiConfig::model(); // choosing who speaks is a small job: the cheap model does it
+                [$raw] = self::ask($chief, 'You chair a meeting. Choose who should answer the owner: the one to three people whose job the message is really about. Answer as JSON: {"who": ["id", ...]} using only ids from the list.', "THE TEAM\n{$list}\n\nTHE OWNER SAID\n{$body}", ['json_mode' => true, 'temperature' => 0.1, 'max_output_tokens' => 300]);
+                $picked = array_values(array_intersect((array) (self::json($raw)['who'] ?? []), $active->pluck('id')->all()));
+                if ($picked) return array_slice($picked, 0, 3);
+            } catch (OutOfBudget $e) {
+                throw $e;
+            } catch (\Throwable $e) {
+                Log::info('[war room] the chair could not choose who answers', ['error' => $e->getMessage()]);
+            }
+
+            return [$chief->id];
+        }
+
+        return $active->pluck('id')->take(3)->all();
+    }
+
+    /** One member answers the thread as it stands. One model call. */
+    public static function answer(string $staffId, string $thread): array
+    {
+        $m = self::working($staffId);
+        $user = "FACTS (the shop's own records, read just now — your only source of numbers)\n" . Desk::facts($m->desks)
+            . "\n\nTHE CONVERSATION SO FAR (" . ($thread === self::ROOM ? 'the meeting room — colleagues may have answered already; add what is yours to add, do not repeat them' : 'a private word between you and the owner') . ")\n" . self::transcript($thread)
+            . "\n\nAnswer the owner now, as {$m->name}. At most 180 words unless they asked for something long.";
+        [$text, $cost] = self::ask($m, self::persona($m), $user, $m->search ? ['search' => true] : []);
+        if (trim($text) === '') throw new \RuntimeException($m->name . ' had nothing to say. Ask again.');
+
+        return self::present(self::write(['thread' => $thread, 'author' => 'staff', 'staff_id' => $m->id, 'body' => trim($text), 'cost' => $cost]));
+    }
+
+    // ─── Proposals ─────────────────────────────────────────────────
+
+    /**
+     * A member writes a proposal: about what the owner asked for, or — when
+     * `$topic` is null (the morning sitting) — about whatever in their facts most
+     * deserves it, and nothing at all if nothing does.
+     *
+     * @return ?array the proposal as the page shows it; null when they had nothing to raise
+     */
+    public static function propose(string $staffId, ?string $topic, string $thread, ?string $forDate = null): ?array
+    {
+        $m = self::working($staffId);
+        $cost = 0.0;
+        $found = '';
+        if ($m->search) {
+            // Looking things up and answering as JSON can't be one call (Google's rule): research first, in words.
+            [$found, $c] = self::ask($m, self::persona($m), "Look up on Google what you need for this, and report what you FOUND in under 250 words, naming where each thing came from. "
+                . ($topic ? "The owner asked for a proposal on: {$topic}" : 'Subject: what fashion sellers and competitors are doing on social media this week that BLESSLUXE should know, and what is in fashion in Zimbabwe and southern Africa this month.'), ['search' => true, 'temperature' => 0.4]);
+            $cost += $c;
+        }
+
+        $mine = DB::table('war_room_messages')->where('staff_id', $m->id)->where('kind', 'proposal')->orderByDesc('id')->limit(8)->get();
+        $before = $mine->map(function ($r) {
+            $p = json_decode((string) $r->proposal, true) ?: [];
+
+            return '- "' . ($p['title'] ?? '') . '" — ' . ($r->status ?: 'new') . ($r->owner_note ? ' (the owner said: ' . $r->owner_note . ')' : '');
+        })->implode("\n");
+
+        $makes = (bool) $m->picture_engine;
+        $shape = '{"nothing": false, "title": "seven words or fewer", "summary": "two sentences: what to do and what it should bring", "why": "the facts that make this worth doing now", '
+            . '"steps": ["3 to 6 steps, each one thing a person does, naming the admin screen or the person"], "cost": "money and time it needs, or \"nothing but time\"", "measure": "the one number that will show it worked, and by when"'
+            . ($makes ? ', "image_brief": "ONE photograph described in 50-80 words: who or what, what is worn, the place, the light, the mood, where the empty space is. No words in the picture, never a child.", "shape": "wide | post | tall"' : '') . '}';
+        $user = "FACTS (the shop's own records, read just now — your only source of numbers)\n" . Desk::facts($m->desks)
+            . ($found !== '' ? "\n\nWHAT YOU FOUND ONLINE JUST NOW\n{$found}" : '')
+            . ($before !== '' ? "\n\nYOUR EARLIER PROPOSALS (do not repeat one; learn from what was turned down)\n{$before}" : '')
+            . "\n\n" . ($topic
+                ? "The owner asks you for a proposal on: {$topic}\nWrite it."
+                : "It is the morning sitting and the owner is not here. From YOUR desk, is there ONE thing worth the owner's attention today — a problem to fix or an opportunity to take? If there genuinely is not, answer {\"nothing\": true}. Otherwise write the proposal.")
+            . "\nAnswer as JSON exactly in this shape: {$shape}";
+        [$raw, $c] = self::ask($m, self::persona($m), $user, ['json_mode' => true]);
+        $cost += $c;
+        $p = self::json($raw);
+
+        if (! empty($p['nothing']) || trim((string) ($p['title'] ?? '')) === '') {
+            // Remembered, so the morning sitting doesn't ask the same person twice in a day.
+            if ($forDate) self::write(['thread' => $thread, 'author' => 'staff', 'staff_id' => $m->id, 'kind' => 'pass', 'for_date' => $forDate, 'cost' => $cost]);
+            if ($topic) throw new \RuntimeException($m->name . ' could not write that proposal. Ask again, or word it differently.');
+
+            return null;
+        }
+
+        $proposal = [
+            'title' => Str::limit(trim((string) $p['title']), 120, ''),
+            'summary' => Str::limit(trim((string) ($p['summary'] ?? '')), 600, ''),
+            'why' => Str::limit(trim((string) ($p['why'] ?? '')), 600, ''),
+            'steps' => array_slice(array_values(array_filter(array_map(fn ($s) => Str::limit(trim((string) (is_array($s) ? implode(' ', $s) : $s)), 300, ''), (array) ($p['steps'] ?? [])))), 0, 8),
+            'cost' => Str::limit(trim((string) ($p['cost'] ?? '')), 200, ''),
+            'measure' => Str::limit(trim((string) ($p['measure'] ?? '')), 240, ''),
+            'asked' => $topic ? Str::limit($topic, 300, '') : null,
+        ];
+        if ($makes && trim((string) ($p['image_brief'] ?? '')) !== '') {
+            $proposal['image_brief'] = Str::limit(trim((string) $p['image_brief']), 900, '');
+            $proposal['shape'] = isset(self::SHAPES[$p['shape'] ?? '']) ? $p['shape'] : 'wide';
+        }
+
+        return self::present(self::write([
+            'thread' => $thread, 'author' => 'staff', 'staff_id' => $m->id, 'kind' => 'proposal', 'status' => 'new',
+            'proposal' => json_encode($proposal), 'for_date' => $forDate, 'cost' => $cost,
+        ]));
+    }
+
+    /**
+     * Make the picture a proposal describes, on its author's engine. Google's
+     * comes back inside the call; Seedream's is queued — waited on for a while
+     * here, then left `making` for `collectPicture` (the page asks).
+     */
+    public static function picture(string $messageId, ?string $brief = null): array
+    {
+        $row = DB::table('war_room_messages')->where('id', $messageId)->where('kind', 'proposal')->first();
+        if (! $row) throw new \RuntimeException('That proposal is not there.');
+        $m = self::working((string) $row->staff_id);
+        if (! $m->picture_engine) throw new \RuntimeException($m->name . ' does not make pictures. Ask one of the designers.');
+        if (! self::settings()['enabled']) throw new \RuntimeException('The War Room is switched off.');
+        if ($row->image_status === 'making') return self::collectPicture($messageId);
+
+        $p = json_decode((string) $row->proposal, true) ?: [];
+        if ($brief !== null && trim($brief) !== '') $p['image_brief'] = Str::limit(trim(strip_tags($brief)), 900, '');
+        if (trim((string) ($p['image_brief'] ?? '')) === '') throw new \RuntimeException('This proposal has no picture described. Write what the picture should show.');
+        $shape = isset(self::SHAPES[$p['shape'] ?? '']) ? $p['shape'] : 'wide';
+        [$what, $ratio, $size] = self::SHAPES[$shape];
+        $prompt = self::PICTURE_HOUSE . "\nFraming: {$ratio}, for: {$what}.\n\nThe picture: " . $p['image_brief'];
+        self::requireBudget(self::RESERVE_IMAGE);
+        $old = $row->image_url;
+        DB::table('war_room_messages')->where('id', $messageId)->update(['proposal' => json_encode($p), 'image_status' => 'making', 'image_error' => null, 'image_job' => null, 'updated_at' => now()]);
+
+        try {
+            if ($m->picture_engine === 'seedream') {
+                if (! Fal::configured()) throw new \RuntimeException('The fal.ai key (FAL_KEY) is not set, so ' . $m->name . ' cannot make pictures. Give them Google\'s engine instead.');
+                $job = Fal::start(self::PICTURES['seedream']['endpoint'], ['prompt' => $prompt, 'image_size' => $size, 'num_images' => 1]);
+                DB::table('war_room_messages')->where('id', $messageId)->update(['image_job' => json_encode($job + ['old' => $old])]);
+                $wait = self::$pictureWait ?? self::PICTURE_WAIT;
+                $until = microtime(true) + $wait;
+                do {
+                    if ($wait > 0) usleep(2_500_000);
+                    $out = self::collectPicture($messageId);
+                } while ($out['image_status'] === 'making' && microtime(true) < $until);
+
+                return $out;
+            }
+
+            GeminiService::$usageContext = ['surface' => self::SURFACE, 'meta' => ['staff' => $m->id]];
+            GeminiService::$lastUsage = null;
+            try {
+                $result = app(GeminiService::class)->generateImage($prompt, [], $ratio);
+            } finally {
+                GeminiService::$usageContext = [];
+            }
+            if (! $result) throw new \RuntimeException('The model returned no picture. Change the description and try again.');
+            DB::table('war_room_messages')->where('id', $messageId)->update([
+                'image_url' => Media::putRender(self::DIR, $result), 'image_status' => 'ready',
+                'cost' => DB::raw('cost + ' . round((float) (GeminiService::$lastUsage['cost'] ?? 0), 4)), 'updated_at' => now(),
+            ]);
+            if ($old) Media::delete($old);
+        } catch (\Throwable $e) {
+            DB::table('war_room_messages')->where('id', $messageId)->update(['image_status' => 'failed', 'image_error' => Str::limit($e->getMessage(), 290), 'updated_at' => now()]);
+            if ($e instanceof OutOfBudget) throw $e;
+        }
+
+        return self::present(DB::table('war_room_messages')->where('id', $messageId)->first());
+    }
+
+    /** How a queued picture is doing; stored (and paid for in the ledger) once, behind a lock. */
+    public static function collectPicture(string $messageId): array
+    {
+        $lock = Cache::lock('war-room-picture:' . $messageId, 60);
+        if (! $lock->get()) return self::present(DB::table('war_room_messages')->where('id', $messageId)->first());
+        try {
+            $row = DB::table('war_room_messages')->where('id', $messageId)->first();
+            $job = json_decode((string) $row->image_job, true);
+            if ($row->image_status !== 'making' || ! $job) return self::present($row);
+
+            $r = Fal::status($job);
+            if ($r['status'] === 'making') {
+                // Seedream takes about half a minute; ten minutes without a picture is a lost job.
+                if (now()->diffInMinutes($row->updated_at, true) < 10) return self::present($row);
+                $r = ['status' => 'failed', 'error' => 'The picture did not arrive. Try again.'];
+            }
+            if ($r['status'] === 'ready') {
+                $ext = str_starts_with($r['bytes'], "\x89PNG") ? 'png' : (str_starts_with($r['bytes'], 'RIFF') ? 'webp' : 'jpg');
+                $price = self::PICTURES['seedream']['cost'];
+                AiUsageLog::create(['surface' => self::SURFACE, 'kind' => 'image', 'model' => 'seedream-4.5 (fal)', 'units' => 1, 'cost' => $price, 'meta' => ['staff' => $row->staff_id]]);
+                DB::table('war_room_messages')->where('id', $messageId)->update(['image_url' => Media::put(self::DIR, $ext, $r['bytes']), 'image_status' => 'ready', 'image_job' => null, 'cost' => DB::raw('cost + ' . $price), 'updated_at' => now()]);
+                if (! empty($job['old'])) Media::delete($job['old']);
+            } else {
+                DB::table('war_room_messages')->where('id', $messageId)->update(['image_status' => 'failed', 'image_job' => null, 'image_error' => Str::limit((string) ($r['error'] ?? 'The picture could not be made.'), 290), 'updated_at' => now()]);
+            }
+
+            return self::present(DB::table('war_room_messages')->where('id', $messageId)->first());
+        } finally {
+            $lock->release();
+        }
+    }
+
+    /** The owner's word on a proposal. Turning one down with a reason is what teaches its author. */
+    public static function decide(string $messageId, string $status, ?string $note): array
+    {
+        if (! in_array($status, ['new', 'accepted', 'declined', 'done'], true)) throw new \RuntimeException('Not a decision.');
+        DB::table('war_room_messages')->where('id', $messageId)->where('kind', 'proposal')->update([
+            'status' => $status, 'owner_note' => $note !== null ? Str::limit(trim(strip_tags($note)), 590, '') : DB::raw('owner_note'),
+            'decided_at' => $status === 'new' ? null : now(), 'updated_at' => now(),
+        ]);
+        $row = DB::table('war_room_messages')->where('id', $messageId)->first();
+        if (! $row) throw new \RuntimeException('That proposal is not there.');
+
+        return self::present($row);
+    }
+
+    /** Tick a step of an accepted proposal off (or back on). */
+    public static function tick(string $messageId, int $step, bool $done): array
+    {
+        $row = DB::table('war_room_messages')->where('id', $messageId)->where('kind', 'proposal')->first();
+        if (! $row) throw new \RuntimeException('That proposal is not there.');
+        $ticked = array_flip(json_decode((string) $row->steps_done, true) ?: []);
+        if ($done) $ticked[$step] = true; else unset($ticked[$step]);
+        DB::table('war_room_messages')->where('id', $messageId)->update(['steps_done' => json_encode(array_keys($ticked)), 'updated_at' => now()]);
+
+        return self::present(DB::table('war_room_messages')->where('id', $messageId)->first());
+    }
+
+    // ─── The morning sitting ───────────────────────────────────────
+
+    public static function today(): string
+    {
+        return now(self::TIMEZONE)->toDateString();
+    }
+
+    /** Who has not sat yet today. Each member sits once per Harare day, whoever calls. */
+    public static function toSit(): array
+    {
+        self::seed();
+        $sat = DB::table('war_room_messages')->where('for_date', self::today())->whereIn('kind', ['proposal', 'pass'])->pluck('staff_id')->flip();
+
+        return DB::table('war_room_staff')->where('status', 'active')->where(fn ($w) => $w->whereNull('key')->orWhere('key', '!=', 'chief'))
+            ->orderBy('created_at')->orderBy('id')->pluck('id')->reject(fn ($id) => isset($sat[$id]))->values()->all();
+    }
+
+    /** One member's morning: a proposal, or nothing. Their picture is a separate step (`picture`). */
+    public static function sit(string $staffId): ?array
+    {
+        if (DB::table('war_room_messages')->where('for_date', self::today())->where('staff_id', $staffId)->whereIn('kind', ['proposal', 'pass'])->exists()) return null;
+
+        return self::propose($staffId, null, self::ROOM, self::today());
+    }
+
+    /**
+     * The Chief of Staff's briefing on the day, and ONE bell for the owner — once
+     * per date. With no chief the bell still rings.
+     */
+    public static function closeSitting(): ?array
+    {
+        $today = self::today();
+        if (DB::table('war_room_messages')->where('for_date', $today)->where('kind', 'briefing')->exists()) return null;
+        $new = DB::table('war_room_messages')->where('for_date', $today)->where('kind', 'proposal')->get();
+        $names = DB::table('war_room_staff')->pluck('name', 'id');
+        $briefing = null;
+        $chief = DB::table('war_room_staff')->where('key', 'chief')->where('status', 'active')->first();
+        if ($chief) {
+            $chief = self::member($chief->id);
+            $list = $new->map(fn ($r) => '- ' . ($names[$r->staff_id] ?? '?') . ': ' . (json_decode((string) $r->proposal, true)['title'] ?? ''))->implode("\n");
+            try {
+                [$text, $cost] = self::ask($chief, self::persona($chief), "FACTS (the shop's own records, read just now — your only source of numbers)\n" . Desk::facts($chief->desks)
+                    . "\n\nPROPOSALS THE TEAM LEFT THIS MORNING\n" . ($list ?: '(none)')
+                    . "\n\nWrite the owner's morning briefing: the three things they should know from the facts (with the figures), which ONE of the team's proposals to read first and why, and the ONE thing to do today. Under 170 words. Plain lines, no headings.");
+                $briefing = self::write(['thread' => self::ROOM, 'author' => 'staff', 'staff_id' => $chief->id, 'kind' => 'briefing', 'body' => trim($text), 'for_date' => $today, 'cost' => $cost]);
+            } catch (\Throwable $e) {
+                Log::info('[war room] no briefing this morning', ['error' => $e->getMessage()]);
+            }
+        }
+        if (! $briefing) $briefing = self::write(['thread' => self::ROOM, 'author' => 'system', 'kind' => 'briefing', 'body' => 'The morning sitting is done: ' . $new->count() . ' new proposal(s).', 'for_date' => $today]);
+        if ($new->count()) {
+            Notifications::forAllAdmins('war_room', 'The War Room has ' . $new->count() . ' new ' . Str::plural('proposal', $new->count()), Str::limit($new->map(fn ($r) => json_decode((string) $r->proposal, true)['title'] ?? '')->implode(' · '), 200), '/admin/war-room?tab=proposals');
+        }
+
+        return self::present($briefing);
+    }
+
+    /** The whole morning in one go — what the scheduler runs. A command can wait where a web request can't. */
+    public static function daily(): array
+    {
+        $s = self::settings();
+        DB::table('settings')->updateOrInsert(['key' => self::KEY . '.last_daily'], ['value' => now()->toIso8601String(), 'updated_at' => now()]);
+        if (! $s['enabled']) return ['ran' => false, 'reason' => 'switched off'];
+        if (! $s['daily']) return ['ran' => false, 'reason' => 'the morning sitting is switched off'];
+        if (DB::table('war_room_messages')->where('for_date', self::today())->where('kind', 'briefing')->exists()) return ['ran' => false, 'reason' => 'already sat today'];
+
+        $made = 0;
+        $pictures = 0;
+        foreach (self::toSit() as $id) {
+            try {
+                $p = self::sit($id);
+                if (! $p) continue;
+                $made++;
+                if ($s['pictures'] && ! empty($p['proposal']['image_brief'])) {
+                    $pic = self::picture($p['id']);
+                    for ($i = 0; $i < 20 && $pic['image_status'] === 'making'; $i++) {
+                        if (! app()->runningUnitTests()) sleep(5);
+                        $pic = self::collectPicture($p['id']);
+                    }
+                    if ($pic['image_status'] === 'ready') $pictures++;
+                }
+            } catch (OutOfBudget $e) {
+                break;
+            } catch (\Throwable $e) {
+                Log::info('[war room] a member could not sit this morning', ['staff' => $id, 'error' => $e->getMessage()]);
+            }
+        }
+        self::closeSitting();
+
+        return ['ran' => true, 'proposals' => $made, 'pictures' => $pictures];
+    }
+
+    public static function lastDaily(): ?string
+    {
+        return DB::table('settings')->where('key', self::KEY . '.last_daily')->value('value');
+    }
+
+    // ─── Shapes for the page ───────────────────────────────────────
+
+    private static function iso($t): ?string
+    {
+        return $t ? \Illuminate\Support\Carbon::parse($t)->toIso8601String() : null;
+    }
+
+    public static function present(object $r): array
+    {
+        return [
+            'id' => $r->id, 'thread' => $r->thread, 'author' => $r->author, 'staff_id' => $r->staff_id, 'kind' => $r->kind, 'body' => $r->body,
+            'proposal' => $r->proposal ? json_decode($r->proposal, true) : null,
+            'image_url' => $r->image_url, 'image_status' => $r->image_status, 'image_error' => $r->image_error,
+            'status' => $r->status, 'owner_note' => $r->owner_note, 'steps_done' => json_decode((string) $r->steps_done, true) ?: [],
+            'cost' => round((float) $r->cost, 4), 'at' => self::iso($r->created_at), 'decided_at' => self::iso($r->decided_at),
+        ];
+    }
+
+    /** A window of a thread, newest last; `before` pages back. */
+    public static function thread(string $thread, ?string $before = null, int $limit = 40): array
+    {
+        $rows = DB::table('war_room_messages')->where('thread', $thread)->where('kind', '!=', 'pass')
+            ->when($before, fn ($q) => $q->where('id', '<', $before))->orderByDesc('id')->limit($limit + 1)->get();
+
+        return ['messages' => $rows->take($limit)->reverse()->map(fn ($r) => self::present($r))->values()->all(), 'has_more' => $rows->count() > $limit];
+    }
+
+    public static function proposals(?string $status, int $page = 1, int $per = 12): array
+    {
+        $q = DB::table('war_room_messages')->where('kind', 'proposal')->when($status, fn ($q) => $q->where('status', $status));
+        $total = (clone $q)->count();
+
+        return [
+            'proposals' => $q->orderByDesc('id')->offset(($page - 1) * $per)->limit($per)->get()->map(fn ($r) => self::present($r))->all(),
+            'total' => $total, 'page' => $page, 'per' => $per,
+            'counts' => DB::table('war_room_messages')->where('kind', 'proposal')->selectRaw('status, COUNT(*) n')->groupBy('status')->pluck('n', 'status')->all(),
+        ];
+    }
+}

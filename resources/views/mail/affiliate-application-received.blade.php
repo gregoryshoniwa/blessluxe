@@ -12,7 +12,7 @@
                 <tr><td style="padding:36px 48px 32px;">
                     <h2 style="font-family:'Georgia',serif;font-size:24px;font-weight:500;color:#000;margin:0 0 16px;">Thank you, {{ $affiliate->first_name }}.</h2>
                     <p style="line-height:1.6;color:#444;margin:0 0 16px;">
-                        We've received your application to join the BLESSLUXE affiliate programme. Our team reviews new applications within a couple of business days.
+                        We've received your application to join the BLESSLUXE affiliate programme. Our team reviews new applications within two working days.
                     </p>
                     {{-- No code exists yet: it is assigned on approval, so promising
                          a "reserved code" here rendered an empty sentence. --}}

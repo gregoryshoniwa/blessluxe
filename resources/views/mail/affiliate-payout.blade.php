@@ -38,7 +38,7 @@
                         <p style="font-size:13px;color:#444;line-height:1.6;margin:0 0 16px;font-style:italic;">{{ $payout->notes }}</p>
                     @endif
                     <p style="font-size:14px;line-height:1.6;color:#444;margin:0 0 20px;">
-                        Please allow 1–3 business days for the funds to reach you depending on your method.
+                        Please allow 1–3 working days for the funds to reach you depending on your method.
                     </p>
                     <p style="margin:0;">
                         <a href="{{ $dashboardUrl }}" style="display:inline-block;background:#C9A84C;color:#fff;text-decoration:none;padding:12px 28px;font-size:11px;letter-spacing:.3em;text-transform:uppercase;font-weight:600;">View dashboard</a>

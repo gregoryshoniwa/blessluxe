@@ -17,12 +17,12 @@ class ShopInfo
 
     /** field => [label, default, hint for staff] */
     public const FIELDS = [
-        'email'        => ['Email',            '', 'Answered within one working day'],
+        'email'        => ['Email',            '', 'Checked every day'],
         'whatsapp'     => ['WhatsApp',         '', 'In international form, e.g. +263771234567'],
         'phone'        => ['Phone',            '', 'Shown as a tel: link'],
         'address'      => ['Address',          '', 'Where orders are collected from'],
         'hours'        => ['Opening hours',    '', 'e.g. Mon–Fri 9am–5pm, Sat 9am–1pm'],
-        'response'     => ['Response time',    'We reply within one working day.', 'Set expectations, then keep to them'],
+        'response'     => ['Response time',    'LUXE, our assistant, answers on WhatsApp straight away, at any hour. A person from the team replies within the hour, 8am to 8pm every day.', 'Set expectations, then keep to them'],
         // Where the brand lives off the site. Shown in the footer and on Contact.
         'instagram'    => ['Instagram',        'https://www.instagram.com/bless_luxe/', 'Full link to the profile'],
         'facebook'     => ['Facebook',         'https://www.facebook.com/profile.php?id=61594056316362', 'Full link to the page'],

@@ -53,9 +53,38 @@ class GeminiService
 
     public static ?array $lastUsage = null;
 
-    public static function priceTokens(int $in, int $out): float
+    /**
+     * The dearer text models, for the callers that choose one (the War Room's senior staff):
+     * [input, output] per million tokens, read from aistudio.google.com/docs/pricing on
+     * 11 December 2026. A model not listed here is priced as the default model. The two
+     * Flash models DOUBLE on 1 January 2027 (Google's own notice) — `modelPrice` knows.
+     */
+    public const MODEL_PRICES = [
+        'gemini-3.8-flash'  => [0.75, 3.75],
+        'gemini-3.6-flash'  => [0.75, 3.75],
+        'gemini-4-hydrogen' => [1.50, 7.50],
+        'gemini-4-neon'     => [3.00, 15.00],
+        'gemini-4-carbon'   => [4.00, 20.00],
+    ];
+
+    /** @return array{0: float, 1: float} what a million tokens in and out cost on this model today */
+    public static function modelPrice(?string $model): array
     {
-        return $in / 1e6 * (float) env('AI_PRICE_IN_PER_M', self::PRICE_IN_PER_M) + $out / 1e6 * (float) env('AI_PRICE_OUT_PER_M', self::PRICE_OUT_PER_M);
+        if ($model && isset(self::MODEL_PRICES[$model])) {
+            [$in, $out] = self::MODEL_PRICES[$model];
+            if (str_ends_with($model, '-flash') && now()->gte('2027-01-01')) return [$in * 2, $out * 2];
+
+            return [$in, $out];
+        }
+
+        return [(float) env('AI_PRICE_IN_PER_M', self::PRICE_IN_PER_M), (float) env('AI_PRICE_OUT_PER_M', self::PRICE_OUT_PER_M)];
+    }
+
+    public static function priceTokens(int $in, int $out, ?string $model = null): float
+    {
+        [$pin, $pout] = self::modelPrice($model);
+
+        return $in / 1e6 * $pin + $out / 1e6 * $pout;
     }
 
     public function __construct(private ?string $apiKey = null)
@@ -204,7 +233,7 @@ class GeminiService
         if ($u) {
             $in = (int) ($u['promptTokenCount'] ?? 0);
             $out = (int) ($u['candidatesTokenCount'] ?? 0) + (int) ($u['thoughtsTokenCount'] ?? 0);
-            self::$lastUsage = ['in' => $in, 'out' => $out, 'cost' => self::priceTokens($in, $out)];
+            self::$lastUsage = ['in' => $in, 'out' => $out, 'cost' => self::priceTokens($in, $out, $model)];
             // Searches the model really ran. Google's list is not its billing count
             // (it bills every query, cited or not), so this is our best figure.
             $searches = count($data['candidates'][0]['groundingMetadata']['webSearchQueries'] ?? []);
@@ -497,6 +526,8 @@ class GeminiService
                 'model'       => $model,
                 'units'       => $units,
                 'cost'        => $cost,
+                // Who inside the surface spent it (the War Room's staff member), when the caller says.
+                'meta'        => self::$usageContext['meta'] ?? null,
             ]);
         } catch (\Throwable $e) {
             Log::warning('[ai usage log] '.$e->getMessage());

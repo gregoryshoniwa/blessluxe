@@ -1,7 +1,7 @@
 @php
     $defaultMeta = [
         'title'       => 'BLESSLUXE — Luxury Atelier',
-        'description' => 'Curated luxury women\'s fashion. Drops, group buys and Bees loyalty.',
+        'description' => 'Fashion for women, men and children in Zimbabwe — single pieces and series (group buys), with Bees rewards.',
         'image'       => rtrim(config('app.url', url('/')), '/') . '/logo.png',
         'canonical'   => url()->current(),
         'type'        => 'website',

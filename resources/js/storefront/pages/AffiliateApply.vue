@@ -129,7 +129,7 @@ export default {
             <CheckCircle2 class="w-12 h-12 mx-auto text-emerald-600 mb-4" />
             <h2 class="font-display text-2xl mb-3">Application received</h2>
             <p class="text-sm text-black/65 mb-4">
-                Thank you{{ customer?.first_name ? ', ' + customer.first_name : '' }}. We'll review your application within a couple of business days
+                Thank you{{ customer?.first_name ? ', ' + customer.first_name : '' }}. We'll review your application within two working days
                 and email you at <strong>{{ success.email }}</strong>.
             </p>
             <!-- No code is promised before a decision is made. -->
@@ -176,7 +176,7 @@ export default {
                 Your code is <span class="font-mono font-semibold text-gold-dark">{{ eligibility.existing.code }}</span>.
             </p>
             <p v-if="eligibility.existing.status === 'pending'" class="text-sm text-black/55">
-                We review every application by hand — usually within 1–2 business days.
+                We review every application by hand — within two working days.
                 Your share code arrives with the approval email.
             </p>
             <router-link
@@ -190,7 +190,7 @@ export default {
 
         <form v-else @submit.prevent="submit" class="bg-white border border-gold/15 p-8 space-y-4">
             <p class="text-xs text-black/65 mb-4">
-                We review every application by hand — usually within 1–2 business days.
+                We review every application by hand — within two working days.
                 Once approved, you'll get a dashboard, a shareable link, and commission on every sale — your rate is confirmed when you're approved.
             </p>
 

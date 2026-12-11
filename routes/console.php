@@ -30,3 +30,8 @@ Schedule::command('luxe:alerts')->hourly()->withoutOverlapping();
 // Approved drafts waiting for their posting time ("post at set times" on /admin/agents). A person approved
 // each one; this only chooses WHEN. Safe to run often — a draft is posted once per platform (content_posts).
 Schedule::command('agents:publish-due')->everyTenMinutes()->withoutOverlapping();
+
+// The War Room's morning sitting: the owner's AI staff read the shop's figures and leave proposals
+// (and the designers a picture) before the day starts. Nothing is done to the shop — they only propose.
+// Safe to fire twice: a member sits once per Harare day. Also a button on /admin/war-room.
+Schedule::command('warroom:run')->dailyAt('06:30')->timezone('Africa/Harare')->withoutOverlapping();

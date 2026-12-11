@@ -435,11 +435,14 @@ export default {
                                 </div>
                                 <div class="flex justify-between">
                                     <span class="text-black/60">Shipping</span>
-                                    <span class="text-emerald-600">Free</span>
+                                    <!-- The same three answers as the bag and the payment step. Never "free". -->
+                                    <span v-if="cart?.shipping?.charge">${{ (cart.shipping.charge / 100).toFixed(2) }}</span>
+                                    <span v-else-if="cart?.shipping?.on_collection" class="text-black/70">Paid on collection</span>
+                                    <span v-else class="text-black/70">Nothing to pay</span>
                                 </div>
                                 <div class="flex justify-between pt-2 border-t border-gold/20 text-base font-semibold">
                                     <span>Total</span>
-                                    <span>${{ subtotal }}</span>
+                                    <span>${{ (((cart?.subtotal || 0) + (cart?.shipping?.charge || 0)) / 100).toFixed(2) }}</span>
                                 </div>
                             </div>
                         </div>

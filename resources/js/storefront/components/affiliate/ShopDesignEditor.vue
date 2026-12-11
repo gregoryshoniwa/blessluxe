@@ -49,7 +49,7 @@ export default {
             ai: { prompt: '', style: 'Editorial studio', result: null, generating: false },
             styles: ['Editorial studio', 'Golden-hour street', 'Boutique interior', 'Minimal flat-lay', 'Garden party', 'Evening glamour'],
             fallback: {
-                heading: 'Elegance Redefined', subheading: 'Discover curated luxury fashion for the modern woman.',
+                heading: 'Elegance Redefined', subheading: 'Discover curated luxury fashion for women, men and children.',
                 ctaLabel: 'Shop now', ctaHref: '/shop',
             },
         };
@@ -289,7 +289,7 @@ export default {
             <p class="text-xs text-black/55 mb-4">The scrolling strip at the very top of every page.</p>
 
             <div class="grid sm:grid-cols-2 gap-2 mb-4">
-                <button v-for="o in [{ v: 'default', t: 'BLESSLUXE messages', d: 'New arrivals, returns, rewards, free shipping.' }, { v: 'custom', t: 'My own messages', d: 'Your voice — a welcome, a launch, a code.' }]"
+                <button v-for="o in [{ v: 'default', t: 'BLESSLUXE messages', d: 'New arrivals, returns and rewards.' }, { v: 'custom', t: 'My own messages', d: 'Your voice — a welcome, a launch, a code.' }]"
                     :key="o.v" @click="setTopBarMode(o.v)"
                     :class="['text-left p-3 border transition-colors', look.top_bar_mode === o.v ? 'border-gold bg-gold/5' : 'border-black/10 hover:border-gold/50']">
                     <span class="flex items-center gap-2 text-sm font-medium"><span :class="['w-3.5 h-3.5 rounded-full border-2 flex-shrink-0', look.top_bar_mode === o.v ? 'border-gold bg-gold' : 'border-black/25']"></span>{{ o.t }}</span>
