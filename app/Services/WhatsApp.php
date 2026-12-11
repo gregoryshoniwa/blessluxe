@@ -201,6 +201,105 @@ class WhatsApp
         ]], ['kind' => 'buttons', 'body' => $body, 'meta' => json_encode(['buttons' => $titles]), 'admin_id' => $adminId], null);
     }
 
+    // ─── Product cards (the catalogue) ─────────────────────────────────────
+
+    public const MAX_CARDS = 5;
+    private const CARDS_OFF = 'whatsapp.cards_off';
+
+    /**
+     * The Meta catalogue the number shows (Commerce Manager → the catalogue's id). Cards are
+     * only tried when it is set — and stop for half an hour after Meta refuses one, so a
+     * catalogue that isn't connected costs one failed message, not one per reply.
+     */
+    public static function cardsOn(): bool
+    {
+        return self::configured() && (string) config('services.whatsapp.catalog_id') !== '' && ! Cache::has(self::CARDS_OFF);
+    }
+
+    /** Why cards are resting, in Meta's words — or null. */
+    public static function cardsRefused(): ?string
+    {
+        return Cache::get(self::CARDS_OFF);
+    }
+
+    /**
+     * Pieces as WhatsApp product cards: one piece is a single card, several are one list.
+     * `$ids` are catalogue ids (MetaCatalog). What a card SHOWS — picture, name, price — is
+     * Meta's copy of our feed; what we log is read from our own records. Only inside the
+     * 24-hour window (an interactive message is never a template), which a reply always is.
+     */
+    public static function cards(string $phone, array $ids): bool
+    {
+        $items = [];
+        foreach (array_slice(array_values(array_unique($ids)), 0, self::MAX_CARDS) as $id) {
+            if ($item = MetaCatalog::find($id)) $items[$id] = $item;
+        }
+        if (! $items || ! self::cardsOn()) return false;
+
+        $catalog = (string) config('services.whatsapp.catalog_id');
+        $interactive = count($items) === 1
+            ? ['type' => 'product', 'action' => ['catalog_id' => $catalog, 'product_retailer_id' => array_key_first($items)]]
+            : [
+                'type'   => 'product_list',
+                'header' => ['type' => 'text', 'text' => 'From BLESSLUXE'],
+                'body'   => ['text' => 'Tap a piece to see its pictures, price and sizes.'],
+                'action' => ['catalog_id' => $catalog, 'sections' => [[
+                    'title' => 'For you',
+                    'product_items' => array_map(fn ($id) => ['product_retailer_id' => $id], array_keys($items)),
+                ]]],
+            ];
+        $body = implode("\n", array_map(fn ($i) => '🛍 ' . $i['title'] . ' — $' . number_format($i['price_cents'] / 100, 2) . "\n" . self::link($i['path']), $items));
+
+        $ok = self::send($phone, ['type' => 'interactive', 'interactive' => $interactive], ['kind' => 'products', 'body' => Str::limit($body, 4000, '')], null);
+        if (! $ok) {
+            $why = DB::table('whatsapp_messages')->where('phone', $phone)->where('direction', 'out')->where('kind', 'products')->where('status', 'failed')->orderByDesc('id')->value('error');
+            Cache::put(self::CARDS_OFF, (string) ($why ?: 'Meta refused the product card.'), 1800);
+        }
+
+        return $ok;
+    }
+
+    /**
+     * Which pieces a reply should show as cards: the ones LUXE's own words link to; or, when
+     * she linked none, the first few she found — the same rule reply() keeps for links.
+     */
+    public static function cardIds(string $text, array $products = []): array
+    {
+        $ids = [];
+        preg_match_all('~/shop/series/[\w-]+|/shop/(?!series\b)[\w-]+~', $text, $m);
+        foreach (array_unique($m[0]) as $path) {
+            if ($id = MetaCatalog::idForPath($path)) $ids[] = $id;
+        }
+        if (! $m[0]) {
+            foreach (array_slice($products, 0, 3) as $p) {
+                if (! empty($p['handle']) && ($id = MetaCatalog::idForPath('/shop/' . $p['handle']))) $ids[] = $id;
+            }
+        }
+
+        return array_slice(array_values(array_unique($ids)), 0, self::MAX_CARDS);
+    }
+
+    /** What they pointed at in the catalogue: "they asked about THIS piece", in words LUXE and the team can read. */
+    public static function aboutProduct(?string $retailerId): string
+    {
+        $item = MetaCatalog::find($retailerId);
+
+        return $item ? $item['title'] . ' — $' . number_format($item['price_cents'] / 100, 2) . ' — ' . self::link($item['path']) : '';
+    }
+
+    /** A basket sent from the catalogue (Meta's `order` message) as a sentence. Nothing is bought yet: it is finished on the site. */
+    public static function basket(mixed $order): string
+    {
+        $lines = [];
+        foreach (array_slice((array) (is_array($order) ? ($order['product_items'] ?? []) : []), 0, 10) as $row) {
+            $item = MetaCatalog::find($row['product_retailer_id'] ?? null);
+            if (! $item) continue;
+            $lines[] = max(1, min(99, (int) ($row['quantity'] ?? 1))) . ' × ' . $item['title'] . ' ($' . number_format($item['price_cents'] / 100, 2) . ') ' . self::link($item['path']);
+        }
+
+        return $lines ? "I'd like to order from your catalogue:\n" . implode("\n", $lines) : '';
+    }
+
     /** The one call to Meta. The row is written FIRST so an idem key is claimed before any money moves. */
     private static function send(string $phone, array $message, array $log, ?string $idem): bool
     {
@@ -337,6 +436,8 @@ class WhatsApp
                         'button'      => $m['button']['text'] ?? '',
                         'interactive' => $m['interactive']['button_reply']['title'] ?? ($m['interactive']['list_reply']['title'] ?? ''),
                         'image', 'video', 'document' => $m[$type]['caption'] ?? '',
+                        // A basket sent from the catalogue: said as a sentence, with the links to finish it on the site.
+                        'order'       => trim(self::basket($m['order'] ?? null) . "\n" . ($m['order']['text'] ?? '')),
                         default       => '',
                     });
                     // A file they sent: Meta gives a handle, the bytes are fetched afterwards (see handle()).
@@ -346,6 +447,9 @@ class WhatsApp
                     // and LUXE both know what "more info on this" is about — now and later in the chat.
                     $ad = self::advert($m['referral'] ?? null);
                     $kept = $text !== '' && $ad !== '' ? $text . "\n\n[Came from our advert: “{$ad}”]" : $text;
+                    // They pressed "Message business" on a piece in our catalogue: Meta says which one.
+                    $about = self::aboutProduct($m['context']['referred_product']['product_retailer_id'] ?? null);
+                    if ($kept !== '' && $about !== '') $kept .= "\n\n[About this piece in our catalogue: {$about}]";
                     $inserted = DB::table('whatsapp_messages')->insertOrIgnore([
                         'id' => (string) Str::ulid(), 'phone' => $phone, 'direction' => 'in', 'wa_message_id' => $waId,
                         'kind' => $kind, 'body' => $kept !== '' ? Str::limit($kept, 4000, '') : ($kind === 'image' ? null : "[$type]"),
@@ -356,7 +460,7 @@ class WhatsApp
 
                     self::touch($phone, $kind === 'image' ? '📷 ' . ($text ?: 'Photo') : ($text ?: "[$type]"), true, Str::limit($names[$m['from']] ?? '', 120, ''));
 
-                    $fresh[] = ['id' => $waId, 'phone' => $phone, 'type' => $type, 'text' => $text, 'media_id' => $kind === 'image' ? $mediaId : '', 'ad' => $ad];
+                    $fresh[] = ['id' => $waId, 'phone' => $phone, 'type' => $type, 'text' => $text, 'media_id' => $kind === 'image' ? $mediaId : '', 'ad' => $ad, 'about' => $about];
                 }
 
                 // sent → delivered → read, never backwards; "failed" carries Meta's reason.
@@ -425,8 +529,21 @@ class WhatsApp
             ]);
             // The advert's words go in with the message: "more info on this" means the advert.
             $said = empty($m['ad']) ? $m['text'] : self::fromAdvert($m['ad'], $m['text']);
+            // …and so does the piece they pressed in the catalogue: "is this available?" means that one.
+            if (! empty($m['about'])) $said .= "\n\n[They are asking about this piece in our WhatsApp catalogue: {$m['about']}]";
             $result = app(ShoppingAgent::class)->processInput($said, $context);
-            self::text($phone, self::reply((string) $result['text'], $result['products'] ?? []));
+            $found = $result['products'] ?? [];
+            $plain = self::reply((string) $result['text']);
+            $ids = self::cardsOn() ? self::cardIds($plain, $found) : [];
+            if (! $ids) {
+                self::text($phone, self::reply((string) $result['text'], $found));
+            } else {
+                // Her words first, then the pieces as cards. If Meta refuses the card, the links she
+                // would have had are sent instead — a refused card never costs the shopper the piece.
+                self::text($phone, $plain);
+                $withLinks = self::reply((string) $result['text'], $found);
+                if (! self::cards($phone, $ids) && $withLinks !== $plain) self::text($phone, trim(Str::after($withLinks, $plain)));
+            }
         } catch (\Throwable $e) {
             Log::warning('[whatsapp] LUXE could not answer', ['error' => self::scrub($e->getMessage())]);
             self::text($phone, 'Sorry — I couldn\'t answer that just now. Please try again in a moment, or browse at ' . self::link('/shop'));
@@ -479,6 +596,7 @@ class WhatsApp
             . "- You cannot see or change a bag, a wishlist or a discount from here, and nobody is signed in. To buy, give the link and they finish on the site.\n"
             . "- Always write links in full: a piece is {$base}/shop/{handle}, a series is {$base}/shop/series/{code}, all series are at {$base}/shop/series.\n"
             . self::newcomerNote()
+            . "- The pieces you link to are also shown to them as cards with a picture and price, so say why a piece suits them rather than describing its photo. A message that starts \"I'd like to order from your catalogue\" is a basket they sent from our WhatsApp catalogue: nothing is bought or held yet — tell them warmly it is finished on the site and give each link again (a series size is taken on its series page).\n"
             . "- For an order, ask for the order number. It can only be looked up from the WhatsApp number that was given at checkout; anyone can follow a parcel at {$base}/track.\n"
             . "- If they ask for a person, are upset, or have a payment, refund or delivery problem you cannot settle, call ask_for_person and tell them the team will reply in this chat.\n"
             . "- You know who you are talking to by their number (see WHO THIS IS): use their name, and don't re-introduce yourself to someone who has written before.\n"

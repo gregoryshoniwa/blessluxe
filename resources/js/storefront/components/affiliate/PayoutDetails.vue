@@ -24,10 +24,10 @@ export default {
     computed: {
         state() {
             return {
-                none: { tone: 'border-gold/30 bg-cream-dark/30', title: 'Tell us where to pay you', text: this.kyc.missing.length ? `Still needed: ${this.kyc.missing.join(', ')}.` : '' },
-                submitted: { tone: 'border-gold/40 bg-gold/10', title: 'Received — we are checking it', text: 'Our team checks new details within two working days. You don\'t need to do anything else.' },
+                none: { tone: 'border-gold/30 bg-cream-dark/30', title: 'Tell us where to pay you', text: (this.kyc.missing.length ? `Still needed: ${this.kyc.missing.join(', ')}. ` : '') + 'We can only pay you once these are checked.' },
+                submitted: { tone: 'border-gold/40 bg-gold/10', title: 'Received — we are checking it', text: 'Our team checks new details within two working days. Payouts start once they are verified — you don\'t need to do anything else.' },
                 verified: { tone: 'border-emerald-300 bg-emerald-50', title: 'Verified', text: 'Your payouts are sent to the details below.' },
-                rejected: { tone: 'border-red-300 bg-red-50', title: 'Something needs fixing', text: this.kyc.review_note || 'Please check your details and send them again.' },
+                rejected: { tone: 'border-red-300 bg-red-50', title: 'Something needs fixing', text: (this.kyc.review_note || 'Please check your details and send them again.') + ' We can only pay you once this is fixed.' },
             }[this.kyc.status];
         },
         full() { return this.kyc.documents.length >= this.kyc.limits.max_docs; },
@@ -85,7 +85,7 @@ export default {
         async remove(d) {
             this.uploadError = '';
             try {
-                this.take((await api.delete(`/api/account/affiliate/kyc/documents/${d.id}`)).kyc);
+                this.take((await api.del(`/api/account/affiliate/kyc/documents/${d.id}`)).kyc);
             } catch (e) {
                 this.uploadError = e.payload?.error || 'Could not remove that file.';
             }

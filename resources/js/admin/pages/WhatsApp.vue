@@ -32,6 +32,7 @@ export default {
             newChat: { open: false, phone: '' },
             // templates
             templates: [], templatesError: '', loadingTemplates: false,
+            catalogue: null, catalogueError: '', feedCopied: false,
             form: { open: false, name: '', category: 'UTILITY', language: 'en', body: '', footer: '', examples: [], busy: false, error: '' },
             listTimer: null, threadTimer: null, now: Date.now(), clock: null,
         };
@@ -208,6 +209,14 @@ export default {
         },
 
         // ─── Templates ──────────────────────────────────────────
+        async loadCatalogue() {
+            this.catalogueError = '';
+            try { this.catalogue = await api.get('/api/admin/whatsapp/catalogue'); }
+            catch { this.catalogueError = 'Could not load the catalogue.'; }
+        },
+        async copyFeed() {
+            try { await navigator.clipboard.writeText(this.catalogue.feed_url); this.feedCopied = true; setTimeout(() => { this.feedCopied = false; }, 1800); } catch { /* select it by hand */ }
+        },
         async loadTemplates(fresh = false) {
             this.loadingTemplates = true;
             try {
@@ -261,6 +270,7 @@ export default {
                 <div class="flex border border-zinc-300 bg-white text-sm">
                     <button :class="['px-4 py-2', tab === 'inbox' ? 'bg-black text-white' : 'hover:bg-zinc-50']" @click="tab = 'inbox'">Inbox</button>
                     <button :class="['px-4 py-2', tab === 'templates' ? 'bg-black text-white' : 'hover:bg-zinc-50']" @click="tab = 'templates'">Templates</button>
+                    <button :class="['px-4 py-2', tab === 'catalogue' ? 'bg-black text-white' : 'hover:bg-zinc-50']" @click="tab = 'catalogue'; loadCatalogue()">Catalogue</button>
                 </div>
                 <button v-if="tab === 'inbox'" class="bg-gold text-white px-4 py-2 text-sm flex items-center gap-1.5" @click="newChat.open = true; error = ''; mode = 'template'">
                     <Plus class="w-4 h-4" /> New chat
@@ -406,6 +416,53 @@ export default {
                     </div>
                 </template>
             </section>
+        </div>
+
+        <!-- ═════════════ Catalogue ═════════════ -->
+        <div v-else-if="tab === 'catalogue'" class="max-w-3xl">
+            <p v-if="catalogueError" class="text-sm text-red-600 mb-3">{{ catalogueError }}</p>
+            <p v-else-if="!catalogue" class="text-sm text-zinc-400">Loading…</p>
+            <template v-else>
+                <section class="bg-white border border-zinc-200 p-5 mb-4">
+                    <h2 class="font-semibold mb-1">The shop's catalogue for Meta</h2>
+                    <p class="text-sm text-zinc-500 mb-4">
+                        Everything on sale right now — <strong>{{ catalogue.pieces }}</strong> {{ catalogue.pieces === 1 ? 'piece' : 'pieces' }} and
+                        <strong>{{ catalogue.series }}</strong> open series — as one address Meta reads on a schedule. A price or a photo changed here is what
+                        WhatsApp, Facebook and Instagram show after Meta's next read. Nothing is typed in twice.
+                    </p>
+                    <div class="flex gap-2 flex-wrap">
+                        <input :value="catalogue.feed_url" readonly class="flex-1 min-w-0 border border-zinc-200 px-3 py-2 font-mono text-xs" @focus="$event.target.select()" />
+                        <button class="border border-zinc-300 px-4 py-2 text-sm hover:border-gold" @click="copyFeed">{{ feedCopied ? 'Copied' : 'Copy' }}</button>
+                        <a :href="catalogue.feed_url" target="_blank" class="border border-zinc-300 px-4 py-2 text-sm hover:border-gold">Open</a>
+                    </div>
+                    <div v-if="catalogue.sample.length" class="grid grid-cols-3 sm:grid-cols-6 gap-2 mt-4">
+                        <div v-for="(i, n) in catalogue.sample" :key="n" class="text-xs">
+                            <img :src="i.image" alt="" class="w-full aspect-[3/4] object-cover object-top bg-zinc-100" loading="lazy" />
+                            <p class="truncate mt-1">{{ i.title }}</p>
+                            <p class="text-zinc-500">{{ i.price }}<span v-if="i.availability !== 'in stock'"> · sold out</span></p>
+                        </div>
+                    </div>
+                </section>
+
+                <section class="bg-white border border-zinc-200 p-5 mb-4">
+                    <h2 class="font-semibold mb-3">Connect it — once, on Meta's side</h2>
+                    <ol class="list-decimal pl-5 space-y-2 text-sm text-zinc-700">
+                        <li>In <strong>Meta Business Suite → Commerce Manager</strong>, create a catalogue (type: E-commerce) under the BLESSLUXE business.</li>
+                        <li>In that catalogue: <strong>Data sources → Add items → Data feed → Scheduled feed</strong>. Paste the address above, choose <strong>hourly</strong>, currency USD. No username or password.</li>
+                        <li>On the phone, in the WhatsApp Business app: <strong>Tools → Catalog → Connect a catalog from Meta Business Suite</strong>, and pick that catalogue. Don't use “Add new item” — items typed in by hand never follow the shop's prices.</li>
+                        <li>For LUXE's product cards: copy the catalogue's ID (Commerce Manager → Settings) into the server setting <code>WHATSAPP_CATALOG_ID</code>.</li>
+                    </ol>
+                </section>
+
+                <section class="bg-white border border-zinc-200 p-5">
+                    <h2 class="font-semibold mb-1">Product cards from LUXE</h2>
+                    <p v-if="!catalogue.catalog_id" class="text-sm text-zinc-600">Off — no catalogue ID is set on the server yet (step 4). LUXE sends pieces as links, as before.</p>
+                    <p v-else-if="catalogue.refused" class="text-sm text-amber-800 bg-amber-50 border border-amber-200 px-3 py-2">
+                        Resting — Meta refused the last card: “{{ catalogue.refused }}”. LUXE is sending links instead and will try a card again within half an hour.
+                    </p>
+                    <p v-else class="text-sm text-emerald-700">On — the pieces LUXE points to go out as cards with a picture and a price. If Meta refuses one, she sends the link instead.</p>
+                </section>
+            </template>
         </div>
 
         <!-- ═════════════ Templates ═════════════ -->

@@ -68,6 +68,12 @@ class AffiliateKyc
         return DB::table('affiliate_kyc')->whereIn('affiliate_id', $affiliateIds)->pluck('status', 'affiliate_id')->all();
     }
 
+    /** Staff have checked who this is and where their money goes. Payouts wait for this. */
+    public static function verified(string $affiliateId): bool
+    {
+        return (self::row($affiliateId)->status ?? 'none') === 'verified';
+    }
+
     /** What the affiliate sees of their own: their details, and that a copy was received — never the copy. */
     public static function forOwner(Affiliate $a): array
     {

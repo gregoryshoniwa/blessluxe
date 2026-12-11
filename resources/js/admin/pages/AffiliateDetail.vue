@@ -129,13 +129,18 @@ export default {
                         · {{ data.affiliate.email }} · {{ data.affiliate.commission_rate }}% of the profit
                     </p>
                 </div>
+                <div class="text-right">
                 <button
                     @click="openPayout"
-                    :disabled="data.pending_balance_raw <= 0"
+                    :disabled="data.pending_balance_raw <= 0 || data.kyc.status !== 'verified'"
                     class="bg-gold text-white px-5 py-2 text-xs font-semibold tracking-[0.3em] uppercase hover:bg-gold-dark transition-colors disabled:opacity-40 disabled:cursor-not-allowed inline-flex items-center gap-2"
                 >
                     <Wallet class="w-4 h-4" /> Mark Paid
                 </button>
+                <p v-if="data.kyc.status !== 'verified'" class="text-xs text-amber-700 mt-2 max-w-xs ml-auto">
+                    No payout until they are verified — {{ data.kyc.status === 'submitted' ? 'their details are waiting to be checked below' : data.kyc.status === 'rejected' ? 'their details were sent back to them' : 'they have not sent their details yet' }}.
+                </p>
+                </div>
             </header>
 
             <!-- Stats -->
@@ -262,9 +267,6 @@ export default {
                 <h2 class="font-semibold mb-3">Record a payout</h2>
                 <p class="text-xs text-zinc-500 mb-3">
                     Pending balance: <strong>{{ data.pending_balance }}</strong>. Recording marks the oldest pending sales as paid, up to this amount.
-                </p>
-                <p v-if="data.kyc.status !== 'verified'" class="text-xs text-amber-700 bg-amber-50 border border-amber-200 px-3 py-2 mb-3">
-                    This affiliate's payout details are not verified{{ data.kyc.status === 'submitted' ? ' yet — they are waiting to be checked above' : '' }}. Be sure of where the money is going before you send it.
                 </p>
                 <div class="grid grid-cols-2 gap-3">
                     <div>

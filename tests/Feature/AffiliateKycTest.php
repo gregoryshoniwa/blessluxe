@@ -181,6 +181,31 @@ class AffiliateKycTest extends TestCase
     }
 
     #[Test]
+    public function no_payout_is_recorded_until_the_affiliate_is_verified(): void
+    {
+        Affiliate::where('id', 'aff_1')->update(['total_earnings' => 5000]);
+        $pay = fn () => $this->staff()->postJson('/api/admin/affiliates/aff_1/payouts', ['amount' => 2000, 'method' => 'ecocash']);
+
+        // Nothing sent, sent but unchecked, rejected: all refused, and nothing moves.
+        $pay()->assertStatus(422);
+        $this->sendEverything();
+        $pay()->assertStatus(422);
+        $this->staff()->putJson('/api/admin/affiliates/aff_1/kyc', ['status' => 'rejected', 'note' => 'Blurred photo.'])->assertOk();
+        $pay()->assertStatus(422);
+        $this->assertSame(0, (int) Affiliate::find('aff_1')->paid_out);
+        $this->assertSame(0, DB::table('affiliate_payouts')->count());
+
+        $this->staff()->putJson('/api/admin/affiliates/aff_1/kyc', ['status' => 'verified'])->assertOk();
+        $pay()->assertOk();
+        $this->assertSame(2000, (int) Affiliate::find('aff_1')->paid_out);
+
+        // Changing where the money goes stops payouts again until it is checked.
+        $changed = self::DETAILS; $changed['payout']['number'] = '0782223333';
+        $this->as('cust_jane')->putJson('/api/account/affiliate/kyc', $changed)->assertOk();
+        $pay()->assertStatus(422);
+    }
+
+    #[Test]
     public function removing_the_affiliate_removes_their_files_and_details(): void
     {
         $this->sendEverything();

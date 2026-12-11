@@ -203,6 +203,13 @@ class AdminAffiliateController extends Controller
             'notes'     => ['nullable', 'string', 'max:1000'],
         ]);
 
+        // No payout until staff have verified who this is and where the money goes (the owner's rule).
+        if (! \App\Services\AffiliateKyc::verified($affiliate->id)) {
+            return response()->json([
+                'error' => 'This affiliate is not verified yet. Check their payout details and ID under Affiliate KYC and mark them verified first.',
+            ], 422);
+        }
+
         $pending = max(0, (int) $affiliate->total_earnings - (int) $affiliate->paid_out);
         if ($data['amount'] > $pending) {
             return response()->json([

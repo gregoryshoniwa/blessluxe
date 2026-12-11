@@ -270,7 +270,7 @@ export default {
             try { this.apply(await api.put('/api/admin/war-room', patch)); toast('Saved.'); } catch (e) { this.fail(e); }
         },
         async forgetAnalytics() {
-            try { this.state.analytics = (await api.delete('/api/admin/war-room/analytics')).connection; this.analyticsSaid = ''; } catch (e) { this.fail(e, 'Could not disconnect.'); }
+            try { this.state.analytics = (await api.del('/api/admin/war-room/analytics')).connection; this.analyticsSaid = ''; } catch (e) { this.fail(e, 'Could not disconnect.'); }
         },
         saveSettings() {
             const s = this.settings;

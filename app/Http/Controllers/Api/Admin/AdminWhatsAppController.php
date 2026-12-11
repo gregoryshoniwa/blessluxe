@@ -173,6 +173,22 @@ class AdminWhatsAppController extends Controller
         return ['configured' => WhatsApp::configured(), 'templates' => $r['templates'] ?? [], 'error' => $r['ok'] ? null : $r['error']];
     }
 
+    /** GET /api/admin/whatsapp/catalogue — the feed Meta reads, what is in it, and whether product cards are going out. */
+    public function catalogue()
+    {
+        $items = \App\Services\MetaCatalog::items();
+
+        return [
+            'feed_url'   => WhatsApp::link('/feeds/meta-catalog.xml'),
+            'pieces'     => count(array_filter($items, fn ($i) => $i['kind'] === 'single')),
+            'series'     => count(array_filter($items, fn ($i) => $i['kind'] === 'series')),
+            'catalog_id' => (string) config('services.whatsapp.catalog_id') !== '',
+            'cards'      => WhatsApp::cardsOn(),
+            'refused'    => WhatsApp::cardsRefused(),
+            'sample'     => array_map(fn ($i) => ['title' => $i['title'], 'price' => '$' . number_format($i['price_cents'] / 100, 2), 'image' => $i['image'], 'kind' => $i['kind'], 'availability' => $i['availability']], array_slice($items, 0, 6)),
+        ];
+    }
+
     /** POST /api/admin/whatsapp/templates — goes to Meta for review; nothing is sendable until they approve it. */
     public function createTemplate(Request $request)
     {

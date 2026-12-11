@@ -668,6 +668,7 @@ Route::middleware('web')->prefix('admin')->group(function () {
         Route::get   ('/whatsapp/chats/{phone}',          [\App\Http\Controllers\Api\Admin\AdminWhatsAppController::class, 'thread'])->where('phone', '[0-9]+');
         Route::put   ('/whatsapp/chats/{phone}',          [\App\Http\Controllers\Api\Admin\AdminWhatsAppController::class, 'update'])->where('phone', '[0-9]+');
         Route::post  ('/whatsapp/chats/{phone}/messages', [\App\Http\Controllers\Api\Admin\AdminWhatsAppController::class, 'send'])->middleware('throttle:60,1');
+        Route::get   ('/whatsapp/catalogue',              [\App\Http\Controllers\Api\Admin\AdminWhatsAppController::class, 'catalogue']);
         Route::get   ('/whatsapp/templates',              [\App\Http\Controllers\Api\Admin\AdminWhatsAppController::class, 'templates']);
         Route::post  ('/whatsapp/templates',              [\App\Http\Controllers\Api\Admin\AdminWhatsAppController::class, 'createTemplate'])->middleware('throttle:20,1');
         Route::delete('/whatsapp/templates/{name}',       [\App\Http\Controllers\Api\Admin\AdminWhatsAppController::class, 'deleteTemplate']);

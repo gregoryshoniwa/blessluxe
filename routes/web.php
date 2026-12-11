@@ -10,6 +10,11 @@ use Illuminate\Support\Facades\Route;
 */
 Route::get('/sitemap.xml', [SeoController::class, 'sitemap'])->name('sitemap');
 
+// The shop's catalogue as Meta reads it (Commerce Manager fetches this on a schedule) — see App\Services\MetaCatalog.
+Route::get('/feeds/meta-catalog.xml', fn () => response(\App\Services\MetaCatalog::xml(), 200, [
+    'Content-Type' => 'application/xml; charset=UTF-8', 'Cache-Control' => 'public, max-age=600',
+]))->name('feeds.meta');
+
 /*
 |--------------------------------------------------------------------------
 | Admin shell — every /admin/* path renders the admin Blade, which mounts
@@ -44,5 +49,5 @@ Route::get('/{root}/{path}', [\App\Http\Controllers\MediaController::class, 'leg
     ->name('media.legacy');
 
 Route::get('/{any?}', [SeoController::class, 'spa'])
-    ->where('any', '^(?!admin|api|storage|ai/|uploads/|sitemap\.xml).*$')
+    ->where('any', '^(?!admin|api|storage|ai/|uploads/|feeds/|sitemap\.xml).*$')
     ->name('store');

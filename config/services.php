@@ -140,6 +140,9 @@ return [
         'app_secret'      => env('WHATSAPP_APP_SECRET'),
         'verify_token'    => env('WHATSAPP_VERIFY_TOKEN'),
         'graph_version'   => env('WHATSAPP_GRAPH_VERSION', 'v25.0'),
+        // The Meta catalogue (Commerce Manager → Settings → Catalogue ID) fed by /feeds/meta-catalog.xml.
+        // Set, LUXE's pieces go out as product cards; empty, as links.
+        'catalog_id'      => env('WHATSAPP_CATALOG_ID'),
         // LUXE answers people who message the number. Off = messages are only logged.
         'luxe'            => (bool) env('WHATSAPP_LUXE', true),
         // Approved template names (WhatsApp Manager → Message templates) and their language.
