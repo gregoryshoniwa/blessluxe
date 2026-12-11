@@ -172,6 +172,59 @@ class WarRoom
         return $out;
     }
 
+    /**
+     * One member's file, for the card the owner opens: what they have done and what
+     * they have cost, month by month. Read-only, and only ever about an AI role.
+     */
+    public static function record(string $id): ?array
+    {
+        $m = DB::table('war_room_staff')->where('id', $id)->first();
+        if (! $m) return null;
+
+        // Six months of pay, oldest first. meta is JSON, so it is summed here (MySQL and SQLite agree).
+        $months = [];
+        for ($i = 5; $i >= 0; $i--) {
+            $d = now()->startOfMonth()->subMonths($i);
+            $months[$d->format('Y-m')] = ['month' => $d->format('M'), 'cost' => 0.0, 'calls' => 0];
+        }
+        $kinds = [];
+        foreach (DB::table('ai_usage_logs')->where('surface', self::SURFACE)->where('created_at', '>=', now()->startOfMonth()->subMonths(5))->get(['cost', 'meta', 'kind', 'model', 'created_at']) as $r) {
+            if ((json_decode((string) $r->meta, true)['staff'] ?? null) !== $id) continue;
+            $k = substr((string) $r->created_at, 0, 7);
+            if (! isset($months[$k])) continue;
+            $months[$k]['cost'] += (float) $r->cost;
+            $months[$k]['calls']++;
+            if ($k === now()->format('Y-m')) {
+                $what = $r->kind === 'image' ? 'Pictures' : (self::MODELS[$r->model]['name'] ?? (string) $r->model);
+                $kinds[$what] = ($kinds[$what] ?? 0) + (float) $r->cost;
+            }
+        }
+
+        $mine = fn () => DB::table('war_room_messages')->where('staff_id', $id);
+        $by = $mine()->where('kind', 'proposal')->selectRaw('status, COUNT(*) n')->groupBy('status')->pluck('n', 'status')->all();
+        $decided = (int) ($by['accepted'] ?? 0) + (int) ($by['done'] ?? 0) + (int) ($by['declined'] ?? 0);
+
+        return [
+            'id' => $id,
+            'pay' => array_values(array_map(fn ($x) => ['month' => $x['month'], 'cost' => round($x['cost'], 4), 'calls' => $x['calls']], $months)),
+            'pay_by' => array_map(fn ($v) => round($v, 4), $kinds),
+            'proposals' => [
+                'total' => array_sum($by), 'new' => (int) ($by['new'] ?? 0), 'accepted' => (int) ($by['accepted'] ?? 0), 'done' => (int) ($by['done'] ?? 0), 'declined' => (int) ($by['declined'] ?? 0),
+                // Of the ones the owner decided, how many were taken up. Null until one has been decided.
+                'taken_up' => $decided ? (int) round(100 * (((int) ($by['accepted'] ?? 0)) + ((int) ($by['done'] ?? 0))) / $decided) : null,
+            ],
+            'answers' => $mine()->where('kind', 'chat')->count(),
+            'briefings' => $mine()->where('kind', 'briefing')->count(),
+            'pictures' => $mine()->whereNotNull('image_url')->count(),
+            'sittings' => $mine()->whereIn('kind', ['proposal', 'pass'])->whereNotNull('for_date')->count(),
+            'last_active' => self::iso($mine()->max('created_at')),
+            'recent' => $mine()->where('kind', 'proposal')->orderByDesc('id')->limit(5)->get()->map(fn ($r) => [
+                'id' => $r->id, 'title' => (string) (json_decode((string) $r->proposal, true)['title'] ?? 'Proposal'), 'status' => $r->status, 'at' => self::iso($r->created_at), 'image_url' => $r->image_url,
+            ])->all(),
+            'last_said' => ($l = $mine()->where('kind', 'chat')->orderByDesc('id')->first()) ? ['body' => Str::limit((string) $l->body, 280), 'at' => self::iso($l->created_at)] : null,
+        ];
+    }
+
     // ─── The staff ─────────────────────────────────────────────────
 
     /** The built-in company, written down once. Someone dismissed stays dismissed. */

@@ -23,7 +23,7 @@ WHERE WE STAND
 - Many imported pieces say "shipping paid on collection" with no amount; a stated amount builds more trust than a blank.
 - Read from Meta on 11 Dec 2026: the Facebook Page had 7 followers and Instagram none, after about 46 posts — so posting more of the same is not the answer; getting the first real people in is.
 - The site now promises that LUXE answers on WhatsApp at once and a person within the hour, 8 am–8 pm. In chat selling minutes matter: that promise has to be kept.
-- The Instagram account shows a person's name, not the brand's, and has no bio or link. Only its owner can change that, in the Instagram app.
+- The Instagram account now shows the name BLESSLUXE, a bio and the link to the shop (the owner fixed it on 11 Dec 2026).
 
 WHAT WORKS FOR FASHION SELLERS (evidence, with its limits)
 - Big sellers (Shein, Fashion Nova) grew on VOLUME of real people wearing the clothes — thousands of small creators paid in product and commission — not on polished brand pictures.

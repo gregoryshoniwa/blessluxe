@@ -17,16 +17,27 @@
 import { api } from '../../lib/api.js';
 import { confirmDialog, toast } from '../../lib/dialog.js';
 import WarRoomSuppliers from '../components/WarRoomSuppliers.vue';
-import { Check, Download, ImagePlus, MessageSquare, RefreshCw, Send, UserMinus, UserPlus, Users } from 'lucide-vue-next';
+import { Check, Download, ImagePlus, MessageSquare, RefreshCw, Search, Send, UserMinus, UserPlus, Users, X } from 'lucide-vue-next';
+
+// One colour per department (whole class names, so Tailwind keeps them).
+const TONES = {
+    executive: { bg: 'bg-zinc-900', line: 'border-zinc-900' }, marketing: { bg: 'bg-rose-700', line: 'border-rose-700' },
+    creative: { bg: 'bg-purple-700', line: 'border-purple-700' }, pr: { bg: 'bg-amber-700', line: 'border-amber-700' },
+    sales: { bg: 'bg-emerald-700', line: 'border-emerald-700' }, operations: { bg: 'bg-sky-700', line: 'border-sky-700' },
+    sourcing: { bg: 'bg-orange-700', line: 'border-orange-700' }, it: { bg: 'bg-indigo-700', line: 'border-indigo-700' },
+    finance: { bg: 'bg-teal-700', line: 'border-teal-700' }, other: { bg: 'bg-zinc-600', line: 'border-zinc-600' },
+};
+// How strong, and how dear, each model is: the five little bars.
+const TIERS = { 'gemini-3.5-flash-lite': 1, 'gemini-3.6-flash': 2, 'gemini-3.8-flash': 2, 'gemini-4-hydrogen': 3, 'gemini-4-neon': 4, 'gemini-4-carbon': 5 };
 
 const BLANK = { name: '', title: '', department: 'marketing', profile: '', brief: '', model: 'gemini-3.5-flash-lite', picture_engine: null, desks: ['sales', 'catalogue'], search: false };
 
 export default {
     name: 'AdminWarRoom',
-    components: { WarRoomSuppliers, Check, Download, ImagePlus, MessageSquare, RefreshCw, Send, UserMinus, UserPlus, Users },
+    components: { WarRoomSuppliers, Check, Download, ImagePlus, MessageSquare, RefreshCw, Search, Send, UserMinus, UserPlus, Users, X },
     data() {
         return {
-            loading: true, state: null, tab: 'room', analyticsSaid: '',
+            loading: true, state: null, tab: 'room', analyticsSaid: '', teamView: 'chart', selected: null, record: null,
             // The conversation on screen: null = the meeting, or a member's id.
             who: null, messages: [], hasMore: false, threadLoading: false, text: '', sending: false, thinking: [],
             topic: '', asking: false,
@@ -47,6 +58,17 @@ export default {
             return out;
         },
         current() { return this.who ? this.byId[this.who] : null; },
+        chief() { return this.staff.find((m) => m.key === 'chief') || null; },
+        // Every department under the chair, with what it cost this month.
+        branches() {
+            return this.groups.map((g) => ({ ...g, people: g.people.filter((m) => m.key !== 'chief') }))
+                .filter((g) => g.people.length)
+                .map((g) => ({ ...g, pay: g.people.reduce((t, m) => t + m.salary, 0) }));
+        },
+        byPay() { return [...this.staff].sort((a, b) => b.salary - a.salary || a.name.localeCompare(b.name)); },
+        card() { return this.selected ? this.byId[this.selected] || null : null; },
+        colleagues() { return this.card ? this.staff.filter((m) => m.department === this.card.department && m.id !== this.card.id) : []; },
+        payMax() { return Math.max(0.0001, ...(this.record?.pay || []).map((x) => x.cost)); },
         payroll() { return this.staff.reduce((s, m) => s + m.salary, 0); },
         on() { return !!this.state?.settings.enabled; },
     },
@@ -201,6 +223,21 @@ export default {
         },
 
         // ── Team ──
+        tone(dep) { return TONES[dep] || TONES.other; },
+        tier(model) { return TIERS[model] || 1; },
+        modelFor(id) { return (this.state?.options.models || []).find((o) => o.id === id)?.for || ''; },
+        deskName(key) { const [a, ...b] = String(this.state?.options.desks?.[key] || key).split(': '); return [a, b.join(': ')]; },
+        day(iso) { return iso ? new Date(iso).toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' }) : '—'; },
+        async openCard(m) {
+            this.selected = m.id;
+            this.record = null;
+            try {
+                const d = await api.get('/api/admin/war-room/staff/' + m.id);
+                if (this.selected === m.id) this.record = d.record;
+            } catch (e) { this.fail(e, 'Their file could not be opened.'); }
+        },
+        talkTo(m) { this.selected = null; this.tab = 'room'; this.openThread(m.id); },
+        askFrom(m) { this.selected = null; this.tab = 'room'; this.openThread(m.id).then(() => this.$nextTick(() => this.$refs.topic?.focus?.())); },
         edit(m) { this.form = m ? { ...m, desks: [...m.desks] } : { ...BLANK, desks: [...BLANK.desks] }; },
         async saveMember() {
             const f = this.form;
@@ -358,7 +395,7 @@ export default {
                             <button class="bg-zinc-900 text-white px-4 min-w-11 disabled:opacity-40 inline-flex items-center justify-center" :disabled="!on || sending || !text.trim()" aria-label="Send" @click="send"><Send class="w-4 h-4" /></button>
                         </div>
                         <div v-if="current" class="flex flex-wrap gap-2">
-                            <input v-model="topic" class="flex-1 min-w-0 border border-zinc-300 px-3 py-2 text-sm" :placeholder="'Ask ' + current.name.split(' ')[0] + ' for a written proposal on…'" :disabled="!on || asking" @keydown.enter.prevent="askProposal(current.id)" />
+                            <input ref="topic" v-model="topic" class="flex-1 min-w-0 border border-zinc-300 px-3 py-2 text-sm" :placeholder="'Ask ' + current.name.split(' ')[0] + ' for a written proposal on…'" :disabled="!on || asking" @keydown.enter.prevent="askProposal(current.id)" />
                             <button class="border border-zinc-900 px-3 py-2 text-sm disabled:opacity-40" :disabled="!on || asking || !topic.trim()" @click="askProposal(current.id)">{{ asking ? 'Writing…' : 'Ask for a proposal' }}</button>
                         </div>
                         <p v-if="current" class="text-xs text-zinc-500">{{ current.picture_engine ? `${current.name.split(' ')[0]}'s proposals come with a picture (${current.picture_name}, about ${usd(current.picture_cost)} each).` : 'A proposal is one paid answer on ' + current.model_name + '.' }}</p>
@@ -452,34 +489,82 @@ export default {
                 </div>
                 <p class="text-sm mb-4">Payroll this month: <b>{{ usd(state.money.spent) }}</b> of a {{ usd(state.money.cap) }} cap · {{ active.length }} working, {{ staff.length - active.length }} dismissed.</p>
 
-                <section v-for="g in groups" :key="g.key" class="mb-6">
-                    <h2 class="text-xs tracking-widest uppercase text-zinc-500 mb-2">{{ g.name }}</h2>
-                    <div class="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-                        <div v-for="m in g.people" :key="m.id" :class="['bg-white border border-zinc-200 p-4 flex flex-col', m.status !== 'active' ? 'opacity-60' : '']">
-                            <div class="flex items-start gap-3">
-                                <span class="w-11 h-11 rounded-full bg-zinc-900 text-white text-sm flex items-center justify-center shrink-0">{{ initials(m.name) }}</span>
-                                <div class="min-w-0">
-                                    <p class="font-medium">{{ m.name }} <span v-if="m.status !== 'active'" class="text-xs bg-zinc-200 px-1.5 py-0.5 ml-1">Dismissed</span></p>
-                                    <p class="text-sm text-zinc-600">{{ m.title }}</p>
+                <div class="flex flex-wrap items-center gap-x-5 gap-y-2 mb-5 text-xs text-zinc-500">
+                    <span class="inline-flex items-center gap-1.5"><span class="flex items-end gap-px h-3"><i v-for="n in 5" :key="n" :class="['w-1 block', n <= 3 ? 'bg-gold' : 'bg-zinc-200']" :style="{ height: (4 + n * 1.6) + 'px' }"></i></span>how strong (and dear) their model is</span>
+                    <span class="inline-flex items-center gap-1.5"><Search class="w-3.5 h-3.5" />looks things up online</span>
+                    <span class="inline-flex items-center gap-1.5"><ImagePlus class="w-3.5 h-3.5" />makes pictures</span>
+                    <span>Click anyone to open their file.</span>
+                    <span class="ml-auto inline-flex border border-zinc-300">
+                        <button :class="['px-3 py-1.5', teamView === 'chart' ? 'bg-zinc-900 text-white' : 'bg-white']" @click="teamView = 'chart'">Chart</button>
+                        <button :class="['px-3 py-1.5', teamView === 'list' ? 'bg-zinc-900 text-white' : 'bg-white']" @click="teamView = 'list'">List</button>
+                    </span>
+                </div>
+
+                <!-- The organogram: you, the chair, then every department under them. -->
+                <div v-if="teamView === 'chart'" class="mb-6">
+                    <div class="flex flex-col items-center">
+                        <div class="bg-zinc-900 text-white px-6 py-3 text-center min-w-[13rem]">
+                            <p class="text-[11px] tracking-widest uppercase text-gold">Owner</p>
+                            <p class="font-medium">You</p>
+                            <p class="text-xs text-zinc-300">Every decision is yours</p>
+                        </div>
+                        <span class="w-px h-6 bg-zinc-400"></span>
+                        <button v-if="chief" :class="['bg-white border-2 border-gold px-5 py-3 text-left flex items-center gap-3 min-w-[16rem] max-w-full hover:shadow-md transition-shadow', chief.status !== 'active' ? 'opacity-60' : '']" @click="openCard(chief)">
+                            <span class="w-12 h-12 rounded-full bg-zinc-900 text-white flex items-center justify-center shrink-0">{{ initials(chief.name) }}</span>
+                            <span class="min-w-0">
+                                <span class="block font-medium">{{ chief.name }}</span>
+                                <span class="block text-sm text-zinc-600">{{ chief.title }}</span>
+                                <span class="block text-xs text-zinc-500 mt-0.5">Chairs the room · {{ usd(chief.salary, chief.salary && chief.salary < 0.1 ? 3 : 2) }} this month</span>
+                            </span>
+                        </button>
+                        <span class="w-px h-6 bg-zinc-400"></span>
+                    </div>
+                    <div class="border-t border-zinc-400 mx-[8%] hidden xl:block"></div>
+                    <div class="grid gap-x-4 gap-y-6 sm:grid-cols-2 xl:grid-cols-4">
+                        <section v-for="g in branches" :key="g.key" class="flex flex-col items-stretch">
+                            <span class="w-px h-4 bg-zinc-400 mx-auto hidden xl:block"></span>
+                            <header :class="['px-3 py-2.5 text-white flex items-baseline justify-between gap-2', tone(g.key).bg]">
+                                <h2 class="text-xs tracking-widest uppercase">{{ g.name }}</h2>
+                                <span class="text-xs opacity-80 whitespace-nowrap">{{ g.people.length }} · {{ usd(g.pay) }}</span>
+                            </header>
+                            <div :class="['bg-white border border-t-0 border-zinc-200 flex-1 pl-3 pr-2 py-2', '']">
+                                <div :class="['border-l-2 space-y-1', tone(g.key).line]">
+                                    <button v-for="m in g.people" :key="m.id" :class="['w-full text-left flex items-center gap-2.5 pl-3 pr-1 py-2 relative hover:bg-zinc-50', m.status !== 'active' ? 'opacity-50' : '', selected === m.id ? 'bg-zinc-100' : '']" @click="openCard(m)">
+                                        <i :class="['absolute left-0 top-1/2 w-2.5 border-t-2', tone(g.key).line]"></i>
+                                        <span :class="['w-9 h-9 rounded-full text-white text-xs flex items-center justify-center shrink-0', tone(g.key).bg]">{{ initials(m.name) }}</span>
+                                        <span class="min-w-0 flex-1">
+                                            <span class="block text-sm font-medium truncate">{{ m.name }}<span v-if="m.status !== 'active'" class="text-[10px] bg-zinc-200 px-1 py-0.5 ml-1.5 font-normal">Dismissed</span></span>
+                                            <span class="block text-xs text-zinc-600 truncate">{{ m.title }}</span>
+                                            <span class="flex items-center gap-2 mt-1 text-zinc-500">
+                                                <span class="flex items-end gap-px h-3" :title="m.model_name"><i v-for="n in 5" :key="n" :class="['w-1 block', n <= tier(m.model) ? 'bg-gold' : 'bg-zinc-200']" :style="{ height: (4 + n * 1.6) + 'px' }"></i></span>
+                                                <Search v-if="m.search" class="w-3 h-3" />
+                                                <ImagePlus v-if="m.picture_engine" class="w-3 h-3" />
+                                            </span>
+                                        </span>
+                                        <span class="text-xs text-right shrink-0 tabular-nums"><b class="block text-zinc-800">{{ usd(m.salary, m.salary && m.salary < 0.1 ? 3 : 2) }}</b><span class="text-zinc-400">{{ m.calls }} ans.</span></span>
+                                    </button>
                                 </div>
                             </div>
-                            <p class="text-sm text-zinc-600 mt-3">{{ m.profile }}</p>
-                            <dl class="mt-3 text-sm space-y-1">
-                                <div class="flex justify-between gap-3"><dt class="text-zinc-500">Runs on</dt><dd class="text-right">{{ m.model_name }}<span v-if="m.search"> + Google Search</span></dd></div>
-                                <div class="flex justify-between gap-3"><dt class="text-zinc-500">Model price</dt><dd class="text-right">{{ usd(m.price_in) }} in · {{ usd(m.price_out) }} out, per million tokens</dd></div>
-                                <div v-if="m.picture_name" class="flex justify-between gap-3"><dt class="text-zinc-500">Pictures by</dt><dd class="text-right">{{ m.picture_name }} · about {{ usd(m.picture_cost) }} each</dd></div>
-                                <div class="flex justify-between gap-3 border-t border-zinc-100 pt-1.5 mt-1.5"><dt class="font-medium">Salary this month</dt><dd class="font-semibold">{{ usd(m.salary, m.salary && m.salary < 0.1 ? 3 : 2) }}</dd></div>
-                                <div class="flex justify-between gap-3 text-xs text-zinc-500"><dt>{{ m.calls }} paid answers this month</dt><dd>last month {{ usd(m.salary_last) }}</dd></div>
-                            </dl>
-                            <div class="mt-auto pt-3 flex flex-wrap gap-2 text-sm">
-                                <button v-if="m.status === 'active'" class="border border-zinc-300 px-3 py-2" @click="tab = 'room'; openThread(m.id)">Talk</button>
-                                <button class="border border-zinc-300 px-3 py-2" @click="edit(m)">Change</button>
-                                <button v-if="m.status === 'active'" class="border border-red-200 text-red-700 px-3 py-2 inline-flex items-center gap-1.5" @click="employ(m, false)"><UserMinus class="w-4 h-4" />Dismiss</button>
-                                <button v-else class="bg-zinc-900 text-white px-3 py-2" @click="employ(m, true)">Hire back</button>
-                            </div>
-                        </div>
+                        </section>
                     </div>
-                </section>
+                </div>
+
+                <!-- The same people as a plain table: sortable by what they cost. -->
+                <div v-else class="bg-white border border-zinc-200 mb-6">
+                    <table class="w-full text-sm">
+                        <thead class="text-xs uppercase tracking-wider text-zinc-500 text-left"><tr><th class="px-3 py-2">Name</th><th class="px-3 py-2">Department</th><th class="px-3 py-2">Runs on</th><th class="px-3 py-2 text-right">This month</th><th class="px-3 py-2 text-right">Last month</th><th class="px-3 py-2 text-right">Answers</th></tr></thead>
+                        <tbody>
+                            <tr v-for="m in byPay" :key="m.id" :class="['border-t border-zinc-100 cursor-pointer hover:bg-zinc-50', m.status !== 'active' ? 'opacity-50' : '']" @click="openCard(m)">
+                                <td class="px-3 py-2"><b class="font-medium">{{ m.name }}</b><span class="block text-xs text-zinc-500">{{ m.title }}</span></td>
+                                <td class="px-3 py-2">{{ m.department_name }}</td>
+                                <td class="px-3 py-2">{{ m.model_name }}</td>
+                                <td class="px-3 py-2 text-right tabular-nums">{{ usd(m.salary, 3) }}</td>
+                                <td class="px-3 py-2 text-right tabular-nums">{{ usd(m.salary_last, 3) }}</td>
+                                <td class="px-3 py-2 text-right tabular-nums">{{ m.calls }}</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
             </div>
 
             <!-- ── Settings & the market brief ── -->
@@ -493,7 +578,7 @@ export default {
                         <input v-model="settings.monthly_cap" type="number" min="0" max="1000" step="1" class="mt-1 w-full sm:w-40 border border-zinc-300 px-3 py-2 block" />
                         <span class="text-xs text-zinc-500">A hard stop: at the cap nobody answers until next month or until you raise it. Spent so far: {{ usd(state.money.spent) }}.</span>
                     </label>
-                    <label class="flex items-start gap-2 text-sm"><input v-model="settings.daily" type="checkbox" class="mt-1" /><span><b>Sit every morning without me</b> (06:30 Harare). Each member reads their figures and leaves one proposal, or nothing; the Chief of Staff writes a briefing and the bell rings once. About 5–15 cents a morning with the full team.</span></label>
+                    <label class="flex items-start gap-2 text-sm"><input v-model="settings.daily" type="checkbox" class="mt-1" /><span><b>Sit every morning without me</b> (06:30 Harare). Each member reads their figures and leaves one proposal, or nothing; the Chief of Staff writes a briefing and the bell rings once. With the full team of 21 that is roughly 20–50 cents a morning — dismiss the roles you don't need daily to bring it down.</span></label>
                     <label class="flex items-start gap-2 text-sm"><input v-model="settings.pictures" type="checkbox" class="mt-1" /><span><b>The designers attach a picture</b> to their morning proposal (about 4–7 cents each).</span></label>
                     <button class="bg-zinc-900 text-white px-4 py-2.5 text-sm" @click="saveSettings">Save</button>
                     <div v-if="state.analytics" class="border-t border-zinc-200 pt-4 text-sm space-y-2">
@@ -524,6 +609,128 @@ export default {
                         <button class="text-xs underline text-zinc-500" @click="save({ brief: '' })">Put back the researched brief</button>
                     </div>
                 </section>
+            </div>
+
+            <!-- ── One member's file ── -->
+            <div v-if="card" class="fixed inset-0 z-40 bg-black/40" tabindex="-1" @click.self="selected = null" @keydown.esc="selected = null">
+                <aside class="absolute inset-y-0 right-0 w-full sm:w-[32rem] bg-white shadow-xl overflow-y-auto" role="dialog" :aria-label="card.name">
+                    <header :class="['px-5 pt-5 pb-4 text-white relative', tone(card.department).bg]">
+                        <button class="absolute top-2 right-2 w-11 h-11 flex items-center justify-center" aria-label="Close" @click="selected = null"><X class="w-5 h-5" /></button>
+                        <div class="flex items-center gap-4 pr-10">
+                            <span class="w-16 h-16 rounded-full bg-white/15 border border-white/40 text-xl flex items-center justify-center shrink-0">{{ initials(card.name) }}</span>
+                            <div class="min-w-0">
+                                <h2 class="text-xl font-serif leading-tight">{{ card.name }}</h2>
+                                <p class="text-sm opacity-90">{{ card.title }}</p>
+                                <p class="text-xs opacity-75 mt-1">{{ card.department_name }} · {{ card.status === 'active' ? 'Working' : 'Dismissed' }} · reports to {{ card.key === 'chief' ? 'you' : (chief && chief.status === 'active' ? chief.name : 'you') }}</p>
+                            </div>
+                        </div>
+                    </header>
+
+                    <div class="p-5 space-y-6 text-sm">
+                        <div class="grid grid-cols-3 gap-px bg-zinc-200 border border-zinc-200 text-center">
+                            <div class="bg-white py-3"><b class="block text-lg tabular-nums">{{ usd(card.salary, card.salary && card.salary < 0.1 ? 3 : 2) }}</b><span class="text-xs text-zinc-500">this month</span></div>
+                            <div class="bg-white py-3"><b class="block text-lg tabular-nums">{{ card.calls }}</b><span class="text-xs text-zinc-500">paid answers</span></div>
+                            <div class="bg-white py-3"><b class="block text-lg tabular-nums">{{ card.calls ? usd(card.salary / card.calls, 3) : '—' }}</b><span class="text-xs text-zinc-500">per answer</span></div>
+                        </div>
+
+                        <div class="flex flex-wrap gap-2">
+                            <button v-if="card.status === 'active'" class="bg-zinc-900 text-white px-4 py-2.5 inline-flex items-center gap-2" @click="talkTo(card)"><MessageSquare class="w-4 h-4" />Talk</button>
+                            <button v-if="card.status === 'active'" class="border border-zinc-300 px-4 py-2.5" @click="askFrom(card)">Ask for a proposal</button>
+                            <button class="border border-zinc-300 px-4 py-2.5" @click="edit(card); selected = null">Change</button>
+                            <button v-if="card.status === 'active'" class="border border-red-200 text-red-700 px-4 py-2.5 inline-flex items-center gap-1.5" @click="employ(card, false)"><UserMinus class="w-4 h-4" />Dismiss</button>
+                            <button v-else class="bg-zinc-900 text-white px-4 py-2.5" @click="employ(card, true)">Hire back</button>
+                        </div>
+
+                        <section>
+                            <h3 class="text-xs tracking-widest uppercase text-zinc-500 mb-1.5">Who they play</h3>
+                            <p class="text-zinc-700">{{ card.profile || 'No profile written.' }}</p>
+                            <p class="text-xs text-zinc-500 mt-1.5">An AI role — the name and experience are invented, not a real person.</p>
+                        </section>
+
+                        <section>
+                            <h3 class="text-xs tracking-widest uppercase text-zinc-500 mb-1.5">Their standing instructions</h3>
+                            <p class="text-zinc-700 whitespace-pre-line bg-zinc-50 border-l-2 border-gold px-3 py-2">{{ card.brief || 'None written.' }}</p>
+                        </section>
+
+                        <section>
+                            <h3 class="text-xs tracking-widest uppercase text-zinc-500 mb-1.5">What they run on</h3>
+                            <dl class="space-y-1.5">
+                                <div class="flex justify-between gap-3"><dt class="text-zinc-500">Model</dt><dd class="text-right inline-flex items-center gap-2">{{ card.model_name }}<span class="flex items-end gap-px h-3"><i v-for="n in 5" :key="n" :class="['w-1 block', n <= tier(card.model) ? 'bg-gold' : 'bg-zinc-200']" :style="{ height: (4 + n * 1.6) + 'px' }"></i></span></dd></div>
+                                <div v-if="modelFor(card.model)" class="flex justify-between gap-3"><dt class="text-zinc-500">Chosen for</dt><dd class="text-right">{{ modelFor(card.model) }}</dd></div>
+                                <div class="flex justify-between gap-3"><dt class="text-zinc-500">Price</dt><dd class="text-right">{{ usd(card.price_in) }} in · {{ usd(card.price_out) }} out, per million tokens</dd></div>
+                                <div class="flex justify-between gap-3"><dt class="text-zinc-500">Looks things up online</dt><dd>{{ card.search ? 'Yes — Google Search' : 'No' }}</dd></div>
+                                <div class="flex justify-between gap-3"><dt class="text-zinc-500">Pictures</dt><dd class="text-right">{{ card.picture_name ? `${card.picture_name} · about ${usd(card.picture_cost)} each` : 'None' }}</dd></div>
+                            </dl>
+                        </section>
+
+                        <section>
+                            <h3 class="text-xs tracking-widest uppercase text-zinc-500 mb-1.5">The figures they are handed</h3>
+                            <ul v-if="card.desks.length" class="space-y-1.5">
+                                <li v-for="d in card.desks" :key="d" class="flex gap-2"><span class="w-1.5 h-1.5 bg-gold mt-2 shrink-0"></span><span><b class="font-medium">{{ deskName(d)[0] }}</b><span class="text-zinc-600"> — {{ deskName(d)[1] }}</span></span></li>
+                            </ul>
+                            <p v-else class="text-zinc-500">No desks — they work only from what you tell them.</p>
+                            <p class="text-xs text-zinc-500 mt-1.5">Read fresh from the shop's records each time. Counts and titles only — never a customer's name or number.</p>
+                        </section>
+
+                        <section>
+                            <h3 class="text-xs tracking-widest uppercase text-zinc-500 mb-2">Pay, last six months</h3>
+                            <p v-if="!record" class="text-zinc-400">Loading…</p>
+                            <template v-else>
+                                <div class="flex items-end gap-2 h-24">
+                                    <div v-for="x in record.pay" :key="x.month" class="flex-1 flex flex-col items-center justify-end h-full" :title="`${x.month}: ${usd(x.cost, 3)} · ${x.calls} answers`">
+                                        <span class="text-[10px] text-zinc-500 tabular-nums mb-0.5">{{ x.cost ? usd(x.cost) : '' }}</span>
+                                        <span class="w-full bg-gold" :style="{ height: Math.max(x.cost ? 3 : 1, 64 * x.cost / payMax) + 'px', opacity: x.cost ? 1 : 0.25 }"></span>
+                                        <span class="text-[11px] text-zinc-500 mt-1">{{ x.month }}</span>
+                                    </div>
+                                </div>
+                                <p v-if="Object.keys(record.pay_by).length" class="text-xs text-zinc-500 mt-2">This month: <span v-for="(v, k, i) in record.pay_by" :key="k">{{ i ? ' · ' : '' }}{{ k }} {{ usd(v, 3) }}</span></p>
+                                <p class="text-xs text-zinc-500 mt-1">{{ payroll ? Math.round(100 * card.salary / payroll) + '% of this month\'s payroll' : 'Nobody has cost anything yet this month' }} · last month {{ usd(card.salary_last) }}</p>
+                            </template>
+                        </section>
+
+                        <section v-if="record">
+                            <h3 class="text-xs tracking-widest uppercase text-zinc-500 mb-2">Work record</h3>
+                            <div class="grid grid-cols-4 gap-px bg-zinc-200 border border-zinc-200 text-center">
+                                <div class="bg-white py-2.5"><b class="block tabular-nums">{{ record.proposals.total }}</b><span class="text-[11px] text-zinc-500">proposals</span></div>
+                                <div class="bg-white py-2.5"><b class="block tabular-nums">{{ record.proposals.accepted + record.proposals.done }}</b><span class="text-[11px] text-zinc-500">accepted</span></div>
+                                <div class="bg-white py-2.5"><b class="block tabular-nums">{{ record.proposals.declined }}</b><span class="text-[11px] text-zinc-500">turned down</span></div>
+                                <div class="bg-white py-2.5"><b class="block tabular-nums">{{ record.proposals.new }}</b><span class="text-[11px] text-zinc-500">waiting</span></div>
+                            </div>
+                            <p class="text-zinc-600 mt-2">
+                                {{ record.proposals.taken_up === null ? 'You have not decided on any of their proposals yet.' : `You took up ${record.proposals.taken_up}% of the proposals you decided on.` }}
+                                {{ record.answers }} answers in conversation<span v-if="record.briefings">, {{ record.briefings }} briefings</span><span v-if="record.pictures">, {{ record.pictures }} pictures</span>, {{ record.sittings }} morning sittings.
+                            </p>
+                            <p class="text-xs text-zinc-500 mt-1">{{ record.last_active ? 'Last active ' + when(record.last_active) : 'Has not said anything yet' }} · on the team since {{ day(card.hired_at) }}<span v-if="card.fired_at && card.status !== 'active'"> · dismissed {{ day(card.fired_at) }}</span></p>
+                        </section>
+
+                        <section v-if="record && record.recent.length">
+                            <h3 class="text-xs tracking-widest uppercase text-zinc-500 mb-2">Latest proposals</h3>
+                            <ul class="divide-y divide-zinc-100 border border-zinc-200">
+                                <li v-for="p in record.recent" :key="p.id" class="flex items-center gap-3 px-3 py-2">
+                                    <img v-if="p.image_url" :src="p.image_url" alt="" class="w-10 h-10 object-cover shrink-0" />
+                                    <span class="min-w-0 flex-1"><span class="block truncate">{{ p.title }}</span><span class="text-xs text-zinc-500">{{ when(p.at) }}</span></span>
+                                    <span :class="['text-[11px] px-1.5 py-0.5 shrink-0', { new: 'bg-amber-100 text-amber-800', accepted: 'bg-emerald-100 text-emerald-800', done: 'bg-emerald-600 text-white', declined: 'bg-zinc-200 text-zinc-600' }[p.status]]">{{ { new: 'Waiting', accepted: 'Accepted', done: 'Done', declined: 'Turned down' }[p.status] || p.status }}</span>
+                                </li>
+                            </ul>
+                            <button class="text-xs underline text-zinc-500 mt-2" @click="selected = null; tab = 'proposals'">Open the proposals tab</button>
+                        </section>
+
+                        <section v-if="record && record.last_said">
+                            <h3 class="text-xs tracking-widest uppercase text-zinc-500 mb-1.5">The last thing they said</h3>
+                            <p class="text-zinc-700 italic">“{{ record.last_said.body }}”</p>
+                            <p class="text-xs text-zinc-500 mt-1">{{ when(record.last_said.at) }}</p>
+                        </section>
+
+                        <section v-if="colleagues.length">
+                            <h3 class="text-xs tracking-widest uppercase text-zinc-500 mb-2">Same department</h3>
+                            <div class="flex flex-wrap gap-2">
+                                <button v-for="c in colleagues" :key="c.id" class="border border-zinc-200 pl-1.5 pr-3 py-1.5 inline-flex items-center gap-2 hover:bg-zinc-50" @click="openCard(c)">
+                                    <span :class="['w-7 h-7 rounded-full text-white text-[10px] flex items-center justify-center', tone(c.department).bg]">{{ initials(c.name) }}</span>{{ c.name }}
+                                </button>
+                            </div>
+                        </section>
+                    </div>
+                </aside>
             </div>
 
             <!-- ── Hire / change a member ── -->

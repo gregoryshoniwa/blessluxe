@@ -587,6 +587,7 @@ Route::middleware('web')->prefix('admin')->group(function () {
         Route::get ('/war-room',                          [\App\Http\Controllers\Api\Admin\AdminWarRoomController::class, 'show']);
         Route::put ('/war-room',                          [\App\Http\Controllers\Api\Admin\AdminWarRoomController::class, 'update']);
         Route::post('/war-room/staff',                    [\App\Http\Controllers\Api\Admin\AdminWarRoomController::class, 'hire']);
+        Route::get ('/war-room/staff/{id}',               [\App\Http\Controllers\Api\Admin\AdminWarRoomController::class, 'member']);
         Route::put ('/war-room/staff/{id}',               [\App\Http\Controllers\Api\Admin\AdminWarRoomController::class, 'staff']);
         Route::get ('/war-room/thread',                   [\App\Http\Controllers\Api\Admin\AdminWarRoomController::class, 'thread']);
         Route::post('/war-room/say',                      [\App\Http\Controllers\Api\Admin\AdminWarRoomController::class, 'say'])->middleware('throttle:30,1');

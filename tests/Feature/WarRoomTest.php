@@ -379,6 +379,34 @@ class WarRoomTest extends TestCase
         $this->assertFalse($admin->deleteJson('/api/admin/war-room/analytics')->assertOk()->json('connection.connected'));
     }
 
+    #[Test]
+    public function a_members_file_shows_their_work_record_and_six_months_of_pay_and_nobody_elses(): void
+    {
+        $this->open();
+        $cmo = $this->id('cmo');
+        $this->fakeAi(['Here is my view.', $this->proposal()]);
+        $admin = $this->owner();
+        $admin->postJson('/api/admin/war-room/answer', ['staff_id' => $cmo, 'staff' => $cmo])->assertOk();
+        $admin->postJson("/api/admin/war-room/staff/{$cmo}/propose", ['topic' => 'The first hundred sales'])->assertOk();
+
+        $r = $admin->getJson("/api/admin/war-room/staff/{$cmo}")->assertOk()->json('record');
+        $this->assertCount(6, $r['pay']);
+        $this->assertSame(2, end($r['pay'])['calls']);
+        $this->assertGreaterThan(0, end($r['pay'])['cost']);
+        $this->assertSame(1, $r['proposals']['total']);
+        $this->assertSame(1, $r['proposals']['new']);
+        $this->assertNull($r['proposals']['taken_up'], 'Nothing has been decided yet.');
+        $this->assertSame(1, $r['answers']);
+        $this->assertCount(1, $r['recent']);
+        $this->assertSame('Here is my view.', $r['last_said']['body']);
+
+        // Someone who has done nothing has an empty file, not hers.
+        $other = $admin->getJson('/api/admin/war-room/staff/' . $this->id('finance'))->assertOk()->json('record');
+        $this->assertSame(0, $other['proposals']['total']);
+        $this->assertSame(0.0, (float) end($other['pay'])['cost']);
+        $admin->getJson('/api/admin/war-room/staff/nobody')->assertNotFound();
+    }
+
     private function privateKey(): string
     {
         $k = openssl_pkey_new(['private_key_bits' => 2048, 'private_key_type' => OPENSSL_KEYTYPE_RSA]);

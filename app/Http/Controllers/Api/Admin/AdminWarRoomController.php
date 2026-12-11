@@ -97,6 +97,15 @@ class AdminWarRoomController extends Controller
 
     // ─── Talking ───────────────────────────────────────────────────
 
+    /** GET /api/admin/war-room/staff/{id} — one member's file: work record and six months of pay. */
+    public function member(string $id)
+    {
+        $r = WarRoom::record($id);
+        abort_unless($r, 404);
+
+        return ['record' => $r];
+    }
+
     /** GET /api/admin/war-room/thread?staff=ID&before=ID — the meeting, or a private word. */
     public function thread(Request $request)
     {
