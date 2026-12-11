@@ -174,6 +174,21 @@ export default {
          * falls back to the full-page redirect. What the pop-up says happened is
          * only a hint — `done_url` asks the gateway and decides where to go.
          */
+        /**
+         * The pop-up went away without a "paid". Tell the shop, so the payment is closed and
+         * anything it held (Bees, credit, a voucher) is back before the shopper tries again —
+         * and if they HAD paid just before closing, go to the confirmation instead.
+         */
+        async popupClosed(data, say) {
+            if (this.closing) return;
+            this.closing = true;
+            try {
+                const r = data.reference ? await api.post(`/api/store/payments/${encodeURIComponent(data.reference)}/closed`) : null;
+                if (r?.status === 'paid') { window.location.href = data.popup.done_url; return; }
+            } catch { /* the shop's own sweep closes it later */ }
+            finally { this.closing = false; }
+            toast(say);
+        },
         async payInPopup(data) {
             try {
                 if (!window.BlessedPay) {
@@ -187,8 +202,8 @@ export default {
                     url: data.redirect_url,
                     redirect: false,
                     onSuccess: () => { window.location.href = data.popup.done_url; },
-                    onCancel: () => toast('Payment cancelled. Your bag is still here.'),
-                    onClose: () => toast("The payment window was closed before paying. Choose Pay when you're ready."),
+                    onCancel: () => this.popupClosed(data, 'Payment cancelled. Your bag is still here.'),
+                    onClose: () => this.popupClosed(data, "The payment window was closed before paying. Choose Pay when you're ready."),
                     // The checkout would not show inside the pop-up (it only lets sites it knows frame it): go to its page instead.
                     onError: (e) => { if (e?.code === 'load_timeout') window.location.href = data.redirect_url; },
                 });

@@ -297,6 +297,7 @@ class Payments
             'cart_snapshot'     => $snapshot,
             'raw_init_response' => $result->raw,
         ]);
+        self::remember($intent->reference);
 
         return [$session, $result];
     }
@@ -326,6 +327,87 @@ class Payments
         if ($status) PaymentOutcomes::apply($session->fresh(), $status);
 
         return $session->fresh();
+    }
+
+    /** How long a payment nobody finished may stay open before it is closed for them. */
+    public const GIVE_UP_HOURS = 24;
+
+    /**
+     * This browser's own payments, by reference — what lets it (and nobody else) say
+     * "I closed the window". Kept short: only the last few can still be open.
+     */
+    public static function remember(string $reference): void
+    {
+        if (! app()->bound('request') || ! request()->hasSession()) return;
+        $refs = array_slice(array_values(array_unique(array_merge((array) request()->session()->get('payment_refs', []), [$reference]))), -8);
+        request()->session()->put('payment_refs', $refs);
+    }
+
+    /** @return list<string> */
+    public static function mine(): array
+    {
+        return app()->bound('request') && request()->hasSession() ? array_values((array) request()->session()->get('payment_refs', [])) : [];
+    }
+
+    /**
+     * The shopper walked away from a payment: closed the gateway's window, or pressed Pay
+     * again. Ask the gateway first — they may have paid a moment before — and if it is still
+     * open, close it OURSELVES so what it was holding (Bees, store credit, a voucher) goes
+     * back at once instead of waiting on a gateway that will never hear from them again.
+     *
+     * Safe by the rule PaymentOutcomes already keeps: a "paid" that arrives later is still
+     * honoured and takes those back.
+     */
+    public static function abandon(PaymentSession $session, string $why = 'closed_by_shopper', string $say = 'The payment window was closed before paying.'): PaymentSession
+    {
+        if ($session->status !== 'pending') return $session;
+        $session = self::refresh($session, force: true);
+        if ($session->status !== 'pending') return $session;
+
+        PaymentOutcomes::apply($session, new StatusResult($session->reference, StatusResult::CANCELLED, $why, meta: ['error_message' => $say, 'closed_by_us_at' => now()->toIso8601String()]));
+
+        return $session->fresh();
+    }
+
+    /**
+     * Before a new payment starts: close this browser's earlier ones that are still open.
+     * Each held the same Bees or credit the new one is about to ask for.
+     */
+    public static function abandonEarlier(): void
+    {
+        $refs = self::mine();
+        if (! $refs) return;
+        foreach (PaymentSession::whereIn('reference', $refs)->where('status', 'pending')->limit(8)->get() as $s) {
+            try {
+                self::abandon($s, 'replaced_by_new_attempt', 'A new payment was started for this bag.');
+            } catch (\Throwable $e) {
+                Log::warning('[payments] an earlier payment could not be closed', ['reference' => $s->reference, 'error' => $e->getMessage()]);
+            }
+        }
+    }
+
+    /**
+     * Settle what is still pending: ask each gateway, and close anything a day old that
+     * the gateway still calls open (a hosted page nobody came back to stays "created" for
+     * ever). Oldest first, a few at a time — the admin button is one web request.
+     *
+     * @return array{checked:int, settled:int, left:int}
+     */
+    public static function reconcile(int $limit = 40, int $days = 30): array
+    {
+        $open = fn () => PaymentSession::where('status', 'pending')->where('created_at', '>=', now()->subDays($days))->where('created_at', '<=', now()->subSeconds(30));
+        $rows = $open()->orderBy('created_at')->limit($limit)->get();
+        $settled = 0;
+        foreach ($rows as $s) {
+            $after = self::refresh($s, force: true);
+            if ($after->status === 'pending' && $after->created_at->lt(now()->subHours(self::GIVE_UP_HOURS))) {
+                PaymentOutcomes::apply($after, new StatusResult($after->reference, StatusResult::FAILED, 'expired_unfinished', meta: ['error_message' => 'The payment was not completed.', 'closed_by_us_at' => now()->toIso8601String()]));
+                $after = $after->fresh();
+            }
+            if ($after->status !== 'pending') $settled++;
+        }
+
+        return ['checked' => $rows->count(), 'settled' => $settled, 'left' => max(0, $open()->count())];
     }
 
     /** Short, sortable, human-friendly reference — also the order number. */

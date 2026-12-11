@@ -180,6 +180,8 @@ Route::prefix('store')->group(function () {
         Route::post('/payments/initiate',             [PaymentController::class, 'initiate']);
         Route::get ('/payments/return',               [PaymentController::class, 'return']);
         Route::get ('/payments/status/{reference}',   [PaymentController::class, 'status']);
+        // The shopper closed the gateway's window: close the payment so what it held goes back.
+        Route::post('/payments/{reference}/closed',   [PaymentController::class, 'closed'])->where('reference', 'BL-[A-Z0-9-]+')->middleware('throttle:20,1');
         // Buys a right, not goods — deliberately outside the cart flow.
         Route::post('/payments/exclusivity/{exclusivityId}', [PaymentController::class, 'initiateExclusivity']);
 

@@ -280,6 +280,12 @@ class AdminWarRoomController extends Controller
             'last_daily' => WarRoom::lastDaily(),
             'sat_today' => DB::table('war_room_messages')->where('for_date', WarRoom::today())->where('kind', 'briefing')->exists(),
             'new_proposals' => DB::table('war_room_messages')->where('kind', 'proposal')->where('status', 'new')->count(),
+            // The floor: what each member did at today's sitting, and the latest briefing.
+            'today' => DB::table('war_room_messages')->where('for_date', WarRoom::today())->whereIn('kind', ['proposal', 'pass'])->get(['id', 'staff_id', 'kind', 'proposal', 'image_url'])
+                ->mapWithKeys(fn ($r) => [$r->staff_id => $r->kind === 'proposal'
+                    ? ['state' => 'raised', 'id' => $r->id, 'title' => (string) (json_decode((string) $r->proposal, true)['title'] ?? 'A proposal'), 'image_url' => $r->image_url]
+                    : ['state' => 'passed']])->all() ?: new \stdClass(),
+            'briefing' => ($b = DB::table('war_room_messages')->where('kind', 'briefing')->orderByDesc('id')->first()) ? WarRoom::present($b) : null,
         ];
     }
 }

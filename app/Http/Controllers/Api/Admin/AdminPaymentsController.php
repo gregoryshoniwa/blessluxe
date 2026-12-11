@@ -66,14 +66,7 @@ class AdminPaymentsController extends Controller
     /** POST /api/admin/payments/reconcile — ask the gateways about anything still pending. */
     public function reconcile()
     {
-        $rows = PaymentSession::where('status', 'pending')->where('created_at', '>=', now()->subHours(48))
-            ->where('created_at', '<=', now()->subSeconds(30))->orderBy('created_at')->limit(200)->get();
-        $settled = 0;
-        foreach ($rows as $s) {
-            if (Payments::refresh($s, force: true)->status !== 'pending') $settled++;
-        }
-
-        return ['checked' => $rows->count(), 'settled' => $settled];
+        return Payments::reconcile();
     }
 
     private function shape(): array

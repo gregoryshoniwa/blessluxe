@@ -75,6 +75,10 @@ class PaymentController extends Controller
         ]);
         $email = strtolower(trim((string) ($data['email'] ?? $customer?->email ?? '')));
         if ($email === '') return response()->json(['error' => 'Email is required for checkout.'], 422);
+        // Pressing Pay again: an earlier payment from this browser that is still open is closed first, so the
+        // Bees or credit it was holding are back before this one asks for them.
+        Payments::abandonEarlier();
+        $customer?->refresh();
         // Anyone, anywhere, may buy — but the parcel only goes where we deliver. Checked before any
         // money moves. (A bag of series sizes sends no address at all, so this never touches it.)
         if (! \App\Support\Address::deliverable($data['shipping_address'] ?? null)) {
@@ -187,6 +191,7 @@ class PaymentController extends Controller
                     'kind' => 'order', 'status' => 'pending', 'amount' => 0, 'currency_code' => 'usd', 'email' => $email,
                     'customer_id' => $customer?->id, 'cart_snapshot' => $snapshot,
                 ]);
+                Payments::remember($reference);
                 PaymentOutcomes::apply($session, new StatusResult($reference, StatusResult::PAID, $paidWith));
             } catch (\Throwable $e) {
                 Log::error('[payments initiate] store credit order failed: ' . $e->getMessage(), ['exception' => $e]);
@@ -285,6 +290,17 @@ class PaymentController extends Controller
     }
 
     /** GET /api/store/payments/status/{reference} — polled by the return page while pending. */
+    public function closed(string $reference)
+    {
+        // Only the browser that started a payment may close it.
+        if (! in_array($reference, Payments::mine(), true)) return response()->json(['error' => 'Not found'], 404);
+        $session = PaymentSession::where('reference', $reference)->first();
+        if (! $session) return response()->json(['error' => 'Not found'], 404);
+        $session = Payments::abandon($session);
+
+        return ['status' => $session->status, 'order_id' => $session->order_id];
+    }
+
     public function status(string $reference)
     {
         $session = PaymentSession::where('reference', $reference)->first();

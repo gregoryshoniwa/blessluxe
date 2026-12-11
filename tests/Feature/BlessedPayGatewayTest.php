@@ -213,4 +213,90 @@ class BlessedPayGatewayTest extends TestCase
         $this->assertIsString(Payments::setConfig(['gateways' => ['blessedpay' => ['enabled' => true, 'checkout' => 'sideways']]]));
         $this->assertSame([false, 'page'], [Payments::settings()['gateways']['paynow']['popup'], Payments::settings()['gateways']['paynow']['checkout']]);
     }
+
+    /** One stub for the whole test: BlessedPay starts payments and answers "how is it?" with whatever $this->says. */
+    private string $says = 'pending';
+
+    private function blessedpay(): void
+    {
+        Http::fake(function (ClientRequest $r) {
+            if ($r->method() === 'POST') return Http::response($this->payment($r['reference']), 201);
+
+            return Http::response($this->payment((string) PaymentSession::orderByDesc('created_at')->value('reference'), ['status' => $this->says]));
+        });
+    }
+
+    #[Test]
+    public function closing_the_pay_window_closes_the_payment_and_gives_back_what_it_held_and_a_late_paid_still_counts(): void
+    {
+        $this->blessedpay();
+        $shopper = $this->shopper();
+        $reference = $shopper->postJson('/api/store/payments/initiate', ['option' => 'blessedpay', 'email' => 'rudo@example.test', 'bees_to_use' => 100])->assertOk()->json('reference');
+        $held = 500 - (int) DB::table('customers')->where('id', 'cust_1')->value('loyalty_points');
+        $this->assertGreaterThan(0, $held, 'Starting the payment holds the Bees.');
+
+        // The window is closed before paying: the payment is closed and the Bees are back at once.
+        $shopper->postJson("/api/store/payments/{$reference}/closed")->assertOk()->assertJsonPath('status', 'cancelled');
+        $s = PaymentSession::where('reference', $reference)->first();
+        $this->assertSame('closed_by_shopper', $s->provider_status);
+        $this->assertSame(500, (int) DB::table('customers')->where('id', 'cust_1')->value('loyalty_points'));
+        $this->assertSame(0, DB::table('orders')->count());
+
+        // They had approved it on their phone after all: the money is honoured and the Bees are taken again.
+        $this->notice($this->payment($reference, ['status' => 'paid', 'amount' => number_format($s->amount / 100, 2, '.', ''), 'charged' => number_format($s->amount / 100, 2, '.', ''), 'method' => 'ecocash']))->assertOk();
+        $this->assertSame('paid', $s->fresh()->status);
+        $this->assertSame(1, DB::table('orders')->count());
+        $this->assertEmpty($s->fresh()->cart_snapshot['blits_refunded'] ?? null, 'The Bees given back on closing were taken again for the paid order.');
+    }
+
+    #[Test]
+    public function only_the_browser_that_started_a_payment_can_close_it_and_a_paid_one_is_never_closed(): void
+    {
+        $this->blessedpay();
+        $shopper = $this->shopper();
+        $reference = $shopper->postJson('/api/store/payments/initiate', ['option' => 'blessedpay', 'email' => 'rudo@example.test'])->assertOk()->json('reference');
+
+        // They paid a moment before closing: asking BlessedPay first finds that out.
+        $this->says = 'paid';
+        $shopper->postJson("/api/store/payments/{$reference}/closed")->assertOk()->assertJsonPath('status', 'paid');
+        $this->assertSame(1, DB::table('orders')->count());
+
+        // Somebody else's browser knows the reference: nothing to close for them.
+        $this->flushSession();
+        $this->postJson("/api/store/payments/{$reference}/closed")->assertNotFound();
+    }
+
+    #[Test]
+    public function pressing_pay_again_closes_the_earlier_open_payment_first(): void
+    {
+        $this->blessedpay();
+        $shopper = $this->shopper();
+        $first = $shopper->postJson('/api/store/payments/initiate', ['option' => 'blessedpay', 'email' => 'rudo@example.test', 'bees_to_use' => 400])->assertOk()->json('reference');
+        // With the first still holding the Bees, the second could not have used them.
+        $second = $shopper->postJson('/api/store/payments/initiate', ['option' => 'blessedpay', 'email' => 'rudo@example.test', 'bees_to_use' => 400])->assertOk()->json('reference');
+
+        $this->assertNotSame($first, $second);
+        $this->assertSame('cancelled', PaymentSession::where('reference', $first)->value('status'));
+        $this->assertSame('replaced_by_new_attempt', PaymentSession::where('reference', $first)->value('provider_status'));
+        $this->assertSame('pending', PaymentSession::where('reference', $second)->value('status'));
+        $this->assertSame(1, PaymentSession::where('status', 'pending')->count());
+    }
+
+    #[Test]
+    public function the_sweep_closes_a_payment_still_open_a_day_later_and_leaves_a_fresh_one_alone(): void
+    {
+        $this->blessedpay();
+        $old = $this->shopper()->postJson('/api/store/payments/initiate', ['option' => 'blessedpay', 'email' => 'rudo@example.test', 'bees_to_use' => 100])->assertOk()->json('reference');
+        DB::table('payment_sessions')->where('reference', $old)->update(['created_at' => now()->subHours(30)]);
+        $this->flushSession();
+        $new = $this->shopper()->postJson('/api/store/payments/initiate', ['option' => 'blessedpay', 'email' => 'rudo@example.test'])->assertOk()->json('reference');
+        DB::table('payment_sessions')->where('reference', $new)->update(['created_at' => now()->subMinutes(5)]);
+
+        $r = Payments::reconcile();
+        $this->assertSame(['checked' => 2, 'settled' => 1, 'left' => 1], $r);
+        $this->assertSame('failed', PaymentSession::where('reference', $old)->value('status'));
+        $this->assertSame('expired_unfinished', PaymentSession::where('reference', $old)->value('provider_status'));
+        $this->assertSame('pending', PaymentSession::where('reference', $new)->value('status'));
+        $this->assertSame(500, (int) DB::table('customers')->where('id', 'cust_1')->value('loyalty_points'), 'The Bees the old one held are back.');
+    }
 }

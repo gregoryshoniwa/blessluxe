@@ -42,7 +42,7 @@ export default {
             who: null, messages: [], hasMore: false, threadLoading: false, text: '', sending: false, thinking: [],
             topic: '', asking: false,
             proposals: [], pFilter: 'new', pCounts: {}, pTotal: 0, pPage: 1, pLoading: false, notes: {}, busy: {}, briefs: {}, timers: {},
-            form: null, saving: false, settings: null, briefText: '', sitting: null,
+            form: null, saving: false, settings: null, briefText: '', sitting: null, chatOpen: false, seats: {}, minutes: [],
         };
     },
     computed: {
@@ -58,6 +58,8 @@ export default {
             return out;
         },
         current() { return this.who ? this.byId[this.who] : null; },
+        raisedToday() { return Object.values(this.state?.today || {}).filter((x) => x.state === 'raised').length; },
+        passedToday() { return Object.values(this.state?.today || {}).filter((x) => x.state === 'passed').length; },
         chief() { return this.staff.find((m) => m.key === 'chief') || null; },
         // Every department under the chair, with what it cost this month.
         branches() {
@@ -105,6 +107,11 @@ export default {
         },
 
         // ── Talking ──
+        // The conversation is a panel over the floor: there when asked for, out of the way otherwise.
+        openChat(id) { this.chatOpen = true; return this.openThread(id).then(() => this.$nextTick(() => this.$refs.box?.focus())); },
+        // A seat on the floor: what this sitting has it doing, else what it did earlier today.
+        seat(id) { return this.seats[id] || (this.state?.today?.[id] ? this.state.today[id] : { state: 'idle' }); },
+        minute(kind, text, cost = 0) { this.minutes.unshift({ kind, text, cost, at: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) }); },
         async openThread(id) {
             this.who = id; this.messages = []; this.threadLoading = true;
             try {
@@ -219,7 +226,7 @@ export default {
         },
         discuss(p) {
             this.tab = 'room';
-            this.openThread(p.staff_id).then(() => { this.text = `About your proposal "${p.proposal.title}": `; this.$nextTick(() => this.$refs.box?.focus()); });
+            this.openChat(p.staff_id).then(() => { this.text = `About your proposal "${p.proposal.title}": `; this.$nextTick(() => this.$refs.box?.focus()); });
         },
 
         // ── Team ──
@@ -236,8 +243,8 @@ export default {
                 if (this.selected === m.id) this.record = d.record;
             } catch (e) { this.fail(e, 'Their file could not be opened.'); }
         },
-        talkTo(m) { this.selected = null; this.tab = 'room'; this.openThread(m.id); },
-        askFrom(m) { this.selected = null; this.tab = 'room'; this.openThread(m.id).then(() => this.$nextTick(() => this.$refs.topic?.focus?.())); },
+        talkTo(m) { this.selected = null; this.tab = 'room'; this.openChat(m.id); },
+        askFrom(m) { this.selected = null; this.tab = 'room'; this.openChat(m.id).then(() => this.$nextTick(() => this.$refs.topic?.focus?.())); },
         edit(m) { this.form = m ? { ...m, desks: [...m.desks] } : { ...BLANK, desks: [...BLANK.desks] }; },
         async saveMember() {
             const f = this.form;
@@ -272,29 +279,55 @@ export default {
         // The morning sitting, held now: each member in a request of their own, then the briefing.
         async holdSitting() {
             if (this.sitting) return;
-            this.sitting = { done: 0, total: 0, made: 0, now: '' };
+            this.sitting = { done: 0, total: 0, made: 0, nowId: null, phase: 'start', cost: 0, secs: 0 };
+            this.seats = {}; this.minutes = [];
+            const tick = setInterval(() => { if (this.sitting) this.sitting.secs++; }, 1000);
             try {
                 const d = await api.post('/api/admin/war-room/sitting');
                 this.sitting.total = d.to_sit.length;
+                for (const id of d.to_sit) this.seats[id] = { state: 'waiting' };
+                this.minute('note', d.to_sit.length ? `The sitting opens: ${d.to_sit.length} to hear from.` : 'Everyone has already sat today; only the briefing is left.');
                 for (const id of d.to_sit) {
-                    this.sitting.now = this.nameOf(id);
+                    const m = this.byId[id] || { name: 'Someone', desks: [] };
+                    const first = m.name.split(' ')[0];
+                    const reads = (m.desks || []).map((k) => this.deskName(k)[0].toLowerCase()).join(', ');
+                    this.sitting.nowId = id; this.sitting.phase = 'reading'; this.sitting.secs = 0;
+                    this.seats[id] = { state: 'working', note: (m.search ? 'Looking things up online, then reading ' : 'Reading ') + (reads || 'their notes') + '…' };
                     try {
                         const r = await api.post(`/api/admin/war-room/staff/${id}/sit`);
                         this.money(r.money);
                         if (r.message) {
-                            this.sitting.made++;
-                            if (r.message.proposal?.image_brief && this.state.settings.pictures) await this.makePicture(r.message);
+                            this.sitting.made++; this.sitting.cost += r.message.cost || 0;
+                            this.seats[id] = { state: 'raised', id: r.message.id, title: r.message.proposal?.title || 'A proposal' };
+                            this.minute('raised', `${m.name} raised: “${this.seats[id].title}”`, r.message.cost);
+                            if (r.message.proposal?.image_brief && this.state.settings.pictures) {
+                                this.sitting.phase = 'picture';
+                                this.minute('working', `${first} is having a picture made for it.`);
+                                await this.makePicture(r.message);
+                                const made = this.proposals.find((x) => x.id === r.message.id) || r.message;
+                                if (made.image_url) this.seats[id] = { ...this.seats[id], image_url: made.image_url };
+                            }
+                        } else {
+                            this.seats[id] = { state: 'passed' };
+                            this.minute('passed', `${m.name} read ${reads || 'their notes'} and had nothing new to raise.`);
                         }
-                    } catch (e) { if (e.status === 402) { this.fail(e); break; } }
+                    } catch (e) {
+                        this.seats[id] = { state: 'failed', note: e.status === 402 ? 'Stopped: the month\'s cap is reached' : 'Could not answer this time' };
+                        this.minute('failed', `${m.name} could not answer${e.status === 402 ? ' — the month\'s cap is reached, so the sitting stops here' : ''}.`);
+                        if (e.status === 402) { this.fail(e); break; }
+                    }
                     this.sitting.done++;
                 }
-                this.sitting.now = 'the briefing';
-                await api.post('/api/admin/war-room/sitting/close');
+                this.sitting.nowId = null; this.sitting.phase = 'briefing'; this.sitting.secs = 0;
+                this.minute('working', `${this.chief ? this.chief.name : 'The chair'} is writing the briefing.`);
+                const c = await api.post('/api/admin/war-room/sitting/close');
+                this.minute('note', 'The briefing is written. The sitting is closed.', c.message?.cost || 0);
                 toast(this.sitting.made ? `The sitting is done: ${this.sitting.made} new proposal(s).` : 'The sitting is done. Nobody had anything new to raise.');
                 await this.load();
+                this.seats = {};
                 if (!this.who) this.openThread(null);
                 if (this.tab === 'proposals') this.loadProposals();
-            } catch (e) { this.fail(e); } finally { this.sitting = null; }
+            } catch (e) { this.fail(e); } finally { clearInterval(tick); this.sitting = null; }
         },
     },
 };
@@ -329,38 +362,105 @@ export default {
                 </button>
             </nav>
 
-            <!-- ── The room ── -->
-            <div v-show="tab === 'room'" class="lg:grid lg:grid-cols-[17rem_1fr] lg:gap-4">
-                <!-- Who to talk to. A list on a wide screen, a picker on a phone. -->
-                <select class="lg:hidden w-full border border-zinc-300 px-3 py-2.5 mb-3 bg-white" :value="who || ''" @change="openThread($event.target.value || null)" aria-label="Who to talk to">
-                    <option value="">The meeting room — everyone</option>
-                    <optgroup v-for="g in groups" :key="g.key" :label="g.name">
-                        <option v-for="m in g.people.filter((x) => x.status === 'active')" :key="m.id" :value="m.id">{{ m.name }} — {{ m.title }}</option>
-                    </optgroup>
-                </select>
-                <aside class="hidden lg:block bg-white border border-zinc-200 self-start max-h-[75dvh] overflow-y-auto">
-                    <button :class="['w-full text-left px-3 py-3 flex items-center gap-3 border-b border-zinc-200', !who ? 'bg-zinc-900 text-white' : 'hover:bg-zinc-50']" @click="openThread(null)">
-                        <Users class="w-5 h-5 shrink-0" /><span><span class="block text-sm font-medium">The meeting room</span><span :class="['block text-xs', !who ? 'text-zinc-300' : 'text-zinc-500']">{{ active.length }} on the team</span></span>
-                    </button>
-                    <div v-for="g in groups" :key="g.key">
-                        <p class="px-3 pt-3 pb-1 text-[11px] tracking-widest uppercase text-zinc-400">{{ g.name }}</p>
-                        <button v-for="m in g.people" :key="m.id" :disabled="m.status !== 'active'"
-                            :class="['w-full text-left px-3 py-2 flex items-center gap-2.5', who === m.id ? 'bg-zinc-100' : 'hover:bg-zinc-50', m.status !== 'active' ? 'opacity-40' : '']" @click="openThread(m.id)">
-                            <span class="w-8 h-8 rounded-full bg-zinc-900 text-white text-xs flex items-center justify-center shrink-0">{{ initials(m.name) }}</span>
-                            <span class="min-w-0"><span class="block text-sm truncate">{{ m.name }}</span><span class="block text-xs text-zinc-500 truncate">{{ m.status === 'active' ? m.title : 'Dismissed' }}</span></span>
-                        </button>
+            <!-- ── The room: the floor first, a conversation only when asked for ── -->
+            <div v-show="tab === 'room'">
+                <!-- What is happening, in one band. -->
+                <section class="bg-zinc-900 text-white p-4 sm:p-5 mb-4">
+                    <div class="flex flex-wrap items-start justify-between gap-4">
+                        <div class="min-w-0">
+                            <p class="text-[11px] tracking-widest uppercase text-gold">{{ sitting ? 'The morning sitting — live' : (state.sat_today ? 'Today\'s sitting is done' : 'The floor') }}</p>
+                            <p class="text-lg mt-1">
+                                <template v-if="sitting">{{ sitting.phase === 'briefing' ? `${chief ? chief.name.split(' ')[0] : 'The chair'} is writing the briefing…` : (sitting.nowId ? `${nameOf(sitting.nowId)} ${sitting.phase === 'picture' ? 'is having the picture made' : 'is reading their figures'}…` : 'Calling the room to order…') }}</template>
+                                <template v-else-if="state.sat_today">{{ raisedToday }} raised something today, {{ passedToday }} had nothing new.</template>
+                                <template v-else>{{ active.length }} at their desks. Nobody has sat today.</template>
+                            </p>
+                            <p class="text-xs text-zinc-400 mt-1">
+                                <template v-if="sitting">{{ sitting.done }} of {{ sitting.total }} heard · {{ sitting.made }} proposal{{ sitting.made === 1 ? '' : 's' }} so far · this sitting has cost {{ usd(sitting.cost, 3) }} · {{ sitting.secs }}s on this one</template>
+                                <template v-else>{{ state.new_proposals }} proposal{{ state.new_proposals === 1 ? '' : 's' }} waiting for you · {{ usd(state.money.spent) }} of {{ usd(state.money.cap) }} spent this month</template>
+                            </p>
+                        </div>
+                        <div class="flex flex-wrap gap-2">
+                            <button class="bg-gold text-white px-4 py-2.5 text-sm disabled:opacity-40" :disabled="!on || !!sitting || state.sat_today" @click="holdSitting">{{ sitting ? 'Sitting…' : (state.sat_today ? 'Sat today' : 'Hold the morning sitting') }}</button>
+                            <button class="border border-white/40 px-4 py-2.5 text-sm inline-flex items-center gap-2 disabled:opacity-40" :disabled="!on" @click="openChat(null)"><MessageSquare class="w-4 h-4" />Talk to the room</button>
+                            <button v-if="state.new_proposals" class="border border-white/40 px-4 py-2.5 text-sm" @click="tab = 'proposals'">Read the proposals</button>
+                        </div>
                     </div>
-                </aside>
+                    <div v-if="sitting" class="h-1.5 bg-white/15 mt-4"><div class="h-full bg-gold transition-all duration-500" :style="{ width: (sitting.total ? 100 * (sitting.done + (sitting.phase === 'briefing' ? 0 : 0.4)) / (sitting.total + 1) : 3) + '%' }"></div></div>
+                </section>
 
-                <section class="bg-white border border-zinc-200 flex flex-col min-w-0" style="height: min(75dvh, 52rem)">
+                <div class="xl:grid xl:grid-cols-[1fr_22rem] xl:gap-4 items-start">
+                    <!-- The seats, department by department. -->
+                    <div class="space-y-4 min-w-0">
+                        <section v-if="state.briefing && !sitting" class="bg-amber-50 border border-amber-200 p-4">
+                            <p class="text-[11px] tracking-widest uppercase text-amber-700">{{ chief ? chief.name : 'The chair' }}'s briefing · {{ when(state.briefing.at) }}</p>
+                            <p class="text-sm mt-1.5 whitespace-pre-wrap">{{ state.briefing.body }}</p>
+                        </section>
+
+                        <section v-for="g in groups" :key="g.key">
+                            <h2 class="text-xs tracking-widest uppercase text-zinc-500 mb-2 flex items-center gap-2"><span :class="['w-2.5 h-2.5', tone(g.key).bg]"></span>{{ g.name }}</h2>
+                            <div class="grid gap-2 sm:grid-cols-2 2xl:grid-cols-3">
+                                <div v-for="m in g.people.filter((x) => x.status === 'active')" :key="m.id"
+                                    :class="['bg-white border p-3 flex gap-3 transition-colors', seat(m.id).state === 'working' ? 'border-gold shadow-md' : seat(m.id).state === 'raised' ? 'border-emerald-300' : 'border-zinc-200', seat(m.id).state === 'passed' ? 'opacity-70' : '']">
+                                    <span class="relative shrink-0 self-start">
+                                        <span :class="['w-10 h-10 rounded-full text-white text-xs flex items-center justify-center', tone(g.key).bg]">{{ initials(m.name) }}</span>
+                                        <span v-if="seat(m.id).state === 'working'" class="absolute -inset-1 rounded-full border-2 border-gold animate-ping"></span>
+                                        <span :class="['absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 rounded-full border-2 border-white', { working: 'bg-gold', raised: 'bg-emerald-500', passed: 'bg-zinc-300', waiting: 'bg-zinc-200', failed: 'bg-red-500', idle: 'bg-zinc-200' }[seat(m.id).state]]"></span>
+                                    </span>
+                                    <div class="min-w-0 flex-1">
+                                        <p class="text-sm font-medium truncate">{{ m.name }}</p>
+                                        <p class="text-xs text-zinc-500 truncate">{{ m.title }}</p>
+                                        <p :class="['text-xs mt-1.5', { working: 'text-amber-700', raised: 'text-emerald-700', failed: 'text-red-700' }[seat(m.id).state] || 'text-zinc-500']">
+                                            <template v-if="seat(m.id).state === 'working'"><span class="animate-pulse">{{ seat(m.id).note }}</span></template>
+                                            <template v-else-if="seat(m.id).state === 'raised'"><b>Raised:</b> {{ seat(m.id).title }}</template>
+                                            <template v-else-if="seat(m.id).state === 'passed'">Nothing new to raise today</template>
+                                            <template v-else-if="seat(m.id).state === 'waiting'">Waiting their turn</template>
+                                            <template v-else-if="seat(m.id).state === 'failed'">{{ seat(m.id).note }}</template>
+                                            <template v-else>At their desk</template>
+                                        </p>
+                                        <img v-if="seat(m.id).image_url" :src="seat(m.id).image_url" alt="" class="mt-2 h-20 w-auto border border-zinc-200" loading="lazy" />
+                                        <div class="flex flex-wrap gap-x-3 gap-y-1 mt-2 text-xs">
+                                            <button class="underline disabled:opacity-40" :disabled="!on" @click="openChat(m.id)">Talk</button>
+                                            <button v-if="seat(m.id).state === 'raised'" class="underline" @click="tab = 'proposals'; pFilter = 'new'; loadProposals()">Read it</button>
+                                            <button class="underline text-zinc-500" @click="openCard(m)">Their file</button>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </section>
+                    </div>
+
+                    <!-- The minutes: one line per thing that happened, newest first. -->
+                    <aside class="bg-white border border-zinc-200 mt-4 xl:mt-0 xl:sticky xl:top-4">
+                        <h2 class="px-4 py-3 border-b border-zinc-200 text-xs tracking-widest uppercase text-zinc-500">Minutes</h2>
+                        <ul v-if="minutes.length" class="max-h-[60dvh] overflow-y-auto divide-y divide-zinc-100 text-sm">
+                            <li v-for="(l, i) in minutes" :key="i" class="px-4 py-2.5 flex gap-2.5">
+                                <span :class="['w-2 h-2 rounded-full mt-1.5 shrink-0', { raised: 'bg-emerald-500', passed: 'bg-zinc-300', working: 'bg-gold', failed: 'bg-red-500', note: 'bg-zinc-900' }[l.kind]]"></span>
+                                <span class="min-w-0"><span class="block">{{ l.text }}</span><span class="text-[11px] text-zinc-400">{{ l.at }}<span v-if="l.cost"> · {{ usd(l.cost, 3) }}</span></span></span>
+                            </li>
+                        </ul>
+                        <p v-else class="px-4 py-4 text-sm text-zinc-500">Nothing yet. Hold the morning sitting and each member's turn appears here as it happens: who read what, who raised something, and what it cost.</p>
+                    </aside>
+                </div>
+            </div>
+
+            <!-- ── A conversation, only when the owner opens one ── -->
+            <div v-show="chatOpen && tab === 'room'" class="fixed inset-0 z-40 bg-black/40" @click.self="chatOpen = false">
+                <div class="absolute inset-y-0 right-0 w-full sm:w-[38rem] shadow-xl">
+                <section class="bg-white flex flex-col min-w-0 h-full">
                     <div class="px-4 py-3 border-b border-zinc-200 flex flex-wrap items-center justify-between gap-2">
                         <div class="min-w-0">
                             <p class="font-medium truncate">{{ current ? current.name : 'The meeting room' }}</p>
                             <p class="text-xs text-zinc-500 truncate">{{ current ? `${current.title} · ${current.model_name} · ${usd(current.salary)} this month` : 'Say a name to ask that person, "everyone" to hear from all, or just ask — the Chief of Staff decides who answers.' }}</p>
                         </div>
-                        <button v-if="!who" class="text-xs border border-zinc-300 px-3 py-2 hover:bg-zinc-50 disabled:opacity-50" :disabled="!on || !!sitting || state.sat_today" @click="holdSitting">
-                            {{ sitting ? `Sitting… ${sitting.done}/${sitting.total} (${sitting.now})` : (state.sat_today ? 'Today\'s sitting is done' : 'Hold the morning sitting now') }}
-                        </button>
+                        <div class="flex items-center gap-1">
+                            <select class="border border-zinc-300 px-2 py-2 bg-white text-sm max-w-[11rem]" :value="who || ''" aria-label="Who to talk to" @change="openThread($event.target.value || null)">
+                                <option value="">Everyone</option>
+                                <optgroup v-for="g in groups" :key="g.key" :label="g.name">
+                                    <option v-for="m in g.people.filter((x) => x.status === 'active')" :key="m.id" :value="m.id">{{ m.name }}</option>
+                                </optgroup>
+                            </select>
+                            <button class="w-11 h-11 flex items-center justify-center" aria-label="Close the conversation" @click="chatOpen = false"><X class="w-5 h-5" /></button>
+                        </div>
                     </div>
 
                     <div ref="thread" class="flex-1 overflow-y-auto p-4 space-y-4 bg-zinc-50">
@@ -401,6 +501,7 @@ export default {
                         <p v-if="current" class="text-xs text-zinc-500">{{ current.picture_engine ? `${current.name.split(' ')[0]}'s proposals come with a picture (${current.picture_name}, about ${usd(current.picture_cost)} each).` : 'A proposal is one paid answer on ' + current.model_name + '.' }}</p>
                     </div>
                 </section>
+                </div>
             </div>
 
             <!-- ── Proposals ── -->

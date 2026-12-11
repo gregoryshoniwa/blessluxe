@@ -38,3 +38,6 @@ Schedule::command('warroom:run')->dailyAt('06:30')->timezone('Africa/Harare')->w
 
 // The buyer asks suppliers about newly paid pieces — only when the owner switched that on (War Room → Suppliers).
 Schedule::command('sourcing:run')->hourly()->withoutOverlapping();
+
+// Payments nobody finished: ask the gateways, and close what is still open a day later so what it held goes back.
+Schedule::command('payments:reconcile')->everyFifteenMinutes()->withoutOverlapping();
