@@ -293,10 +293,28 @@ class BlessedPayGatewayTest extends TestCase
         DB::table('payment_sessions')->where('reference', $new)->update(['created_at' => now()->subMinutes(5)]);
 
         $r = Payments::reconcile();
-        $this->assertSame(['checked' => 2, 'settled' => 1, 'left' => 1], $r);
+        $this->assertSame(['checked' => 2, 'settled' => 1, 'left' => 1, 'recovered' => 0], $r);
         $this->assertSame('failed', PaymentSession::where('reference', $old)->value('status'));
         $this->assertSame('expired_unfinished', PaymentSession::where('reference', $old)->value('provider_status'));
         $this->assertSame('pending', PaymentSession::where('reference', $new)->value('status'));
         $this->assertSame(500, (int) DB::table('customers')->where('id', 'cust_1')->value('loyalty_points'), 'The Bees the old one held are back.');
+    }
+
+    #[Test]
+    public function a_payment_we_closed_that_was_paid_afterwards_is_found_by_the_sweep_even_if_the_notice_never_came(): void
+    {
+        $this->blessedpay();
+        $shopper = $this->shopper();
+        $reference = $shopper->postJson('/api/store/payments/initiate', ['option' => 'blessedpay', 'email' => 'rudo@example.test'])->assertOk()->json('reference');
+        $shopper->postJson("/api/store/payments/{$reference}/closed")->assertOk()->assertJsonPath('status', 'cancelled');
+
+        // They approved the prompt on their phone after closing; BlessedPay's notice never reached the shop.
+        $this->says = 'paid';
+        $r = Payments::reconcile();
+        $this->assertSame(1, $r['recovered']);
+        $this->assertSame('paid', PaymentSession::where('reference', $reference)->value('status'));
+        $this->assertSame(1, DB::table('orders')->count());
+        $this->assertSame(0, Payments::reconcile()['recovered'], 'Found once.');
+        $this->assertSame(1, DB::table('orders')->count());
     }
 }

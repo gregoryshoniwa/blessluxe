@@ -18,13 +18,13 @@ use Illuminate\Console\Command;
  */
 class PaymentsReconcile extends Command
 {
-    protected $signature = 'payments:reconcile {--days=30} {--limit=200}';
+    protected $signature = 'payments:reconcile {--days=30} {--limit=60}';
     protected $description = 'Refresh pending payment sessions against their gateways and apply the outcome';
 
     public function handle(): int
     {
         $r = Payments::reconcile((int) $this->option('limit'), (int) $this->option('days'));
-        $this->info(sprintf('Checked %d pending payment(s); %d settled; %d still open.', $r['checked'], $r['settled'], $r['left']));
+        $this->info(sprintf('Checked %d pending payment(s); %d settled; %d still open; %d closed one(s) turned out paid.', $r['checked'], $r['settled'], $r['left'], $r['recovered']));
 
         return self::SUCCESS;
     }

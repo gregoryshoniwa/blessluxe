@@ -332,6 +332,9 @@ class Payments
     /** How long a payment nobody finished may stay open before it is closed for them. */
     public const GIVE_UP_HOURS = 24;
 
+    /** How long after WE closed a payment the gateway is still asked whether it was paid after all. */
+    public const RECHECK_HOURS = 3;
+
     /**
      * This browser's own payments, by reference — what lets it (and nobody else) say
      * "I closed the window". Kept short: only the last few can still be open.
@@ -391,7 +394,11 @@ class Payments
      * the gateway still calls open (a hosted page nobody came back to stays "created" for
      * ever). Oldest first, a few at a time — the admin button is one web request.
      *
-     * @return array{checked:int, settled:int, left:int}
+     * It also asks again about payments WE closed in the last few hours (the window was shut, Pay
+     * was pressed again): the shopper may have approved the prompt on their phone afterwards, and a
+     * gateway that could not reach us with its "paid" has nobody else asking.
+     *
+     * @return array{checked:int, settled:int, left:int, recovered:int}
      */
     public static function reconcile(int $limit = 40, int $days = 30): array
     {
@@ -407,7 +414,22 @@ class Payments
             if ($after->status !== 'pending') $settled++;
         }
 
-        return ['checked' => $rows->count(), 'settled' => $settled, 'left' => max(0, $open()->count())];
+        $recovered = 0;
+        $ours = PaymentSession::whereIn('status', ['cancelled', 'failed'])->whereIn('provider_status', ['closed_by_shopper', 'replaced_by_new_attempt'])
+            ->where('updated_at', '>=', now()->subHours(self::RECHECK_HOURS))->orderByDesc('updated_at')->limit(20)->get();
+        foreach ($ours as $s) {
+            try {
+                $status = self::gateway($s->provider)?->refresh($s);
+                if ($status && $status->status === StatusResult::PAID) {
+                    PaymentOutcomes::apply($s, $status);
+                    $recovered++;
+                }
+            } catch (\Throwable $e) {
+                Log::warning('[payments reconcile] a closed payment could not be asked about', ['reference' => $s->reference, 'error' => $e->getMessage()]);
+            }
+        }
+
+        return ['checked' => $rows->count(), 'settled' => $settled, 'left' => max(0, $open()->count()), 'recovered' => $recovered];
     }
 
     /** Short, sortable, human-friendly reference — also the order number. */

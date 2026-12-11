@@ -82,7 +82,7 @@ export default {
         },
         async reconcile() {
             this.reconciling = true;
-            try { const r = await api.post('/api/admin/payments/reconcile'); toast(`Checked ${r.checked} pending · ${r.settled} settled` + (r.left ? ` · ${r.left} still open — press again` : '')); await this.load(); }
+            try { const r = await api.post('/api/admin/payments/reconcile'); toast(`Checked ${r.checked} pending · ${r.settled} settled` + (r.recovered ? ` · ${r.recovered} closed one(s) turned out paid` : '') + (r.left ? ` · ${r.left} still open — press again` : '')); await this.load(); }
             catch (e) { toastError(e); }
             finally { this.reconciling = false; }
         },
