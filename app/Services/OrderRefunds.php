@@ -35,9 +35,9 @@ class OrderRefunds
      *   already_refunded: bool,
      * }
      */
-    public static function refund(Order $order, ?string $reason = null): array
+    public static function refund(Order $order, ?string $reason = null, bool $void = false, ?string $by = null): array
     {
-        if ($order->status === 'refunded') {
+        if (in_array($order->status, ['refunded', 'cancelled'], true)) {
             return [
                 'order_id'          => $order->id,
                 'restocked'         => [],
@@ -47,7 +47,8 @@ class OrderRefunds
             ];
         }
 
-        return DB::transaction(function () use ($order, $reason) {
+        return DB::transaction(function () use ($order, $reason, $void, $by) {
+            $word = $void ? 'Cancelled' : 'Refund';
             $restocked = [];
             $beesRefunded = 0;
             $affReversed = 0;
@@ -76,7 +77,7 @@ class OrderRefunds
                     'delta'      => (int) $line->quantity,
                     'reason'     => 'return',
                     'reference'  => $order->id,
-                    'notes'      => $reason ? "Refund: {$reason}" : 'Refund',
+                    'notes'      => $reason ? "{$word}: {$reason}" : $word,
                     'created_by' => 'system',
                     'created_at' => now(),
                 ]);
@@ -87,6 +88,21 @@ class OrderRefunds
             if ($beesDebited > 0 && $order->customer_id) {
                 Bees::credit($order->customer_id, $beesDebited, 'order_refund', $order->id);
                 $beesRefunded = $beesDebited;
+            }
+
+            // 2a. …and the Bees the order EARNED come off again, as far as they are still there:
+            //     an order that is undone must not leave its reward behind (buy, refund, keep the Bees).
+            //     Once per order, by the ledger key.
+            if ($order->customer_id) {
+                $earned = (int) DB::table('blits_ledger')->where('customer_id', $order->customer_id)->where('reason', 'order_earn')->where('reference', $order->id)->sum('delta');
+                $take = min($earned, (int) DB::table('customers')->where('id', $order->customer_id)->value('loyalty_points'));
+                if ($take > 0) {
+                    try {
+                        Bees::debit($order->customer_id, $take, 'order_earn_reversed', 'order-unearn-' . $order->id, $order->id);
+                    } catch (\Throwable $e) {
+                        \Illuminate\Support\Facades\Log::warning('[refund] earned Bees could not be taken back', ['order' => $order->id, 'error' => $e->getMessage()]);
+                    }
+                }
             }
 
             // 2b. The part paid from store credit goes back to store credit —
@@ -131,7 +147,7 @@ class OrderRefunds
             $packages = Shipping::packagesForOrder($order)->where('is_pack', false);
             foreach ($packages as $pkg) {
                 if (! $pkg->shipped_at) {
-                    Shipping::recordEvent($pkg, 'cancelled', null, $reason ? "Order refunded — {$reason}" : 'Order refunded', 'system');
+                    Shipping::recordEvent($pkg, 'cancelled', null, ($void ? 'Order cancelled' : 'Order refunded') . ($reason ? " — {$reason}" : ''), 'system');
                 } else {
                     // Already in transit — needs a return flow, not a cancel.
                     Shipping::recordEvent($pkg, 'returned', null, $reason ? "Refunded post-ship — {$reason}" : 'Refunded post-ship', 'system');
@@ -144,11 +160,19 @@ class OrderRefunds
 
             // 5. Mark the order itself refunded.
             $metadata = $order->metadata ?: [];
-            $metadata['refund_reason']     = $reason;
-            $metadata['refund_recorded_at']= now()->toIso8601String();
+            if ($void) {
+                // Cancelled by staff: a test, a duplicate, a mistake. Not a sale and not a refund —
+                // nothing is sent to the customer, and it leaves every sales figure.
+                $metadata['void_reason'] = $reason;
+                $metadata['voided_at']   = now()->toIso8601String();
+                $metadata['voided_by']   = $by;
+            } else {
+                $metadata['refund_reason']      = $reason;
+                $metadata['refund_recorded_at'] = now()->toIso8601String();
+            }
             $order->update([
-                'status'         => 'refunded',
-                'payment_status' => 'refunded',
+                'status'         => $void ? 'cancelled' : 'refunded',
+                'payment_status' => $void ? 'voided' : 'refunded',
                 'metadata'       => $metadata,
             ]);
 

@@ -222,7 +222,7 @@ class AdminOrderController extends Controller
         $result = OrderRefunds::refund($order, $data['reason'] ?? null);
 
         if ($result['already_refunded']) {
-            return response()->json(['error' => 'This order was already refunded.'], 409);
+            return response()->json(['error' => 'This order was already refunded or cancelled.'], 409);
         }
 
         // Email the customer — outside the transaction OrderRefunds opened.
@@ -244,6 +244,24 @@ class AdminOrderController extends Controller
         }
 
         return ['ok' => true, 'refund' => $result];
+    }
+
+    /**
+     * POST /api/admin/orders/{id}/void  { reason }
+     *
+     * Cancel an order that should never have counted: a test, a duplicate, a mistake. Everything
+     * a refund undoes is undone (stock, Bees, credit, voucher, commission, the package, series
+     * sizes) — but the customer is told NOTHING and the order becomes `cancelled`, not `refunded`.
+     * Money a gateway really took still has to be sent back from that gateway's own dashboard.
+     */
+    public function void(Request $request, string $id)
+    {
+        $order = Order::with('lineItems')->findOrFail($id);
+        $data  = $request->validate(['reason' => ['required', 'string', 'min:3', 'max:500']], ['reason.required' => 'Say why this order is being cancelled — it is kept on the order.']);
+        $result = OrderRefunds::refund($order, $data['reason'], void: true, by: \Illuminate\Support\Facades\Auth::guard('web')->user()?->email);
+        if ($result['already_refunded']) return response()->json(['error' => 'This order was already refunded or cancelled.'], 409);
+
+        return ['ok' => true, 'void' => $result];
     }
 
     /** Label → value pairs from provider_meta worth putting in front of staff. Money is formatted here. */

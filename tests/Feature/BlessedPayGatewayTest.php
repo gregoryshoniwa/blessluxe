@@ -317,4 +317,39 @@ class BlessedPayGatewayTest extends TestCase
         $this->assertSame(0, Payments::reconcile()['recovered'], 'Found once.');
         $this->assertSame(1, DB::table('orders')->count());
     }
+
+    #[Test]
+    public function staff_can_void_a_paid_order_and_it_undoes_everything_without_telling_the_customer(): void
+    {
+        \Illuminate\Support\Facades\Mail::fake();
+        $this->blessedpay();
+        $shopper = $this->shopper();
+        $reference = $shopper->postJson('/api/store/payments/initiate', ['option' => 'blessedpay', 'email' => 'rudo@example.test'])->assertOk()->json('reference');
+        $this->says = 'paid';
+        $shopper->getJson("/api/store/payments/status/{$reference}")->assertOk()->assertJsonPath('session.status', 'paid');
+        $order = DB::table('orders')->first();
+        $this->assertSame(3, (int) DB::table('product_variants')->where('id', 'var_1')->value('inventory_quantity'));
+        $withEarned = (int) DB::table('customers')->where('id', 'cust_1')->value('loyalty_points');
+        $this->assertGreaterThan(500, $withEarned, 'The order earned Bees.');
+        \Illuminate\Support\Facades\Mail::fake();   // forget the receipt: only what the void sends matters below
+
+        $admin = $this->actingAs(\App\Models\User::factory()->create(), 'web');
+        $admin->postJson("/api/admin/orders/{$order->id}/void", [])->assertStatus(422);
+        $admin->postJson("/api/admin/orders/{$order->id}/void", ['reason' => 'My own test payment'])->assertOk();
+
+        $after = DB::table('orders')->where('id', $order->id)->first();
+        $this->assertSame('cancelled', $after->status);
+        $this->assertSame('voided', $after->payment_status);
+        $this->assertSame('My own test payment', json_decode($after->metadata, true)['void_reason']);
+        $this->assertSame(5, (int) DB::table('product_variants')->where('id', 'var_1')->value('inventory_quantity'), 'The stock is back.');
+        $this->assertSame(500, (int) DB::table('customers')->where('id', 'cust_1')->value('loyalty_points'), 'The Bees it earned are gone again.');
+        $this->assertSame(0, (int) DB::table('products')->where('id', 'prod_1')->value('purchases_count'));
+        \Illuminate\Support\Facades\Mail::assertNothingSent();
+        $this->assertSame(0, DB::table('notifications')->where('kind', 'order_refunded')->count());
+
+        // Once: a second void, or a refund on top of it, changes nothing.
+        $admin->postJson("/api/admin/orders/{$order->id}/void", ['reason' => 'Again'])->assertStatus(409);
+        $admin->postJson("/api/admin/orders/{$order->id}/refund", [])->assertStatus(409);
+        $this->assertSame(5, (int) DB::table('product_variants')->where('id', 'var_1')->value('inventory_quantity'));
+    }
 }

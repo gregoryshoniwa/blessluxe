@@ -264,6 +264,8 @@ LUXE answers people who message the shop's Facebook Page (the owner asked, Dec 2
 
 ### Returns / RMA
 
+- **Refund or void, on the order's page** ([OrderRefunds](app/Services/OrderRefunds.php)): both undo the same things once (stock, Bees and credit and voucher used, the affiliate's sale, the package, series sizes) and **both take back the Bees the order EARNED** (`order-unearn-{id}`, as far as they are still there — before Dec 2026 a refunded order kept its reward). A **refund** tells the customer and becomes `refunded`; a **void** (`POST /api/admin/orders/{id}/void`, a reason is required and kept with who did it) is for a test, a duplicate or a mistake: nothing is sent to the customer and it becomes `cancelled` / `payment_status = voided`, so it leaves every figure that counts paid orders. Neither moves money at a gateway — the page says to send it back from the gateway's dashboard.
+
 - 30-day return window from paid orders. Customer files via Account → Returns tab; admin reviews at `/admin/returns` with a side-drawer decision form. Full refund flips the source order to `refunded`.
 
 ### Bless Hive (the community) — `/hive`, `/@handle`

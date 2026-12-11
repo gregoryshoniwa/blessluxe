@@ -743,6 +743,7 @@ Route::middleware('web')->prefix('admin')->group(function () {
         Route::get ('/orders',                  [AdminOrderController::class, 'index']);
         Route::get ('/orders/{id}',             [AdminOrderController::class, 'show']);
         Route::post('/orders/{id}/refund',      [AdminOrderController::class, 'refund']);
+        Route::post('/orders/{id}/void',        [AdminOrderController::class, 'void']);
         // Recovery path for an order that ended up with no parcel.
         Route::post('/orders/{id}/packages',    [AdminOrderController::class, 'createPackage']);
 

@@ -11,6 +11,7 @@ export default {
             loading: true,
             error: '',
             showRefund: false,
+            showVoid: false, voidReason: '', voiding: false, voidError: '', voidResult: null,
             refundReason: '',
             refunding: false,
             refundError: '',
@@ -22,7 +23,7 @@ export default {
         id() { return this.$route.params.id; },
         canRefund() {
             const o = this.data?.order;
-            return o && o.payment_status === 'paid' && o.status !== 'refunded';
+            return o && o.payment_status === 'paid' && !['refunded', 'cancelled'].includes(o.status);
         },
         addr() { return this.data?.order?.shipping_address || {}; },
     },
@@ -36,6 +37,16 @@ export default {
             } catch (e) {
                 this.error = e.payload?.error || 'Order not found.';
             } finally { this.loading = false; }
+        },
+        async submitVoid() {
+            this.voiding = true; this.voidError = ''; this.voidResult = null;
+            try {
+                const r = await api.post(`/api/admin/orders/${this.id}/void`, { reason: this.voidReason });
+                this.voidResult = r.void; this.showVoid = false;
+                await this.load();
+            } catch (e) {
+                this.voidError = e.payload?.errors?.reason?.[0] || e.payload?.error || 'Could not cancel the order.';
+            } finally { this.voiding = false; }
         },
         async submitRefund() {
             this.refunding = true;
@@ -89,7 +100,7 @@ export default {
                     <span :class="['text-xs px-2 py-1 rounded tracking-widest uppercase', {
                         'bg-emerald-100 text-emerald-700': data.order.status === 'completed',
                         'bg-amber-100 text-amber-700': data.order.status === 'pending',
-                        'bg-red-100 text-red-700': data.order.status === 'refunded',
+                        'bg-red-100 text-red-700': data.order.status === 'refunded' || data.order.status === 'cancelled',
                     }]">{{ data.order.status }}</span>
                     <button
                         v-if="canRefund"
@@ -98,8 +109,28 @@ export default {
                     >
                         <RotateCcw class="w-4 h-4" /> Refund
                     </button>
+                    <button v-if="canRefund" class="border border-zinc-300 text-zinc-700 px-4 py-2 text-xs font-semibold tracking-[0.3em] uppercase hover:bg-zinc-50" @click="showVoid = true; showRefund = false">Void / cancel</button>
                 </div>
             </header>
+
+            <!-- Void: an order that should never have counted -->
+            <section v-if="showVoid" class="bg-white border border-zinc-300 p-5 mb-6">
+                <h2 class="font-semibold mb-2">Void this order?</h2>
+                <p class="text-sm text-zinc-600 mb-3">
+                    For a test, a duplicate or a mistake. It puts the stock back, returns any Bees, store credit or voucher used, takes back the Bees it earned,
+                    cancels the affiliate's sale and the package, frees any series size — and the order becomes <b>cancelled</b> and leaves every sales figure.
+                    <b>The customer is not told.</b> Use <b>Refund</b> instead when a real customer is getting their money back.
+                    <strong class="block mt-2">If a gateway really took money for it, that money still has to be sent back from the gateway's own dashboard.</strong>
+                </p>
+                <textarea v-model="voidReason" placeholder="Why (kept on the order — e.g. “my own test payment”)" rows="2" class="w-full border border-zinc-300 px-3 py-2 text-sm mb-3"></textarea>
+                <p v-if="voidError" class="text-sm text-red-600 mb-3">{{ voidError }}</p>
+                <div class="flex gap-2 justify-end">
+                    <button class="px-4 py-2 text-xs tracking-widest uppercase text-zinc-600" @click="showVoid = false">Keep the order</button>
+                    <button :disabled="voiding || voidReason.trim().length < 3" class="bg-zinc-900 text-white px-4 py-2 text-xs font-semibold tracking-widest uppercase disabled:opacity-50" @click="submitVoid">{{ voiding ? 'Cancelling…' : 'Void the order' }}</button>
+                </div>
+            </section>
+            <p v-if="voidResult" class="bg-zinc-100 border border-zinc-300 px-4 py-3 text-sm mb-6">Cancelled ✓ — the order no longer counts as a sale.</p>
+            <p v-else-if="data.order.status === 'cancelled' && data.order.metadata?.void_reason" class="bg-zinc-100 border border-zinc-300 px-4 py-3 text-sm mb-6">Voided{{ data.order.metadata.voided_by ? ' by ' + data.order.metadata.voided_by : '' }}: {{ data.order.metadata.void_reason }}</p>
 
             <!-- Refund modal -->
             <section v-if="showRefund" class="bg-white border border-red-200 p-5 mb-6">

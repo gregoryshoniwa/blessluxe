@@ -57,6 +57,7 @@ export default {
                 <option value="pending">Pending</option>
                 <option value="refunded">Refunded</option>
                 <option value="failed">Failed</option>
+                <option value="voided">Voided</option>
             </select>
             <button @click="page = 1; fetchAll()" class="border border-zinc-300 px-4 py-2 text-xs tracking-widest uppercase hover:bg-zinc-100">Apply</button>
         </div>
@@ -91,7 +92,7 @@ export default {
                             <span :class="['text-xs px-2 py-0.5 rounded', {
                                 'bg-emerald-100 text-emerald-700': o.payment_status === 'paid',
                                 'bg-amber-100 text-amber-700': o.payment_status === 'pending',
-                                'bg-red-100 text-red-700': o.payment_status === 'refunded' || o.payment_status === 'failed',
+                                'bg-red-100 text-red-700': o.payment_status === 'refunded' || o.payment_status === 'failed' || o.payment_status === 'voided',
                             }]">{{ o.payment_status || '—' }}</span>
                             <span v-if="o.payment_method" class="text-[10px] text-zinc-500 ml-1">{{ o.payment_method }}</span>
                         </td>
