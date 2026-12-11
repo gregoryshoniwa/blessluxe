@@ -30,8 +30,11 @@ class AdminAffiliateController extends Controller
             ->latest();
         $paginator = $q->paginate((int) min(100, max(10, (int) $request->query('limit', 25))));
 
+        // One query for the page's KYC statuses; nothing is decrypted for a list.
+        $kyc = \App\Services\AffiliateKyc::statuses(collect($paginator->items())->pluck('id')->all());
+
         return [
-            'affiliates' => collect($paginator->items())->map(fn ($a) => $this->shape($a)),
+            'affiliates' => collect($paginator->items())->map(fn ($a) => $this->shape($a) + ['kyc_status' => $kyc[$a->id] ?? 'none']),
             'pagination' => [
                 'page'      => $paginator->currentPage(),
                 'per_page'  => $paginator->perPage(),
@@ -126,6 +129,8 @@ class AdminAffiliateController extends Controller
     public function destroy(string $id)
     {
         Affiliate::findOrFail($id)->delete();
+        // Their ID copies and payout details go with them.
+        \App\Services\AffiliateKyc::purge($id);
         return ['ok' => true];
     }
 
@@ -172,6 +177,7 @@ class AdminAffiliateController extends Controller
 
         return [
             'affiliate' => $this->shape($affiliate),
+            'kyc'       => \App\Services\AffiliateKyc::forStaff($affiliate),
             'pending_balance'      => '$' . number_format($pendingCents / 100, 2),
             'pending_balance_raw'  => $pendingCents,
             'sales'   => $sales,

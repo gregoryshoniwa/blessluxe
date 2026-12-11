@@ -190,6 +190,11 @@ export default {
                                 'bg-emerald-100 text-emerald-700': a.status === 'active',
                                 'bg-zinc-100 text-zinc-600': a.status === 'paused',
                             }]">{{ a.status }}</span>
+                            <span v-if="a.kyc_status && a.kyc_status !== 'none'" :class="['ml-1 text-xs px-2 py-0.5', {
+                                'bg-amber-100 text-amber-700': a.kyc_status === 'submitted',
+                                'bg-emerald-100 text-emerald-700': a.kyc_status === 'verified',
+                                'bg-red-100 text-red-700': a.kyc_status === 'rejected',
+                            }]" :title="'KYC: ' + a.kyc_status">KYC {{ a.kyc_status === 'submitted' ? 'to check' : a.kyc_status }}</span>
                         </td>
                         <td class="px-5 py-3 text-right">
                             <div class="inline-flex items-center gap-1">

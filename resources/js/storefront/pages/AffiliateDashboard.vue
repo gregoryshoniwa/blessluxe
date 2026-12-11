@@ -1,14 +1,15 @@
 <script>
 import { api } from '../../lib/api.js';
-import { Copy, ExternalLink, Wallet, TrendingUp, Calendar, ShoppingBag, LayoutGrid, MessageCircle, Crown, Palette, Shirt, KeyRound } from 'lucide-vue-next';
+import { Copy, ExternalLink, Wallet, TrendingUp, Calendar, ShoppingBag, LayoutGrid, MessageCircle, Crown, Palette, Shirt, KeyRound, Landmark } from 'lucide-vue-next';
 import StorefrontBuilder from '../components/affiliate/StorefrontBuilder.vue';
 import OwnPieces from '../components/affiliate/OwnPieces.vue';
 import AffiliateInbox from '../components/affiliate/AffiliateInbox.vue';
 import ShopDesignEditor from '../components/affiliate/ShopDesignEditor.vue';
+import PayoutDetails from '../components/affiliate/PayoutDetails.vue';
 
 export default {
     name: 'AffiliateDashboard',
-    components: { Copy, ExternalLink, Wallet, TrendingUp, Calendar, ShoppingBag, LayoutGrid, MessageCircle, Crown, StorefrontBuilder, OwnPieces, AffiliateInbox, ShopDesignEditor, Palette, Shirt, KeyRound },
+    components: { Copy, ExternalLink, Wallet, TrendingUp, Calendar, ShoppingBag, LayoutGrid, MessageCircle, Crown, StorefrontBuilder, OwnPieces, AffiliateInbox, ShopDesignEditor, PayoutDetails, Landmark, Palette, Shirt, KeyRound },
     data() {
         return {
             data: null, loading: true, error: '', copied: false, needsLogin: false,
@@ -25,6 +26,8 @@ export default {
             storefront: null,
             // Their own pieces (null while the feature is off): the tab, and how many hand-overs wait.
             own: null,
+            // Payout details and ID: only its status here, for the tab's dot.
+            kycStatus: null,
         };
     },
     computed: {
@@ -36,6 +39,8 @@ export default {
                 // Only once staff have switched affiliates' own pieces on.
                 ...(this.own?.enabled ? [{ id: 'own', label: 'My pieces', icon: 'Shirt', badge: this.own.waiting?.collection_count || 0 }] : []),
                 { id: 'design', label: 'Design', icon: 'Palette' },
+                // A dot while there is something for them to do: nothing sent yet, or sent back.
+                { id: 'payout', label: 'Getting paid', icon: 'Landmark', badge: ['none', 'rejected'].includes(this.kycStatus) ? 1 : 0 },
                 { id: 'inbox', label: 'Messages', icon: 'MessageCircle' },
             ];
         },
@@ -54,6 +59,7 @@ export default {
                 this.storefront = sf;
             } catch { /* not active yet */ }
             try { this.own = await api.get('/api/account/affiliate/own'); } catch { this.own = null; }
+            try { this.kycStatus = (await api.get('/api/account/affiliate/kyc')).kyc.status; } catch { /* the tab still opens */ }
             const asked = String(this.$route.query.tab || '');
             if (this.tabs.some((t) => t.id === asked)) this.section = asked;
             this.profile = {
@@ -269,6 +275,11 @@ export default {
             <!-- ─── Design: colour, top bar, hero ───────────────────── -->
             <section v-else-if="section === 'design'" class="mb-10">
                 <ShopDesignEditor :shop-url="shopLink" />
+            </section>
+
+            <!-- ─── Getting paid: payout details, address, ID ───────── -->
+            <section v-else-if="section === 'payout'" class="mb-10">
+                <PayoutDetails @changed="kycStatus = $event.status" />
             </section>
 
             <!-- ─── Messages ────────────────────────────────────────── -->

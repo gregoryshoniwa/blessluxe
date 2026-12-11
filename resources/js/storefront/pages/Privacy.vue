@@ -54,6 +54,7 @@ export default {
                     <li><strong class="text-black">LUXE, our shopping assistant.</strong> What you type or say to LUXE and what it answers, and a short memory of your preferences if you are signed in, so it does not ask twice.</li>
                     <li><strong class="text-black">The Hive.</strong> Your page, the photos, videos, comments and questions you post, who you follow, and — only if you choose to enter them — your sizes and measurements. Measurements are private unless you change that yourself.</li>
                     <li><strong class="text-black">Ratings, hearts and reviews</strong> you leave on a piece.</li>
+                    <li><strong class="text-black">If you are an affiliate: how to pay you and who you are.</strong> The bank account or EcoCash number you ask to be paid on, a contact address where our team can visit to confirm you, and a copy of your national ID. We ask for these so that we pay the right person and can show who we paid. They are stored encrypted, are opened only by BLESSLUXE staff — each opening of an ID copy is logged — and are never shown to shoppers, to other affiliates or to any of the companies listed below, which hold the stored files only in encrypted form.</li>
                     <li><strong class="text-black">Technical records.</strong> The cookie that keeps you signed in and remembers your bag, and ordinary server logs (time, address of the page, IP address) kept to keep the site working and safe.</li>
                 </ul>
             </section>
@@ -98,7 +99,7 @@ export default {
 
             <section>
                 <h2 class="font-display text-lg tracking-widest uppercase text-black mb-3">8. How long we keep it</h2>
-                <p>Account details for as long as you have the account. Order, payment and credit records for as long as tax and consumer law require a business to keep them, even after an account is closed. Messages and LUXE conversations for as long as they are useful for helping you, after which they are deleted or stripped of your identity. Server logs for a short period.</p>
+                <p>Account details for as long as you have the account. Order, payment and credit records for as long as tax and consumer law require a business to keep them, even after an account is closed. Messages and LUXE conversations for as long as they are useful for helping you, after which they are deleted or stripped of your identity. Server logs for a short period. An affiliate's payout details, contact address and ID copy for as long as they are an affiliate; when an affiliate is removed they are deleted, apart from the record of payouts already made.</p>
             </section>
 
             <section>

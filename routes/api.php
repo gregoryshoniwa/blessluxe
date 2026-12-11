@@ -280,6 +280,11 @@ Route::middleware('web')->prefix('account')->group(function () {
     // Links and bio — the affiliate's own to fill in after approval, not part
     // of applying.
     Route::put ('/affiliate/profile',       [AffiliateController::class, 'updateProfile']);
+    // Affiliate KYC: how to be paid, a contact address, a copy of their ID (encrypted; never served back).
+    Route::get   ('/affiliate/kyc',                 [\App\Http\Controllers\Api\AffiliateKycController::class, 'show']);
+    Route::put   ('/affiliate/kyc',                 [\App\Http\Controllers\Api\AffiliateKycController::class, 'update'])->middleware('throttle:20,1');
+    Route::post  ('/affiliate/kyc/documents',       [\App\Http\Controllers\Api\AffiliateKycController::class, 'addDocument'])->middleware('throttle:10,1');
+    Route::delete('/affiliate/kyc/documents/{doc}', [\App\Http\Controllers\Api\AffiliateKycController::class, 'removeDocument']);
 
     // ─── Affiliate storefront: their own shop ───────────────────────────
     Route::get ('/affiliate/gallery',       [AffiliateStorefrontController::class, 'gallery']);
@@ -538,6 +543,8 @@ Route::middleware('web')->prefix('admin')->group(function () {
         Route::put   ('/affiliates/{id}',            [AdminAffiliateController::class, 'update']);
         Route::delete('/affiliates/{id}',            [AdminAffiliateController::class, 'destroy']);
         Route::post  ('/affiliates/{id}/payouts',    [AdminAffiliateController::class, 'markPaid']);
+        Route::put   ('/affiliates/{id}/kyc',        [\App\Http\Controllers\Api\AffiliateKycController::class, 'review']);
+        Route::get   ('/affiliates/{id}/kyc/documents/{doc}', [\App\Http\Controllers\Api\AffiliateKycController::class, 'file']);
         // Affiliate <-> admin conversation, and the stock requests landing in it.
         Route::get   ('/affiliate-own',              [\App\Http\Controllers\Api\AffiliateOwnController::class, 'admin']);
         Route::put   ('/affiliate-own',              [\App\Http\Controllers\Api\AffiliateOwnController::class, 'adminUpdate']);

@@ -195,7 +195,7 @@ export default {
                             <button v-if="!s.held && s.status !== 'refunded'" @click="openIssue(s)" class="text-xs underline text-black/60 hover:text-black whitespace-nowrap min-h-11">Return or refund</button>
                         </li>
                     </ul>
-                    <p v-if="d.sales.length" class="px-5 py-3 text-xs text-black/55 border-t border-gold/10">Earnings are paid out with the rest of your balance. Tell us where to pay — EcoCash number or bank account — in <strong>Messages</strong>.</p>
+                    <p v-if="d.sales.length" class="px-5 py-3 text-xs text-black/55 border-t border-gold/10">Earnings are paid out with the rest of your balance. Tell us where to pay — an EcoCash number or a bank account — under <strong>Getting paid</strong>.</p>
                 </template>
 
                 <!-- Issues -->
