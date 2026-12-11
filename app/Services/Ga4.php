@@ -11,11 +11,17 @@ use Illuminate\Support\Facades\Log;
  * works from what visitors really did. READ-ONLY, totals only — GA holds no
  * names, and none are asked for.
  *
- * It needs two things in the environment, and says plainly when they are missing:
- *   GA4_PROPERTY_ID   the property's NUMBER (Admin → Property details), not the G-… tag id
- *   GA4_CREDENTIALS   a Google service account's JSON key (raw or base64) — the Analytics
- *                     Data API enabled on its project, and its e-mail added to the property
- *                     as a Viewer.
+ * Two ways in, and it says plainly when neither is there:
+ *   1. A PERSON SIGNS IN WITH GOOGLE (War Room → Settings → Connect Google Analytics) — the
+ *      usual way: Google organisations now forbid service-account keys by default (the owner
+ *      hit `iam.managed.disableServiceAccountKeyCreation`). It is the YouTube connection's
+ *      own OAuth client with the read-only analytics scope; the refresh token is kept
+ *      encrypted in `settings` (`war_room.ga4`) and the property is found from the account
+ *      (GA4_PROPERTY_ID, when set, wins).
+ *   2. GA4_PROPERTY_ID + GA4_CREDENTIALS (a service account's JSON key, raw or base64, the
+ *      account a Viewer on the property) — where keys are allowed.
+ * Either way the Google Analytics Data API must be enabled on the Google Cloud project
+ * (and the Admin API, for the property to be found by itself).
  *
  * Never a reason for anything to fail: every problem comes back as a sentence.
  * Built from Google's documentation; not verified against a real property yet.
@@ -24,14 +30,127 @@ class Ga4
 {
     private const SCOPE = 'https://www.googleapis.com/auth/analytics.readonly';
 
+    public const KEY = 'war_room.ga4';
+
     public static function configured(): bool
     {
-        return self::property() !== '' && self::key() !== null;
+        return self::property() !== '' && (self::stored() !== null || self::key() !== null);
     }
 
     private static function property(): string
     {
-        return preg_replace('/\D/', '', (string) config('services.ga4.property'));
+        return preg_replace('/\D/', '', (string) (config('services.ga4.property') ?: (self::stored()['property'] ?? '')));
+    }
+
+    // ─── Signing in with Google ────────────────────────────────────
+
+    public static function canConnect(): bool
+    {
+        return filled(config('services.youtube.client_id')) && filled(config('services.youtube.client_secret'));
+    }
+
+    /** Must be, to the letter, an "Authorised redirect URI" on the OAuth client. */
+    public static function redirectUri(): string
+    {
+        return rtrim((string) config('app.url'), '/') . '/api/admin/war-room/analytics/callback';
+    }
+
+    public static function authorizeUrl(string $state): string
+    {
+        return 'https://accounts.google.com/o/oauth2/v2/auth?' . http_build_query([
+            'client_id' => config('services.youtube.client_id'), 'redirect_uri' => self::redirectUri(), 'response_type' => 'code',
+            'scope' => self::SCOPE, 'access_type' => 'offline', 'prompt' => 'consent', 'state' => $state,
+        ]);
+    }
+
+    /** Trade the code for a lasting connection and find the shop's property. */
+    public static function connect(string $code, ?string $by = null): array
+    {
+        $t = self::grant(['code' => $code, 'grant_type' => 'authorization_code', 'redirect_uri' => self::redirectUri()]);
+        if (empty($t['refresh_token'])) throw new \RuntimeException('Google did not give a lasting connection. Remove BLESSLUXE under myaccount.google.com → Security → Third-party access, then connect again.');
+        if (! str_contains((string) ($t['scope'] ?? ''), 'analytics.readonly')) throw new \RuntimeException('The Google account did not allow reading Analytics. Connect again and tick the box it shows.');
+
+        // Which property? The one named in the environment, else the account's own — "BLESSLUXE" first.
+        $property = preg_replace('/\D/', '', (string) config('services.ga4.property'));
+        $name = null;
+        $found = [];
+        try {
+            $r = Http::withToken($t['access_token'])->timeout(12)->get('https://analyticsadmin.googleapis.com/v1beta/accountSummaries', ['pageSize' => 200]);
+            foreach ((array) $r->json('accountSummaries') as $a) {
+                foreach ((array) ($a['propertySummaries'] ?? []) as $p) $found[preg_replace('/\D/', '', (string) ($p['property'] ?? ''))] = (string) ($p['displayName'] ?? '');
+            }
+            if (! $r->successful()) Log::warning('[ga4] properties could not be listed', ['error' => $r->json('error.message')]);
+        } catch (\Throwable $e) {
+            Log::warning('[ga4] properties could not be listed', ['error' => $e->getMessage()]);
+        }
+        unset($found['']);
+        if ($property === '' && $found) {
+            $ours = array_filter($found, fn ($n) => stripos($n, 'blessluxe') !== false) ?: $found;
+            $property = (string) array_key_first($ours);
+        }
+        if ($property === '') throw new \RuntimeException('Signed in, but no Analytics property could be found for that Google account. Sign in with the account that owns the BLESSLUXE property, and enable the "Google Analytics Admin API" on the Google Cloud project (or set GA4_PROPERTY_ID).');
+        $name = $found[$property] ?? null;
+
+        self::save($t + ['property' => $property, 'property_name' => $name, 'connected_at' => now()->toIso8601String(), 'connected_by' => $by]);
+        Cache::forget('ga4:summary');
+
+        return self::connection();
+    }
+
+    public static function disconnect(): void
+    {
+        $s = self::stored();
+        \Illuminate\Support\Facades\DB::table('settings')->where('key', self::KEY)->delete();
+        Cache::forget('ga4:summary');
+        if ($s) {
+            try { Http::asForm()->timeout(10)->post('https://oauth2.googleapis.com/revoke', ['token' => $s['refresh_token']]); } catch (\Throwable) { /* forgetting never waits on Google */ }
+        }
+    }
+
+    /** For the page. Never a token: what is connected, or how to. */
+    public static function connection(): array
+    {
+        $s = self::stored();
+
+        return [
+            'can_connect' => self::canConnect(), 'connected' => self::configured(), 'by_key' => ! $s && self::key() !== null && self::property() !== '',
+            'property' => self::property() ?: null, 'property_name' => $s['property_name'] ?? null, 'connected_at' => $s['connected_at'] ?? null,
+            'redirect_uri' => self::redirectUri(),
+        ];
+    }
+
+    private static function stored(): ?array
+    {
+        try {
+            $raw = \Illuminate\Support\Facades\DB::table('settings')->where('key', self::KEY)->value('value');
+            if (! $raw) return null;
+            $s = json_decode(\Illuminate\Support\Facades\Crypt::decryptString((string) json_decode((string) $raw, true)), true);
+        } catch (\Throwable) {
+            return null;
+        }
+
+        return is_array($s) && ! empty($s['refresh_token']) ? $s : null;
+    }
+
+    private static function save(array $s): void
+    {
+        \Illuminate\Support\Facades\DB::table('settings')->updateOrInsert(['key' => self::KEY], ['value' => json_encode(\Illuminate\Support\Facades\Crypt::encryptString(json_encode($s))), 'updated_at' => now()]);
+    }
+
+    private static function grant(array $grant): array
+    {
+        $r = Http::asForm()->acceptJson()->timeout(20)->post('https://oauth2.googleapis.com/token', $grant + [
+            'client_id' => config('services.youtube.client_id'), 'client_secret' => config('services.youtube.client_secret'),
+        ]);
+        $j = (array) $r->json();
+        if (! $r->successful() || empty($j['access_token'])) {
+            throw new \RuntimeException(($j['error'] ?? '') === 'invalid_grant'
+                ? 'Google no longer accepts the connection. Connect Google Analytics again.'
+                : 'Google would not connect the account: ' . \Illuminate\Support\Str::limit((string) ($j['error_description'] ?? $j['error'] ?? 'HTTP ' . $r->status()), 160));
+        }
+
+        return array_filter(['access_token' => (string) $j['access_token'], 'refresh_token' => $j['refresh_token'] ?? null, 'scope' => (string) ($j['scope'] ?? '')])
+            + ['access_expires_at' => now()->addSeconds(max(60, (int) ($j['expires_in'] ?? 3600)))->toIso8601String()];
     }
 
     /** The service account's key, however it was pasted. */
@@ -48,7 +167,7 @@ class Ga4
     public static function summary(): string
     {
         if (! self::configured()) {
-            return 'Google Analytics is collecting on the site, but its numbers are NOT readable from here yet (the owner has to connect it: GA4_PROPERTY_ID and GA4_CREDENTIALS). Visits, traffic sources, devices and page-by-page drop-off are therefore not on record — ask the owner to read them from analytics.google.com, never assume them.';
+            return 'Google Analytics is collecting on the site, but its numbers are NOT readable from here yet (the owner connects it under Settings in the War Room: Connect Google Analytics). Visits, traffic sources, devices and page-by-page drop-off are therefore not on record — ask the owner to read them from analytics.google.com, never assume them.';
         }
 
         return Cache::remember('ga4:summary', now()->addHours(3), function () {
@@ -124,6 +243,20 @@ class Ga4
     /** A one-hour access token for the service account (a signed JWT exchanged at Google). */
     private static function token(): string
     {
+        // A person signed in: their connection, renewed under a lock (the refresh token itself never changes).
+        if ($s = self::stored()) {
+            if (! empty($s['access_token']) && now()->addMinutes(5)->lt($s['access_expires_at'])) return $s['access_token'];
+
+            return Cache::lock('ga4.refresh', 30)->block(10, function () {
+                $s = self::stored();
+                if (! empty($s['access_token']) && now()->addMinutes(5)->lt($s['access_expires_at'])) return $s['access_token'];
+                $t = self::grant(['grant_type' => 'refresh_token', 'refresh_token' => $s['refresh_token']]);
+                self::save($t + $s);
+
+                return $t['access_token'];
+            });
+        }
+
         return Cache::remember('ga4:token', now()->addMinutes(50), function () {
             $k = self::key();
             $b64 = fn (string $s) => rtrim(strtr(base64_encode($s), '+/', '-_'), '=');

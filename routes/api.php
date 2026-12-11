@@ -573,6 +573,11 @@ Route::middleware('web')->prefix('admin')->group(function () {
         Route::post  ('/tutorials/videos/{videoId}/tiktok',   [\App\Http\Controllers\Api\Admin\AdminTutorialsController::class, 'tiktok'])->middleware('throttle:10,1');
         Route::get   ('/tutorials/videos/{videoId}/posts',    [\App\Http\Controllers\Api\Admin\AdminTutorialsController::class, 'posts']);
         Route::get   ('/agents/youtube',           [\App\Http\Controllers\Api\Admin\AdminYouTubeController::class, 'show']);
+        // Reading Google Analytics back for the War Room's IT team (a person signs in with Google).
+        Route::get   ('/war-room/analytics',          [\App\Http\Controllers\Api\Admin\AdminAnalyticsController::class, 'show']);
+        Route::get   ('/war-room/analytics/connect',  [\App\Http\Controllers\Api\Admin\AdminAnalyticsController::class, 'connect']);
+        Route::get   ('/war-room/analytics/callback', [\App\Http\Controllers\Api\Admin\AdminAnalyticsController::class, 'callback']);
+        Route::delete('/war-room/analytics',          [\App\Http\Controllers\Api\Admin\AdminAnalyticsController::class, 'disconnect']);
         Route::get   ('/agents/youtube/connect',   [\App\Http\Controllers\Api\Admin\AdminYouTubeController::class, 'connect']);
         Route::get   ('/agents/youtube/callback',  [\App\Http\Controllers\Api\Admin\AdminYouTubeController::class, 'callback']);
         Route::delete('/agents/youtube',           [\App\Http\Controllers\Api\Admin\AdminYouTubeController::class, 'disconnect']);

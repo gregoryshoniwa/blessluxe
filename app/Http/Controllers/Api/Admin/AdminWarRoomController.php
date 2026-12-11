@@ -256,6 +256,7 @@ class AdminWarRoomController extends Controller
         return [
             'settings' => WarRoom::settings(),
             'brief' => WarRoom::brief(),
+            'analytics' => \App\Services\Ga4::connection(),
             'money' => self::money(),
             'staff' => $staff,
             'departments' => Roster::DEPARTMENTS,

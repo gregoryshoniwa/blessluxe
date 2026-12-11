@@ -54,7 +54,9 @@ class WarRoomTest extends TestCase
                 return Http::response(str_ends_with($request->url(), '/status') ? ['status' => 'COMPLETED'] : ['images' => [['url' => 'https://v3.fal.media/files/banner.png']]]);
             }
             if (str_contains($request->url(), 'fal.media')) return Http::response(base64_decode(self::PNG));
-            if (str_contains($request->url(), 'oauth2.googleapis.com')) return Http::response(['access_token' => 'ya29.test']);
+            if (str_contains($request->url(), 'oauth2.googleapis.com/revoke')) return Http::response([]);
+            if (str_contains($request->url(), 'oauth2.googleapis.com')) return Http::response(['access_token' => 'ya29.test', 'refresh_token' => 'rt.test', 'expires_in' => 3600, 'scope' => 'https://www.googleapis.com/auth/analytics.readonly']);
+            if (str_contains($request->url(), 'analyticsadmin.googleapis.com')) return Http::response(['accountSummaries' => [['propertySummaries' => [['property' => 'properties/111', 'displayName' => 'Something else'], ['property' => 'properties/987654', 'displayName' => 'BLESSLUXE']]]]]);
             if (str_contains($request->url(), 'analyticsdata.googleapis.com')) {
                 $row = fn (array $d, array $m) => ['dimensionValues' => array_map(fn ($v) => ['value' => $v], $d), 'metricValues' => array_map(fn ($v) => ['value' => (string) $v], $m)];
                 $first = (string) data_get($request->data(), 'requests.0.dimensions.0.name');
@@ -347,6 +349,34 @@ class WarRoomTest extends TestCase
         $this->assertStringContainsString('Last 7 days: 40 visits by 31 people (25 new)', $seen);
         $this->assertStringContainsString('Organic Social 22', $seen);
         $this->assertStringContainsString('added to bag 5, started checkout 2, purchase 0', $seen);
+    }
+
+    #[Test]
+    public function the_owner_connects_analytics_by_signing_in_with_google_and_no_token_reaches_the_page(): void
+    {
+        $this->open();
+        config(['services.youtube.client_id' => 'client', 'services.youtube.client_secret' => 'secret', 'services.ga4.property' => null, 'services.ga4.credentials' => null]);
+        $this->fakeAi([]);
+        $admin = $this->owner();
+        $this->assertFalse($admin->getJson('/api/admin/war-room/analytics')->assertOk()->json('connection.connected'));
+
+        // An answer we never asked for connects nothing.
+        $admin->get('/api/admin/war-room/analytics/callback?code=abc&state=guess')->assertRedirect();
+        $this->assertFalse(\App\Services\Ga4::configured());
+
+        $to = $admin->get('/api/admin/war-room/analytics/connect')->assertRedirect()->headers->get('Location');
+        $this->assertStringContainsString('analytics.readonly', urldecode($to));
+        parse_str((string) parse_url($to, PHP_URL_QUERY), $q);
+        $admin->get('/api/admin/war-room/analytics/callback?code=abc&state=' . $q['state'])->assertRedirect();
+
+        $c = $admin->getJson('/api/admin/war-room/analytics')->assertOk()->json('connection');
+        $this->assertTrue($c['connected']);
+        $this->assertSame('987654', $c['property'], 'The property named BLESSLUXE is the one read.');
+        $this->assertStringNotContainsString('rt.test', json_encode($c));
+        $this->assertStringNotContainsString('rt.test', (string) DB::table('settings')->where('key', 'war_room.ga4')->value('value'), 'Kept encrypted.');
+        $this->assertStringContainsString('Last 7 days: 40 visits', \App\Services\Ga4::summary());
+
+        $this->assertFalse($admin->deleteJson('/api/admin/war-room/analytics')->assertOk()->json('connection.connected'));
     }
 
     private function privateKey(): string

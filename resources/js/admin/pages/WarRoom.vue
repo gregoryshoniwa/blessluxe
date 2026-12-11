@@ -26,7 +26,7 @@ export default {
     components: { WarRoomSuppliers, Check, Download, ImagePlus, MessageSquare, RefreshCw, Send, UserMinus, UserPlus, Users },
     data() {
         return {
-            loading: true, state: null, tab: 'room',
+            loading: true, state: null, tab: 'room', analyticsSaid: '',
             // The conversation on screen: null = the meeting, or a member's id.
             who: null, messages: [], hasMore: false, threadLoading: false, text: '', sending: false, thinking: [],
             topic: '', asking: false,
@@ -59,6 +59,7 @@ export default {
     async mounted() {
         const t = this.$route.query.tab;
         if (['room', 'proposals', 'suppliers', 'team', 'settings'].includes(t)) this.tab = t;
+        if (this.$route.query.analytics) { this.analyticsSaid = String(this.$route.query.analytics); this.$router.replace({ query: { tab: 'settings' } }); }
         await this.load();
         await this.openThread(null);
         if (this.tab === 'proposals') this.loadProposals();
@@ -223,6 +224,9 @@ export default {
         // ── Settings ──
         async save(patch) {
             try { this.apply(await api.put('/api/admin/war-room', patch)); toast('Saved.'); } catch (e) { this.fail(e); }
+        },
+        async forgetAnalytics() {
+            try { this.state.analytics = (await api.delete('/api/admin/war-room/analytics')).connection; this.analyticsSaid = ''; } catch (e) { this.fail(e, 'Could not disconnect.'); }
         },
         saveSettings() {
             const s = this.settings;
@@ -492,6 +496,20 @@ export default {
                     <label class="flex items-start gap-2 text-sm"><input v-model="settings.daily" type="checkbox" class="mt-1" /><span><b>Sit every morning without me</b> (06:30 Harare). Each member reads their figures and leaves one proposal, or nothing; the Chief of Staff writes a briefing and the bell rings once. About 5–15 cents a morning with the full team.</span></label>
                     <label class="flex items-start gap-2 text-sm"><input v-model="settings.pictures" type="checkbox" class="mt-1" /><span><b>The designers attach a picture</b> to their morning proposal (about 4–7 cents each).</span></label>
                     <button class="bg-zinc-900 text-white px-4 py-2.5 text-sm" @click="saveSettings">Save</button>
+                    <div v-if="state.analytics" class="border-t border-zinc-200 pt-4 text-sm space-y-2">
+                        <h3 class="text-xs tracking-widest uppercase text-zinc-500">Google Analytics for the IT team</h3>
+                        <p v-if="analyticsSaid" class="bg-amber-50 border border-amber-200 px-3 py-2">{{ analyticsSaid }}</p>
+                        <template v-if="state.analytics.connected">
+                            <p>Connected<span v-if="state.analytics.property_name"> to <b>{{ state.analytics.property_name }}</b></span> (property {{ state.analytics.property }}). The team reads visits, where they came from, devices and pages — totals only, read-only.</p>
+                            <button v-if="!state.analytics.by_key" class="border border-zinc-300 px-3 py-2" @click="forgetAnalytics">Disconnect</button>
+                        </template>
+                        <template v-else>
+                            <p>The site already sends its visits to Google. Connect here so the IT team can <b>read</b> them; until then they are told the numbers are not on record.</p>
+                            <a v-if="state.analytics.can_connect" href="/api/admin/war-room/analytics/connect" class="inline-block bg-gold text-white px-4 py-2.5">Connect Google Analytics</a>
+                            <p v-else class="text-zinc-500">Google sign-in is not set up on this server.</p>
+                            <p class="text-xs text-zinc-500 break-words">Sign in with the Google account that owns the BLESSLUXE property. First, on the Google Cloud project: enable the “Google Analytics Data API” and the “Google Analytics Admin API”, and add this address to the OAuth client’s authorised redirect URIs: <code>{{ state.analytics.redirect_uri }}</code></p>
+                        </template>
+                    </div>
                     <p class="text-xs text-zinc-500">
                         {{ state.last_daily ? 'The scheduler last called in ' + when(state.last_daily) + '.' : 'The scheduler has never called in — the morning sitting only runs by itself once the Scheduler is switched on for the site (Laravel Cloud → environment → Scheduler). Until then, use "Hold the morning sitting now" in The room.' }}
                     </p>
