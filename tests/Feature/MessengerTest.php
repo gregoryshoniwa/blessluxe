@@ -110,6 +110,24 @@ class MessengerTest extends TestCase
     }
 
     #[Test]
+    public function someone_who_tapped_an_advert_is_answered_about_it_and_never_sent_to_a_dead_link(): void
+    {
+        $this->luxeSays = 'Apply at https://shop.test/shops/affiliate/apply';
+        $payload = $this->inbound('Can I get more info on this?');
+        $payload['entry'][0]['messaging'][0]['message']['referral'] = ['source' => 'ADS', 'type' => 'OPEN_THREAD', 'ad_id' => '99',
+            'ads_context_data' => ['ad_title' => 'Got your own stock? Sell it in your BLESSLUXE shop.']];
+        $this->deliver($payload)->assertOk();
+
+        $asked = json_encode(array_map(fn ($p) => json_decode($p, true), $this->prompts), JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+        $this->assertStringContainsString('The advert said: “Got your own stock? Sell it in your BLESSLUXE shop.”', $asked);
+        $this->assertStringContainsString('POTENTIAL CUSTOMER OR SELLER', $asked);
+        $this->assertStringContainsString('https://shop.test/account/signup', $asked);
+        $this->assertStringContainsString('Got your own stock?', (string) DB::table('messenger_messages')->where('direction', 'in')->value('body'));
+        // The address she made up is put right before it goes.
+        $this->assertSame('Apply at https://shop.test/affiliate/apply', $this->sent()[0]['message']['text']);
+    }
+
+    #[Test]
     public function a_person_answering_from_business_suite_quiets_luxe_and_her_own_echo_does_not(): void
     {
         $this->deliver($this->inbound('Hello'))->assertOk();

@@ -417,8 +417,7 @@ class WhatsApp
                 'note'           => self::luxeNote(),
             ]);
             // The advert's words go in with the message: "more info on this" means the advert.
-            $said = empty($m['ad']) ? $m['text']
-                : "[They tapped one of BLESSLUXE's adverts on Facebook or Instagram, and WhatsApp wrote this first message for them. The advert said: “{$m['ad']}”. \"This\" is what the advert is about — answer about it.]\n" . $m['text'];
+            $said = empty($m['ad']) ? $m['text'] : self::fromAdvert($m['ad'], $m['text']);
             $result = app(ShoppingAgent::class)->processInput($said, $context);
             self::text($phone, self::reply((string) $result['text'], $result['products'] ?? []));
         } catch (\Throwable $e) {
@@ -428,16 +427,28 @@ class WhatsApp
     }
 
     /** What an advert they tapped said (Meta's `referral`): its headline and words, as plain text. */
-    private static function advert(mixed $referral): string
+    public static function advert(mixed $referral): string
     {
         if (! is_array($referral)) return '';
+        // Messenger keeps an advert's title one level down.
+        $referral += ['headline' => $referral['ads_context_data']['ad_title'] ?? ''];
         $parts = array_filter(array_map(fn ($k) => trim(preg_replace('/\s+/u', ' ', strip_tags((string) ($referral[$k] ?? '')))), ['headline', 'body']));
 
         return Str::limit(str_replace(['“', '”', '[', ']'], ['"', '"', '(', ')'], implode(' — ', array_unique($parts))), 500, '…');
     }
 
-    /** What LUXE is told about where she is. Added to her usual prompt. */
-    private static function luxeNote(): string
+    /** What an advert they tapped said, wrapped around their message for LUXE. Shared with Messenger. */
+    public static function fromAdvert(string $ad, string $text): string
+    {
+        return "[They tapped one of BLESSLUXE's adverts on Facebook or Instagram, and the app wrote this first message for them. The advert said: “{$ad}”. \"This\" is what the advert is about — answer about it.]\n" . $text;
+    }
+
+    /**
+     * How LUXE treats someone who has just arrived in a chat (WhatsApp and Messenger):
+     * real addresses only, never "which piece?" alone, and one invitation to an
+     * account or the affiliate application.
+     */
+    public static function newcomerNote(): string
     {
         $base = self::link('');
         $sell = \App\Services\SiteLinks::shows('affiliate');
@@ -446,13 +457,21 @@ class WhatsApp
         $invite = "a free account at {$base}/account/signup if they are here to shop"
             . ($sell ? ", or the affiliate application at {$base}/affiliate/apply if they want to sell" : '');
 
+        return "- Every address in HOW BLESSLUXE WORKS is a path on this site: write it as {$base} followed by the path EXACTLY as given there — {$base}/account/signup, {$base}/affiliate/apply. Never invent, guess or change an address; if you don't have one for something, give {$base} itself.\n"
+            . "- EVERYONE WHO WRITES HERE IS A POTENTIAL CUSTOMER OR SELLER — never answer as if you don't know why they came. Most arrive from our adverts on Facebook and Instagram with a message the app wrote for them (\"Hello! Can I get more info on this?\"). When the advert's words are given with the message, \"this\" is the advert: answer about exactly that, straight away. When they are not, do NOT reply only \"which piece do you mean?\" — say in two short lines what we are ({$what}), give {$base}/shop/series and {$base}/shop, and then ask what they are after.\n"
+            . "- In a FIRST conversation (and whenever they came from an advert), end that first answer by inviting them, once: {$invite}. One line, with the link. After that, bring it up again only when it fits what they ask, and never make help depend on it.\n";
+    }
+
+    /** What LUXE is told about where she is. Added to her usual prompt. */
+    private static function luxeNote(): string
+    {
+        $base = self::link('');
+
         return "## YOU ARE ON WHATSAPP (this overrides anything above that assumes the website)\n"
             . "- Write like a WhatsApp message: a few short lines. No headings, no tables. Bold is *one asterisk each side*.\n"
             . "- You cannot see or change a bag, a wishlist or a discount from here, and nobody is signed in. To buy, give the link and they finish on the site.\n"
             . "- Always write links in full: a piece is {$base}/shop/{handle}, a series is {$base}/shop/series/{code}, all series are at {$base}/shop/series.\n"
-            . "- Every address in HOW BLESSLUXE WORKS is a path on this site: write it as {$base} followed by the path EXACTLY as given there — {$base}/account/signup, {$base}/affiliate/apply. Never invent, guess or change an address; if you don't have one for something, give {$base} itself.\n"
-            . "- EVERYONE WHO WRITES HERE IS A POTENTIAL CUSTOMER OR SELLER — never answer as if you don't know why they came. Most arrive from our adverts on Facebook and Instagram with a message WhatsApp wrote for them (\"Hello! Can I get more info on this?\"). When the advert's words are given with the message, \"this\" is the advert: answer about exactly that, straight away. When they are not, do NOT reply only \"which piece do you mean?\" — say in two short lines what we are ({$what}), give {$base}/shop/series and {$base}/shop, and then ask what they are after.\n"
-            . "- In a FIRST conversation (and whenever they came from an advert), end that first answer by inviting them, once: {$invite}. One line, with the link. After that, bring it up again only when it fits what they ask, and never make help depend on it.\n"
+            . self::newcomerNote()
             . "- For an order, ask for the order number. It can only be looked up from the WhatsApp number that was given at checkout; anyone can follow a parcel at {$base}/track.\n"
             . "- If they ask for a person, are upset, or have a payment, refund or delivery problem you cannot settle, call ask_for_person and tell them the team will reply in this chat.\n"
             . "- You know who you are talking to by their number (see WHO THIS IS): use their name, and don't re-introduce yourself to someone who has written before.\n"

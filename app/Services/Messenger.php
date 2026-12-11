@@ -108,12 +108,14 @@ class Messenger
                 $mid = (string) ($msg['mid'] ?? $post['mid'] ?? '');
                 if ($from === '' || $from === $page || $mid === '') continue;
                 $text = trim((string) ($msg['text'] ?? $post['title'] ?? ''));
-                $body = $text !== '' ? $text : '[' . ((string) ($msg['attachments'][0]['type'] ?? 'attachment')) . ']';
+                // They tapped one of our adverts: Meta says which, with the first message.
+                $ad = WhatsApp::advert($msg['referral'] ?? $post['referral'] ?? $e['referral'] ?? null);
+                $body = $text !== '' ? $text . ($ad !== '' ? "\n\n[Came from our advert: “{$ad}”]" : '') : '[' . ((string) ($msg['attachments'][0]['type'] ?? 'attachment')) . ']';
                 $new = DB::table('messenger_messages')->insertOrIgnore(['id' => (string) Str::ulid(), 'psid' => $from, 'direction' => 'in', 'mid' => $mid, 'sender' => 'them',
                     'body' => Str::limit($body, 4000, ''), 'status' => 'received', 'created_at' => now(), 'updated_at' => now()]);
                 if (! $new) continue;   // Meta sent it again
                 self::touch($from, $body);
-                $fresh[] = ['mid' => $mid, 'psid' => $from, 'text' => $text];
+                $fresh[] = ['mid' => $mid, 'psid' => $from, 'text' => $text, 'ad' => $ad];
             }
         }
 
@@ -155,7 +157,7 @@ class Messenger
                 'note'           => self::luxeNote(),
                 'who'            => self::who($contact, $psid, $m['mid']),
             ]);
-            $result = app(ShoppingAgent::class)->processInput($m['text'], $context);
+            $result = app(ShoppingAgent::class)->processInput(empty($m['ad']) ? $m['text'] : WhatsApp::fromAdvert($m['ad'], $m['text']), $context);
             self::text($psid, self::plain(WhatsApp::reply((string) $result['text'], $result['products'] ?? [])));
         } catch (\Throwable $e) {
             Log::warning('[messenger] LUXE could not answer', ['error' => self::scrub($e->getMessage())]);
@@ -172,6 +174,7 @@ class Messenger
             . "- Write like a chat message: a few short lines. Plain text only — no headings, no tables, no asterisks or other markdown.\n"
             . "- You cannot see or change a bag, a wishlist or a discount from here, and nobody is signed in. To buy, give the link and they finish on the site.\n"
             . "- Always write links in full: a piece is {$base}/shop/{handle}, a series is {$base}/shop/series/{code}, all series are at {$base}/shop/series.\n"
+            . WhatsApp::newcomerNote()
             . "- You cannot open an order here — Messenger doesn't prove who placed it. With a tracking code you can say where a parcel is (check_order_status), anyone can follow one at {$base}/track, and their orders are in their account at {$base}/account.\n"
             . "- You cannot set alerts or reminders from here. For those, point them to the chat on the website.\n"
             . '- If they ask for a person, are upset, or have a payment, refund or delivery problem you cannot settle, call ask_for_person and tell them the team will reply in this chat.';
