@@ -33,6 +33,10 @@ class Desk
         'finance'    => 'Finance: revenue, margin, refunds, AI spend, what the shop owes',
         'market'     => 'Market brief: the research on competitors and what works',
         'policy'     => 'Shop rules: returns, delivery, refunds — as the software enforces them',
+        'journey'    => 'Customer journey: bags, checkouts started, payments finished or lost, accounts, LUXE chats',
+        'analytics'  => 'Google Analytics: visits, where they came from, devices, pages (when connected)',
+        'tech'       => 'Technology: hosting, database size and capacity, limits, background work, AI spend',
+        'features'   => 'Features: what is built, what is switched on, and how much each is used',
     ];
 
     /** The facts for these desks, as plain text. A desk that fails says so and the rest still arrive. */
@@ -280,6 +284,130 @@ class Desk
             'Advertising rules the shop keeps: no fake urgency or countdowns, no invented testimonials or reviews, AI-made pictures are labelled, no AI pictures of children, nothing is posted without a person approving it, no bought followers.',
             'Analytics: Google Analytics only. A Meta pixel or any ads tag would change the privacy page and must be raised with the owner first.',
         ]);
+    }
+
+    /** A count that never throws: a table this install lacks reads as nothing. */
+    private static function n(string $table, ?callable $where = null): int
+    {
+        try {
+            $q = DB::table($table);
+            if ($where) $where($q);
+
+            return (int) $q->count();
+        } catch (\Throwable) {
+            return 0;
+        }
+    }
+
+    /** From bag to paid, out of our own tables — what the shop can see without Google. */
+    private static function journey(): string
+    {
+        $lines = [];
+        foreach (['Last 7 days' => now()->subDays(7), 'Last 30 days' => now()->subDays(30)] as $label => $from) {
+            $bags = (int) DB::table('cart_line_items')->where('created_at', '>=', $from)->distinct()->count('cart_id');
+            $sessions = DB::table('payment_sessions')->where('created_at', '>=', $from)->where('kind', 'order');
+            $started = (clone $sessions)->count();
+            $by = (clone $sessions)->selectRaw('status, count(*) c')->groupBy('status')->pluck('c', 'status')->all();
+            $lines[] = "{$label}: {$bags} bags had something put in them; {$started} payments were started for an order"
+                . ($by ? ' (' . self::pairs($by) . ')' : '') . '; ' . self::paid()->where('created_at', '>=', $from)->count() . ' orders were paid.';
+        }
+        $month = now()->subDays(30);
+        $via = DB::table('payment_sessions')->where('created_at', '>=', $month)->selectRaw('provider, status, count(*) c')->groupBy('provider', 'status')->get();
+        if ($via->isNotEmpty()) $lines[] = 'Payments by gateway and outcome (30 days): ' . $via->map(fn ($r) => "{$r->provider} {$r->status} {$r->c}")->implode(' · ') . '.';
+        $stale = (int) DB::table('cart_line_items')->where('created_at', '<', now()->subDay())->where('created_at', '>=', $month)->distinct()->count('cart_id');
+        $lines[] = "Bags older than a day and still holding pieces (30 days): {$stale}. A bag belongs to a browser, not a person — the shop cannot write to whoever left it.";
+        $held = self::n('pack_slots', fn ($q) => $q->where('status', 'reserved'));
+        $lines[] = "Series sizes held right now but not paid: {$held} (a hold lasts 10 minutes).";
+
+        $lines[] = 'Accounts: ' . self::n('customers') . ' in all, ' . self::n('customers', fn ($q) => $q->where('created_at', '>=', $month)) . ' new in 30 days, '
+            . self::n('customers', fn ($q) => $q->whereNull('email_verified_at')) . ' never confirmed their email, '
+            . self::n('customers', fn ($q) => $q->where('last_login_at', '>=', $month)) . ' signed in during the last 30 days, '
+            . self::n('customers', fn ($q) => $q->whereNotNull('oauth_provider')) . ' use Google sign-in.';
+        $guest = self::paid()->whereNull('customer_id')->count();
+        $lines[] = 'Paid orders by a guest (no account): ' . $guest . ' of ' . self::paid()->count() . '.';
+        $lines[] = 'LUXE on the website (30 days): ' . self::n('ai_conversations', fn ($q) => $q->where('created_at', '>=', $month)) . ' conversations, '
+            . self::n('ai_messages', fn ($q) => $q->where('created_at', '>=', $month)->where('role', 'user')) . ' messages from shoppers. WhatsApp messages in: '
+            . self::n('whatsapp_messages', fn ($q) => $q->where('created_at', '>=', $month)->where('direction', 'in')) . '.';
+        $lines[] = 'Wishlist saves (30 days): ' . self::n('wishlist_items', fn ($q) => $q->where('created_at', '>=', $month)) . '. Reviews written: ' . self::n('product_comments', fn ($q) => $q->where('created_at', '>=', $month)) . '.';
+        $now = self::n('sessions', fn ($q) => $q->where('last_activity', '>=', now()->subMinutes(30)->timestamp));
+        $phones = self::n('sessions', fn ($q) => $q->where('last_activity', '>=', now()->subMinutes(30)->timestamp)->where(fn ($w) => $w->where('user_agent', 'like', '%Mobile%')->orWhere('user_agent', 'like', '%Android%')));
+        $lines[] = "Browser sessions active in the last 30 minutes: {$now} ({$phones} on a phone). This counts search engines' and social networks' robots too.";
+        $lines[] = 'Not on record here: how many people VISITED, which page they left from, and how long a page took on their phone. Those are Google Analytics\' — see the analytics desk.';
+
+        return implode("\n", $lines);
+    }
+
+    private static function analytics(): string
+    {
+        return \App\Services\Ga4::summary();
+    }
+
+    /** Where the shop runs and how much room it has. Facts the software can read about itself. */
+    private static function tech(): string
+    {
+        $lines = [];
+        $lines[] = 'Hosting: Laravel Cloud (managed; a push to the main branch deploys and runs migrations), the "production" environment, served at ' . parse_url((string) config('app.url'), PHP_URL_HOST) . '. Files are in a Cloudflare R2 bucket. The plan\'s size, CPU, memory, bandwidth and monthly bill are NOT on record here — they are on the Laravel Cloud dashboard; ask the owner.';
+        $lines[] = 'Software: Laravel ' . app()->version() . ', PHP ' . PHP_VERSION . ', ' . DB::connection()->getDriverName() . ' database; two Vue 3 single-page apps (storefront, admin).';
+        $lines[] = 'Limits on this server: a request may run ' . (((int) ini_get('max_execution_time')) ? ((int) ini_get('max_execution_time')) . ' seconds' : 'without a time limit of PHP\'s own (the host cuts a request near 40 seconds)') . ', memory ' . ini_get('memory_limit') . ', one upload ' . ini_get('upload_max_filesize') . ' (a whole form ' . ini_get('post_max_size') . ').';
+        $lines[] = 'Moving parts: cache "' . config('cache.default') . '", sessions "' . config('session.driver') . '", queue "' . config('queue.default') . '" with NO queue worker in production (anything slow is done inside the request or by the page asking again), realtime "' . config('broadcasting.default') . '" (chat falls back to polling). Scheduled tasks need the Scheduler switched on in Laravel Cloud.';
+
+        if (DB::connection()->getDriverName() === 'mysql') {
+            $db = DB::connection()->getDatabaseName();
+            $t = DB::select('SELECT table_name AS name, table_rows AS row_count, data_length + index_length AS bytes FROM information_schema.tables WHERE table_schema = ? ORDER BY bytes DESC', [$db]);
+            $total = array_sum(array_map(fn ($x) => (int) $x->bytes, $t));
+            $lines[] = 'Database: ' . count($t) . ' tables, about ' . number_format($total / 1048576, 1) . ' MB in all. Largest: '
+                . implode(' · ', array_map(fn ($x) => $x->name . ' ' . number_format(((int) $x->bytes) / 1048576, 1) . ' MB (~' . number_format((int) $x->row_count) . ' rows)', array_slice($t, 0, 6))) . '. The database plan\'s storage limit is on the hosting dashboard, not here.';
+        }
+        $start = microtime(true);
+        DB::table('settings')->limit(1)->get();
+        $lines[] = 'A simple database read took ' . round((microtime(true) - $start) * 1000, 1) . ' ms just now.';
+
+        $lines[] = 'Volume: ' . self::n('products') . ' products, ' . self::n('product_variants') . ' variants, ' . self::n('product_images') . ' product photos, ' . self::n('orders') . ' orders, ' . self::n('customers') . ' accounts, '
+            . self::n('whatsapp_messages') . ' WhatsApp messages, ' . self::n('ai_usage_logs') . ' AI calls logged, ' . self::n('sessions') . ' live browser sessions.';
+        $lines[] = 'Background work: ' . self::n('jobs') . ' jobs waiting (should be 0 — nothing runs them), ' . self::n('failed_jobs') . ' failed jobs on record, '
+            . self::n('payment_sessions', fn ($q) => $q->where('status', 'pending')->where('created_at', '<', now()->subHour())) . ' payments still "pending" after an hour (payments:reconcile settles them).';
+        $failed = self::n('whatsapp_messages', fn ($q) => $q->where('status', 'failed')->where('created_at', '>=', now()->subDays(7)));
+        $lines[] = "WhatsApp messages that failed to deliver in 7 days: {$failed}.";
+
+        $ai = DB::table('ai_usage_logs')->where('created_at', '>=', now(WarRoom::TIMEZONE)->startOfMonth()->utc())->selectRaw('surface, count(*) c, sum(cost) cost')->groupBy('surface')->orderByDesc('cost')->get();
+        $lines[] = 'AI spend this month by surface: ' . ($ai->map(fn ($r) => "{$r->surface} $" . number_format((float) $r->cost, 2) . " ({$r->c} calls)")->implode(' · ') ?: 'none') . '.';
+        $lines[] = 'Keys present (never their values): Google AI ' . ((new \App\Services\AI\GeminiService())->isConfigured() ? 'yes' : 'no') . ', fal.ai ' . (config('services.fal.key') ? 'yes' : 'no')
+            . ', WhatsApp ' . (config('services.whatsapp.token') ? 'yes' : 'no') . ', Google Analytics tag ' . (config('services.google_tag.id') ? 'yes' : 'no') . ', Analytics reading ' . (\App\Services\Ga4::configured() ? 'yes' : 'no') . '.';
+        $lines[] = 'Not on record here: uptime, error rates, page-load speed on a real phone, and visitor peaks. Laravel Cloud\'s dashboard has the first two; PageSpeed Insights and Google Analytics the others. Say what you would need measured rather than guessing.';
+
+        return implode("\n", $lines);
+    }
+
+    /** What exists, whether shoppers can see it, and whether anyone uses it. */
+    private static function features(): string
+    {
+        $on = fn (bool $b) => $b ? 'ON' : 'off';
+        $try = function (callable $f, $default = false) {
+            try { return $f(); } catch (\Throwable) { return $default; }
+        };
+        $links = $try(fn () => \App\Services\SiteLinks::settings(), []);
+        $month = now()->subDays(30);
+        $lines = [];
+        $lines[] = 'In the menu: ' . self::pairs(array_map($on, array_intersect_key($links, array_flip(['series', 'hive', 'showroom', 'fitting', 'sale'])))) . '. A hidden page still opens for anyone with its address.';
+        $lines[] = 'Footer pages switched on: ' . (implode(', ', array_keys(array_filter(array_diff_key($links, array_flip(['series', 'hive', 'showroom', 'fitting', 'sale']))))) ?: 'none')
+            . '. Built but with NO page behind them yet (so kept off): shipping help, size guide, about, sustainability, careers, press.';
+        $lines[] = 'The Hive (the community: pages, looks, fit twins, Ask, try-ons that earn Bees, challenges, lives and gifts, sellers) — menu ' . $on((bool) ($links['hive'] ?? false)) . '. '
+            . self::n('hive_profiles') . ' pages, ' . self::n('hive_looks') . ' looks (' . self::n('hive_looks', fn ($q) => $q->where('created_at', '>=', $month)) . ' in 30 days), ' . self::n('hive_looks', fn ($q) => $q->whereNotNull('line_item_id')) . ' real try-ons. It is the owner\'s to launch.';
+        $lines[] = 'Fitting Room (a shopper\'s photo wearing our pieces, paid from free AI credit then store credit) — menu ' . $on((bool) ($links['fitting'] ?? false)) . '. '
+            . self::n('fittings') . ' fittings ever, ' . self::n('fittings', fn ($q) => $q->where('created_at', '>=', $month)) . ' in 30 days, ' . self::n('fitting_videos') . ' videos. Free AI credit ' . $on((bool) $try(fn () => \App\Services\AiCredit::settings()['enabled'])) . '.';
+        $lines[] = 'Store credit and gift vouchers: ' . $on((bool) $try(fn () => StoreCredit::settings()['enabled'])) . ' (' . self::n('gift_vouchers') . ' vouchers ever). It cannot be transferred or cashed out — that is the law\'s line, not a missing feature.';
+        $lines[] = 'Bees (loyalty points), ratings, hearts and reviews: built. ' . self::n('product_comments') . ' reviews, ' . self::n('wishlist_items') . ' wishlist saves.';
+        $lines[] = 'Series (group buys) with a group chat, share-to-WhatsApp message and automatic credit when one does not fill: built and ON. Group-chat posts in 30 days: ' . self::n('pack_campaign_posts', fn ($q) => $q->where('created_at', '>=', $month)) . '.';
+        $lines[] = 'LUXE (the AI assistant): website chat and voice, WhatsApp, Messenger. Alerts she has taken: ' . self::n('luxe_alerts', fn ($q) => $q->where('active', true)) . ' active.';
+        $lines[] = 'Affiliates: shops with their own design, profit share. Their own pieces: ' . $on((bool) $try(fn () => \App\Services\AffiliateOwn::settings()['enabled'])) . '.';
+        $lines[] = 'Marketing agents (drafts a person approves): ' . $on((bool) $try(fn () => \App\Services\Agents\Agents::settings()['enabled'])) . '.';
+        $gates = $try(fn () => array_keys(array_filter(\App\Services\Payments\Payments::settings()['gateways'] ?? [], fn ($g) => ! empty($g['enabled']))), []);
+        $lines[] = 'Payment gateways switched on: ' . (implode(', ', $gates) ?: 'none') . '. Delivery: within ' . implode(', ', (array) config('shipping.deliver_to', ['ZW'])) . ' only.';
+        $lines[] = 'Checkout: guests can buy; a bag of series sizes asks for contact details only; no promo codes exist. Also built: order tracking by code, returns (30 days), Google sign-in, an installable Hive app, breadcrumbs, quick-add sizes on cards.';
+        $lines[] = 'NOT built: a size guide page, shipping help page, About page, saved cards, bag reminders by email (a bag has no owner), a customer mobile app, search suggestions, product comparison, back-in-stock on the product page (only through LUXE), Instagram DMs, bulk WhatsApp sends, multiple currencies or languages.';
+        $lines[] = 'House rules for any idea: square corners; works from a 320px phone; data-light (nothing autoplays); no fake urgency, invented reviews or dark patterns; no AI pictures of children; store credit and Bees never transferable or withdrawable. An idea that needs a developer is a proposal for the owner to commission — you do not change the software.';
+
+        return implode("\n", $lines);
     }
 
     private static function pairs(array $map): string

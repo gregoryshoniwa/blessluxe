@@ -123,6 +123,9 @@ return [
     // Google Analytics on the storefront (never the admin), loaded only after the visitor agrees. Empty = none.
     'google_tag' => ['id' => env('GOOGLE_TAG_ID')],
 
+    // Reading Google Analytics back (the War Room's IT desk). The property's NUMBER and a service account key.
+    'ga4' => ['property' => env('GA4_PROPERTY_ID'), 'credentials' => env('GA4_CREDENTIALS')],
+
     'messenger' => [
         // LUXE on the Page's Messenger. The Page and token are meta_social's; the app is WhatsApp's unless said otherwise.
         'app_secret'   => env('MESSENGER_APP_SECRET') ?: env('WHATSAPP_APP_SECRET'),

@@ -16,13 +16,14 @@
  */
 import { api } from '../../lib/api.js';
 import { confirmDialog, toast } from '../../lib/dialog.js';
+import WarRoomSuppliers from '../components/WarRoomSuppliers.vue';
 import { Check, Download, ImagePlus, MessageSquare, RefreshCw, Send, UserMinus, UserPlus, Users } from 'lucide-vue-next';
 
 const BLANK = { name: '', title: '', department: 'marketing', profile: '', brief: '', model: 'gemini-3.5-flash-lite', picture_engine: null, desks: ['sales', 'catalogue'], search: false };
 
 export default {
     name: 'AdminWarRoom',
-    components: { Check, Download, ImagePlus, MessageSquare, RefreshCw, Send, UserMinus, UserPlus, Users },
+    components: { WarRoomSuppliers, Check, Download, ImagePlus, MessageSquare, RefreshCw, Send, UserMinus, UserPlus, Users },
     data() {
         return {
             loading: true, state: null, tab: 'room',
@@ -57,7 +58,7 @@ export default {
     },
     async mounted() {
         const t = this.$route.query.tab;
-        if (['room', 'proposals', 'team', 'settings'].includes(t)) this.tab = t;
+        if (['room', 'proposals', 'suppliers', 'team', 'settings'].includes(t)) this.tab = t;
         await this.load();
         await this.openThread(null);
         if (this.tab === 'proposals') this.loadProposals();
@@ -281,7 +282,7 @@ export default {
             <p v-else-if="!on" class="bg-amber-50 border border-amber-200 text-amber-900 text-sm px-4 py-3 mb-4">The room is closed: nobody answers and nothing is spent. Tick <b>The room is open</b> to start. You can read everything meanwhile.</p>
 
             <nav class="scroll-strip flex gap-1 border-b border-zinc-200 mb-4 text-sm">
-                <button v-for="t in [['room', 'The room'], ['proposals', 'Proposals'], ['team', 'Team & salaries'], ['settings', 'Settings & market brief']]" :key="t[0]"
+                <button v-for="t in [['room', 'The room'], ['proposals', 'Proposals'], ['suppliers', 'Suppliers'], ['team', 'Team & salaries'], ['settings', 'Settings & market brief']]" :key="t[0]"
                     :class="['px-4 py-2.5 whitespace-nowrap border-b-2 -mb-px', tab === t[0] ? 'border-zinc-900 font-medium' : 'border-transparent text-zinc-500 hover:text-zinc-800']" @click="tab = t[0]">
                     {{ t[1] }}<span v-if="t[0] === 'proposals' && state.new_proposals" class="ml-1.5 inline-block min-w-5 px-1.5 rounded-full bg-amber-500 text-white text-xs text-center">{{ state.new_proposals }}</span>
                 </button>
@@ -435,6 +436,9 @@ export default {
                     <button class="border border-zinc-300 bg-white px-3 py-2 disabled:opacity-40" :disabled="pPage * 12 >= pTotal" @click="loadProposals(pPage + 1)">Older</button>
                 </div>
             </div>
+
+            <!-- ── Suppliers: the two who write to people outside the shop ── -->
+            <WarRoomSuppliers v-if="tab === 'suppliers'" />
 
             <!-- ── Team & salaries ── -->
             <div v-show="tab === 'team'">

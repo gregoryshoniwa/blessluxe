@@ -35,3 +35,6 @@ Schedule::command('agents:publish-due')->everyTenMinutes()->withoutOverlapping()
 // (and the designers a picture) before the day starts. Nothing is done to the shop — they only propose.
 // Safe to fire twice: a member sits once per Harare day. Also a button on /admin/war-room.
 Schedule::command('warroom:run')->dailyAt('06:30')->timezone('Africa/Harare')->withoutOverlapping();
+
+// The buyer asks suppliers about newly paid pieces — only when the owner switched that on (War Room → Suppliers).
+Schedule::command('sourcing:run')->hourly()->withoutOverlapping();

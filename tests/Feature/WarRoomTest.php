@@ -54,6 +54,15 @@ class WarRoomTest extends TestCase
                 return Http::response(str_ends_with($request->url(), '/status') ? ['status' => 'COMPLETED'] : ['images' => [['url' => 'https://v3.fal.media/files/banner.png']]]);
             }
             if (str_contains($request->url(), 'fal.media')) return Http::response(base64_decode(self::PNG));
+            if (str_contains($request->url(), 'oauth2.googleapis.com')) return Http::response(['access_token' => 'ya29.test']);
+            if (str_contains($request->url(), 'analyticsdata.googleapis.com')) {
+                $row = fn (array $d, array $m) => ['dimensionValues' => array_map(fn ($v) => ['value' => $v], $d), 'metricValues' => array_map(fn ($v) => ['value' => (string) $v], $m)];
+                $first = (string) data_get($request->data(), 'requests.0.dimensions.0.name');
+
+                return Http::response(['reports' => $first === 'eventName'
+                    ? [['rows' => [$row(['add_to_cart'], [5]), $row(['begin_checkout'], [2])]], ['rows' => [$row(['Zimbabwe'], [30])]]]
+                    : [['rows' => [$row([], [40, 31, 25, 0.5, 42, 120])]], ['rows' => [$row([], [90, 70, 60, 0.4, 38, 260])]], ['rows' => [$row(['Organic Social'], [22])]], ['rows' => [$row(['mobile'], [80, 0.4])]], ['rows' => [$row(['/shop/series'], [70, 0.5])]]]]);
+            }
             if (str_contains($request->url(), 'flash-image')) {
                 return Http::response(['candidates' => [['content' => ['parts' => [['inlineData' => ['mimeType' => 'image/png', 'data' => self::PNG]]]]]], 'usageMetadata' => ['promptTokenCount' => 1000, 'candidatesTokenCount' => 1120]]);
             }
@@ -247,12 +256,15 @@ class WarRoomTest extends TestCase
         // Fourteen members sit (everyone but the chair): the first raises something, the rest have nothing; then the briefing.
         // The analyst looks things up first (two calls); dismissed here to keep the count plain.
         WarRoom::setStatus($this->id('intel'), false);
-        $this->fakeAi(array_merge([$this->proposal()], array_fill(0, 12, ['nothing' => true]), ['Three things: no orders yet. Read Nomsa first. Share one series today.']));
+        WarRoom::setStatus($this->id('scout'), false);
+        WarRoom::setStatus($this->id('ux'), false);
+        WarRoom::setStatus($this->id('product'), false);
+        $this->fakeAi(array_merge([$this->proposal()], array_fill(0, 15, ['nothing' => true]), ['Three things: no orders yet. Read Nomsa first. Share one series today.']));
 
         $r = WarRoom::daily();
         $this->assertSame(['ran' => true, 'proposals' => 1, 'pictures' => 0], $r);
         $this->assertSame(1, DB::table('war_room_messages')->where('kind', 'proposal')->count());
-        $this->assertSame(12, DB::table('war_room_messages')->where('kind', 'pass')->count());
+        $this->assertSame(15, DB::table('war_room_messages')->where('kind', 'pass')->count());
         $briefing = DB::table('war_room_messages')->where('kind', 'briefing')->first();
         $this->assertSame($this->id('chief'), $briefing->staff_id);
         $this->assertStringContainsString('Share one series today', $briefing->body);
@@ -308,5 +320,40 @@ class WarRoomTest extends TestCase
         $this->assertGreaterThan(10, $routes->count());
         foreach ($routes as $r) $this->assertStringStartsWith('api/admin/', $r->uri());
         $this->getJson('/api/admin/war-room')->assertStatus(401);
+    }
+
+    #[Test]
+    public function the_it_department_reads_the_journey_the_servers_and_the_features_and_says_what_it_cannot_see(): void
+    {
+        $this->open();
+        foreach (['cto', 'ux', 'product', 'sre'] as $key) {
+            $this->assertSame('it', DB::table('war_room_staff')->where('key', $key)->value('department'));
+        }
+
+        $facts = \App\Services\WarRoom\Desk::facts(['journey', 'analytics', 'tech', 'features']);
+        foreach (['## JOURNEY', '## ANALYTICS', '## TECH', '## FEATURES'] as $desk) $this->assertStringContainsString($desk, $facts);
+        $this->assertStringNotContainsString('not available right now', $facts);
+        $this->assertStringContainsString('payments were started for an order', $facts);
+        $this->assertStringContainsString('Laravel Cloud', $facts);
+        $this->assertStringContainsString('The Hive', $facts);
+        // Analytics isn't connected here: the desk says so instead of leaving the model to guess.
+        $this->assertStringContainsString('NOT readable from here yet', $facts);
+
+        // Connected, it reads Google's totals — and a refusal is a sentence, never a failure.
+        config(['services.ga4.property' => '123456', 'services.ga4.credentials' => json_encode(['client_email' => 'reader@example.test', 'private_key' => $this->privateKey()])]);
+        \Illuminate\Support\Facades\Cache::flush();
+        $this->fakeAi([]);
+        $seen = \App\Services\Ga4::summary();
+        $this->assertStringContainsString('Last 7 days: 40 visits by 31 people (25 new)', $seen);
+        $this->assertStringContainsString('Organic Social 22', $seen);
+        $this->assertStringContainsString('added to bag 5, started checkout 2, purchase 0', $seen);
+    }
+
+    private function privateKey(): string
+    {
+        $k = openssl_pkey_new(['private_key_bits' => 2048, 'private_key_type' => OPENSSL_KEYTYPE_RSA]);
+        openssl_pkey_export($k, $pem);
+
+        return $pem;
     }
 }

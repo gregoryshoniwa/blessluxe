@@ -394,6 +394,13 @@ class WhatsApp
             self::text($phone, 'You\'re in — we\'ll send your order and series updates here. Send STOP at any time to end them.');
             return;
         }
+        // A supplier's number (one on record, or a lead a person started) is the buying team's, never LUXE's:
+        // she sells to shoppers, and would try to sell a supplier a dress.
+        if (Sourcing::owns($phone)) {
+            Sourcing::handle($m);
+
+            return;
+        }
         if (! config('services.whatsapp.luxe')) return;
         // A person has this chat (they replied from the inbox, or were asked for).
         if (self::luxePaused(self::contact($phone))) return;

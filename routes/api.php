@@ -597,6 +597,18 @@ Route::middleware('web')->prefix('admin')->group(function () {
         Route::post('/war-room/sitting',                  [\App\Http\Controllers\Api\Admin\AdminWarRoomController::class, 'sitting']);
         Route::post('/war-room/sitting/close',            [\App\Http\Controllers\Api\Admin\AdminWarRoomController::class, 'close'])->middleware('throttle:6,1');
 
+        // Sourcing (the War Room's Suppliers tab): the only members who write to people outside the shop — suppliers.
+        Route::get ('/sourcing',                       [\App\Http\Controllers\Api\Admin\AdminSourcingController::class, 'show']);
+        Route::put ('/sourcing',                       [\App\Http\Controllers\Api\Admin\AdminSourcingController::class, 'update']);
+        Route::post('/sourcing/find',                  [\App\Http\Controllers\Api\Admin\AdminSourcingController::class, 'find'])->middleware('throttle:6,1');
+        Route::post('/sourcing/leads',                 [\App\Http\Controllers\Api\Admin\AdminSourcingController::class, 'addLead']);
+        Route::put ('/sourcing/leads/{id}',            [\App\Http\Controllers\Api\Admin\AdminSourcingController::class, 'lead']);
+        Route::post('/sourcing/leads/{id}/start',      [\App\Http\Controllers\Api\Admin\AdminSourcingController::class, 'start'])->middleware('throttle:20,1');
+        Route::post('/sourcing/leads/{id}/keep',       [\App\Http\Controllers\Api\Admin\AdminSourcingController::class, 'keep']);
+        Route::post('/sourcing/suppliers/{id}/ask',    [\App\Http\Controllers\Api\Admin\AdminSourcingController::class, 'ask'])->middleware('throttle:20,1');
+        Route::post('/sourcing/checks/{id}/paid',      [\App\Http\Controllers\Api\Admin\AdminSourcingController::class, 'paid']);
+        Route::post('/sourcing/templates/{which}',     [\App\Http\Controllers\Api\Admin\AdminSourcingController::class, 'template'])->middleware('throttle:6,1');
+
         // The marketing agents: the switch, the budget and the drafts waiting for a person.
         Route::get ('/agents',                     [\App\Http\Controllers\Api\Admin\AdminAgentsController::class, 'show']);
         Route::put ('/agents',                     [\App\Http\Controllers\Api\Admin\AdminAgentsController::class, 'update']);

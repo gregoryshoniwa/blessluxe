@@ -71,7 +71,8 @@ class WarRoom
         'gemini-3.5-flash-lite' => ['name' => 'Gemini 3.5 Flash-Lite', 'for' => 'Routine answers — the cheapest'],
         'gemini-3.8-flash'      => ['name' => 'Gemini 3.8 Flash',      'for' => 'Planning and writing'],
         'gemini-4-hydrogen'     => ['name' => 'Gemini 4 Hydrogen',     'for' => 'Strategy and judgement'],
-        'gemini-4-neon'         => ['name' => 'Gemini 4 Neon',         'for' => 'The strongest here — and the dearest'],
+        'gemini-4-neon'         => ['name' => 'Gemini 4 Neon',         'for' => 'Hard reasoning'],
+        'gemini-4-carbon'       => ['name' => 'Gemini 4 Carbon',       'for' => 'The strongest — and the dearest; talks to suppliers'],
     ];
 
     /** Who can make a picture, and what one costs (Google's price page; fal's model page). */
