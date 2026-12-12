@@ -174,4 +174,56 @@ class TelegramPostsTest extends TestCase
         $this->assertStringContainsString('Manage Messages', $s['check']['problem']);
         $this->assertStringNotContainsString('SECRET', json_encode($s));
     }
+
+    #[Test]
+    public function new_series_go_up_at_the_pace_staff_set_while_edits_are_never_slowed(): void
+    {
+        foreach (['camp_2' => 'GOWN2', 'camp_3' => 'GOWN3'] as $id => $code) {
+            DB::table('pack_campaigns')->insert(['id' => $id, 'pack_definition_id' => 'def_1', 'public_code' => $code, 'title' => 'Silk Gown ' . $code, 'status' => 'open', 'created_at' => now()->addSecond(), 'updated_at' => now()]);
+            DB::table('pack_slots')->insert(['id' => "slot_$id", 'pack_campaign_id' => $id, 'variant_id' => 'var_1', 'size_label' => 'S', 'status' => 'available', 'created_at' => now(), 'updated_at' => now()]);
+        }
+        // The default: one a day — but a held size still edits its post.
+        $this->assertSame([1, 2], [($r = TelegramPosts::sweep())['posted'], $r['waiting']]);
+        $this->assertSame(0, TelegramPosts::sweep()['posted']);
+        $this->hold('S')->assertOk();
+        $this->assertNotNull($this->last('editMessageCaption'));
+        $this->travel(61)->minutes();
+        $this->assertSame(0, TelegramPosts::sweep()['posted']);
+        $this->travel(24)->hours();
+        $this->assertSame(1, TelegramPosts::sweep()['posted']);
+
+        // Staff choose the pace, within bounds; the button posts the next without waiting.
+        $staff = $this->actingAs(User::factory()->create(), 'web');
+        $staff->putJson('/api/admin/quick/telegram', ['per_run' => 50, 'every_minutes' => 1])->assertStatus(422);
+        $s = $staff->putJson('/api/admin/quick/telegram', ['per_run' => 2, 'every_minutes' => 240])->assertOk()->json();
+        $this->assertSame(['per_run' => 2, 'every_minutes' => 240], $s['pace']);
+        $this->assertNotNull($s['next_at']);
+        $this->assertSame(0, TelegramPosts::sweep()['posted']);
+        $staff->postJson('/api/admin/quick/telegram/sync')->assertOk()->assertJsonPath('posted', 1);
+        $this->assertSame(3, DB::table('telegram_posts')->count());
+    }
+
+    #[Test]
+    public function staff_post_one_series_by_hand_or_post_it_again(): void
+    {
+        $staff = $this->actingAs(User::factory()->create(), 'web');
+        // Not up yet: it goes up now, whatever the pace.
+        $staff->postJson('/api/admin/quick/series/camp_1/telegram')->assertOk()->assertJsonPath('did', 'posted');
+        $first = (int) DB::table('telegram_posts')->value('message_id');
+        $this->assertSame('posted', collect($staff->getJson('/api/admin/quick/series')->json('rows'))->firstWhere('id', 'camp_1')['telegram']);
+
+        // Again: the old post comes down and ONE new one goes up.
+        $staff->postJson('/api/admin/quick/series/camp_1/telegram')->assertOk()->assertJsonPath('did', 'reposted');
+        $this->assertSame($first, (int) $this->last('deleteMessage')['message_id']);
+        $this->assertSame(1, DB::table('telegram_posts')->count());
+        $this->assertNotSame($first, (int) DB::table('telegram_posts')->value('message_id'));
+        $this->assertCount(2, collect($this->calls)->where(0, 'sendPhoto'));
+
+        // A post deleted in Telegram can be put back by a person; a closed series cannot be posted.
+        DB::table('telegram_posts')->update(['state' => 'gone']);
+        $staff->postJson('/api/admin/quick/series/camp_1/telegram')->assertOk();
+        $this->assertSame('posted', DB::table('telegram_posts')->value('state'));
+        DB::table('pack_campaigns')->where('id', 'camp_1')->update(['status' => 'cancelled']);
+        $staff->postJson('/api/admin/quick/series/camp_1/telegram')->assertStatus(422);
+    }
 }

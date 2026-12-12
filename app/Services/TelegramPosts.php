@@ -27,9 +27,10 @@ use Illuminate\Support\Str;
  *    post's button leads to the page that offers them.
  *  - Once: `telegram_posts` has one row per series, claimed before Telegram is
  *    called. A post staff delete in Telegram is never put back.
- *  - A new series is posted by the sweep (`telegram:sync`, every five minutes,
- *    at most MAX_NEW a run so the channel is not flooded); a size held, freed or
- *    approved edits its post right after the request (`later`).
+ *  - A new series is posted by the sweep (`telegram:sync` runs every five minutes),
+ *    at the pace STAFF set — `per_run` series every `every_minutes` (1 a day by
+ *    default; `settings` key `telegram.posts`) so the channel is not flooded; a size
+ *    held, freed or approved edits its post right after the request (`later`).
  *  - No token, or TELEGRAM_POSTS=false: all of it is a no-op.
  *
  * A department can have its own channel (TELEGRAM_CHANNEL_WOMEN / _MEN / _KIDS);
@@ -37,7 +38,10 @@ use Illuminate\Support\Str;
  */
 class TelegramPosts
 {
-    public const MAX_NEW = 4;          // new posts per sweep
+    private const KEY = 'telegram.posts';
+    /** How fast NEW series go up — staff's choice (the strip above Quick → Series). Edits to posts already up are never slowed. */
+    public const DEFAULTS = ['per_run' => 1, 'every_minutes' => 1440];   // one a day (the owner's starting pace)
+    public const LIMITS = ['per_run' => [1, 10], 'every_minutes' => [5, 1440]];
     public const MAX_EDITS = 25;       // posts looked at again per sweep
     private const CAPTION = 1024;      // Telegram's limit for a photo's caption
 
@@ -69,6 +73,40 @@ class TelegramPosts
         $v = ltrim((string) $v, '@');
 
         return preg_match('~^[A-Za-z][A-Za-z0-9_]{3,31}$~', $v) ? '@' . $v : null;
+    }
+
+    /** @return array{per_run: int, every_minutes: int} */
+    public static function settings(): array
+    {
+        $saved = json_decode((string) DB::table('settings')->where('key', self::KEY)->value('value'), true);
+        $out = [];
+        foreach (self::DEFAULTS as $k => $default) {
+            [$min, $max] = self::LIMITS[$k];
+            $out[$k] = max($min, min($max, (int) (is_array($saved) && isset($saved[$k]) ? $saved[$k] : $default)));
+        }
+
+        return $out;
+    }
+
+    public static function setConfig(array $patch): array
+    {
+        $now = self::settings();
+        foreach (self::DEFAULTS as $k => $_) {
+            if (isset($patch[$k]) && is_numeric($patch[$k])) $now[$k] = (int) $patch[$k];
+        }
+        DB::table('settings')->updateOrInsert(['key' => self::KEY], ['value' => json_encode($now), 'updated_at' => now()]);
+
+        return self::settings();
+    }
+
+    /** When the next new series may go up by itself: the last one's time plus the gap staff chose (null = now). */
+    public static function nextNewAt(): ?\Illuminate\Support\Carbon
+    {
+        $last = DB::table('telegram_posts')->max('posted_at');
+        if (! $last) return null;
+        $at = \Illuminate\Support\Carbon::parse($last)->addMinutes(self::settings()['every_minutes']);
+
+        return $at->isFuture() ? $at : null;
     }
 
     // ─── What is posted ────────────────────────────────────────────────────
@@ -243,12 +281,54 @@ class TelegramPosts
     }
 
     /**
-     * The sweep: every live post is checked against the series, then up to MAX_NEW
-     * series that have no post yet go up, oldest first.
+     * A person pressed the Telegram button on ONE series: post it now, whatever the pace — or, when it
+     * is already up (or its post was deleted, or failed), take the old post down and put it up again
+     * as a new one at the foot of the channel. A run that opened by itself posts its first run.
+     *
+     * @return array{ok: bool, did?: string, error?: string}
+     */
+    public static function repost(string $campaignId): array
+    {
+        if (! self::on()) return ['ok' => false, 'error' => 'Telegram is not connected.'];
+        $c = PackCampaign::find($campaignId);
+        if ($c?->run_of) $c = PackCampaign::find($c->run_of);
+        if (! $c) return ['ok' => false, 'error' => 'That series is not there any more.'];
+        if ($c->owner_affiliate_id) return ['ok' => false, 'error' => 'An affiliate\'s own series is not posted to the shop\'s channel.'];
+        if ($c->status !== 'open' || ($c->expires_at && $c->expires_at->isPast())) return ['ok' => false, 'error' => 'Only an open series can be posted.'];
+        if (! self::compose($c)) return ['ok' => false, 'error' => 'This series has no photo or no price yet, so there is nothing to post.'];
+
+        $lock = Cache::lock('telegram:repost:' . $c->id, 60);
+        if (! $lock->get()) return ['ok' => false, 'error' => 'It is being posted right now.'];
+        try {
+            $row = DB::table('telegram_posts')->where('pack_campaign_id', $c->id)->first();
+            $again = (bool) $row?->message_id;
+            // The old post comes down first (Telegram refuses after 48 hours — then it simply stays, and a new one goes up).
+            if ($again) self::call('deleteMessage', ['chat_id' => $row->chat, 'message_id' => (int) $row->message_id]);
+            if ($row) DB::table('telegram_posts')->where('id', $row->id)->delete();
+
+            $r = self::sync($c->id, true);
+            if ($r !== 'posted') return ['ok' => false, 'error' => DB::table('telegram_posts')->where('pack_campaign_id', $c->id)->value('error') ?: 'Telegram did not take the post.'];
+
+            return ['ok' => true, 'did' => $again ? 'reposted' : 'posted'];
+        } finally {
+            $lock->release();
+        }
+    }
+
+    /** posted | closed | gone | failed | posting per series id — for the admin list's Telegram icon. */
+    public static function states(iterable $campaignIds): array
+    {
+        return DB::table('telegram_posts')->whereIn('pack_campaign_id', collect($campaignIds)->all())->pluck('state', 'pack_campaign_id')->all();
+    }
+
+    /**
+     * The sweep: every live post is checked against the series, then — when the gap
+     * staff chose since the last new post has passed — up to `per_run` series that
+     * have no post yet go up, oldest first.
      *
      * @return array{posted: int, edited: int, failed: int, waiting: int, error: ?string}
      */
-    public static function sweep(): array
+    public static function sweep(bool $now = false): array
     {
         $out = ['posted' => 0, 'edited' => 0, 'failed' => 0, 'waiting' => 0, 'error' => null];
         if (! self::on()) return $out + ['off' => true];
@@ -266,7 +346,8 @@ class TelegramPosts
                 DB::table('telegram_posts')->where('pack_campaign_id', $id)->where('state', 'posted')->update(['updated_at' => now()]);
             }
 
-            $new = self::unposted()->orderBy('pack_campaigns.created_at')->limit(self::MAX_NEW)->pluck('pack_campaigns.id');
+            // New series go up at the pace staff chose; a press of the button (`$now`) posts one batch regardless.
+            $new = ! $now && self::nextNewAt() ? collect() : self::unposted()->orderBy('pack_campaigns.created_at')->limit(self::settings()['per_run'])->pluck('pack_campaigns.id');
             foreach ($new as $id) {
                 $r = self::sync($id, true);
                 if ($r === 'posted') $out['posted']++;
@@ -305,6 +386,8 @@ class TelegramPosts
             'posted' => DB::table('telegram_posts')->whereIn('state', ['posted', 'closed'])->count(),
             'waiting' => self::on() ? self::unposted()->count() : 0,
             'error' => DB::table('telegram_posts')->whereNotNull('error')->orderByDesc('updated_at')->value('error'),
+            'pace' => self::settings(), 'limits' => self::LIMITS,
+            'next_at' => self::nextNewAt()?->toIso8601String(),
         ];
         if ($ask && $out['on']) $out['check'] = Cache::remember('telegram:check', 60, fn () => self::check());
 

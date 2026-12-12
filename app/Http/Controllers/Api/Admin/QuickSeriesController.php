@@ -19,10 +19,32 @@ class QuickSeriesController extends Controller
         return \App\Services\TelegramPosts::status(true);
     }
 
+    /** POST /api/admin/quick/series/{id}/telegram — post this one series now, or take its post down and put it up again. */
+    public function telegramPost(string $id)
+    {
+        $r = \App\Services\TelegramPosts::repost($id);
+        if (! $r['ok']) return response()->json(['error' => $r['error']], 422);
+
+        return $r + ['status' => \App\Services\TelegramPosts::status()];
+    }
+
+    /** PUT /api/admin/quick/telegram — how fast new series go up: how many at a time, and how many minutes apart. */
+    public function telegramPace(Request $request)
+    {
+        $l = \App\Services\TelegramPosts::LIMITS;
+        $data = $request->validate([
+            'per_run' => "required|integer|min:{$l['per_run'][0]}|max:{$l['per_run'][1]}",
+            'every_minutes' => "required|integer|min:{$l['every_minutes'][0]}|max:{$l['every_minutes'][1]}",
+        ]);
+        \App\Services\TelegramPosts::setConfig($data);
+
+        return \App\Services\TelegramPosts::status(true);
+    }
+
     /** POST /api/admin/quick/telegram/sync — the sweep, on a press: a few new posts, and every changed one edited. */
     public function telegramSync()
     {
-        $r = \App\Services\TelegramPosts::sweep();
+        $r = \App\Services\TelegramPosts::sweep(true);
         \Illuminate\Support\Facades\Cache::forget('telegram:check');
 
         return $r + ['status' => \App\Services\TelegramPosts::status(true)];
@@ -83,6 +105,7 @@ class QuickSeriesController extends Controller
             ->selectSub(fn ($x) => $x->from('pack_slots')->whereColumn('pack_campaign_id', 'c.id')->whereNull('deleted_at')->where('status', 'reserved')->selectRaw('count(*)'), 'held')
             ->selectSub(fn ($x) => $x->from('pack_slots as ps')->join('product_variants as v', 'v.id', '=', 'ps.variant_id')->whereColumn('ps.pack_campaign_id', 'c.id')->selectRaw('min(v.cost_price)'), 'cost')
             ->selectSub(fn ($x) => $x->from('pack_slots as ps')->join('variant_prices as vp', 'vp.variant_id', '=', 'ps.variant_id')->whereColumn('ps.pack_campaign_id', 'c.id')->where('vp.currency_code', 'usd')->selectRaw('min(vp.amount)'), 'price')
+            ->selectSub(fn ($x) => $x->from('telegram_posts')->whereColumn('pack_campaign_id', 'c.id')->select('state')->limit(1), 'telegram')
             ->paginate($per);
 
         return [
@@ -100,6 +123,8 @@ class QuickSeriesController extends Controller
                 'held'      => (int) $r->held,
                 // 2, 3, …: a run the series opened by itself because someone wanted a size that was taken.
                 'run_no'    => (int) $r->run_no,
+                // Its post on the Telegram channel: posted · closed · gone (deleted there) · failed · null (not up yet).
+                'telegram'  => $r->telegram,
                 // collecting · checking (every size held: ask the supplier, then approve) · paying · filled · closed
                 'phase'     => \App\Services\SeriesHolds::phase($r, (int) $r->slots - (int) $r->paid - (int) $r->held),
                 'approved_at' => $r->approved_at ? \Illuminate\Support\Carbon::parse($r->approved_at)->toIso8601String() : null,

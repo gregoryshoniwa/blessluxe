@@ -268,4 +268,26 @@ class SeriesHoldFirstTest extends TestCase
         $this->assertStringContainsString('HOLD FIRST, PAY LAST', $facts);
         $this->assertStringContainsString(SeriesHolds::PAY_HOURS . ' hours', $facts);
     }
+
+    #[Test]
+    public function a_signed_in_account_is_asked_only_for_a_missing_phone_and_it_is_kept_on_the_profile(): void
+    {
+        // A phone on the account: one tap, nothing typed.
+        $this->actingAs(Customer::find('cust_1'), 'customer');
+        $this->postJson('/api/store/series/GOWN1/slots/slot_S/reserve', [])->assertOk();
+        $s = DB::table('pack_slots')->where('id', 'slot_S')->first();
+        $this->assertSame(['reserved', 'cust_1', 'Tari Ncube', 'tari@account.test', '0773000002'], [$s->status, $s->customer_id, $s->holder_name, $s->holder_email, $s->holder_phone]);
+
+        // None on the account: asked for it, once — it is saved to the profile and the next size is one tap.
+        DB::table('customers')->where('id', 'cust_1')->update(['phone' => null]);
+        Auth::forgetGuards();
+        $this->actingAs(Customer::find('cust_1'), 'customer');
+        $this->postJson('/api/store/series/GOWN1/slots/slot_M/reserve', [])->assertStatus(422)->assertJsonPath('needs', 'contact');
+        $this->postJson('/api/store/series/GOWN1/slots/slot_M/reserve', ['phone' => '077 555 1234'])->assertOk();
+        $this->assertSame('077 555 1234', DB::table('customers')->where('id', 'cust_1')->value('phone'));
+        $this->assertSame('077 555 1234', DB::table('pack_slots')->where('id', 'slot_M')->value('holder_phone'));
+        Auth::forgetGuards();
+        $this->actingAs(Customer::find('cust_1'), 'customer');   // the next request reads the account afresh
+        $this->assertSame('077 555 1234', $this->page()['me']['phone']);
+    }
 }

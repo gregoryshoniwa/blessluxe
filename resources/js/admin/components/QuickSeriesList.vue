@@ -6,6 +6,9 @@ import QuickSeriesForm from './QuickSeriesForm.vue';
 import QuickPager from './QuickPager.vue';
 import { Plus, Copy, CopyPlus, Check, ExternalLink, Pencil, Ban, ArrowLeft, Search, MessageCircle, Users, X, Phone, LoaderCircle, Send } from 'lucide-vue-next';
 
+// How often new series go up on the Telegram channel by themselves (minutes).
+const GAPS = [[30, 'every 30 minutes'], [60, 'every hour'], [120, 'every 2 hours'], [240, 'every 4 hours'], [360, 'every 6 hours'], [720, 'every 12 hours'], [1440, 'once a day']];
+
 const STATUS = {
     open:      ['Open',      'bg-emerald-50 text-emerald-700 border-emerald-200'],
     filled:    ['Filled',    'bg-gold/10 text-gold-dark border-gold/30'],
@@ -38,9 +41,9 @@ export default {
             rows: [], page: 1, lastPage: 1, total: 0, from: null, to: null, per: 10,
             q: '', status: '', heading: '', origin: '',
             headings: [], origins: [],
-            loading: true, fresh: [], copied: '', searchTimer: null, statuses: STATUS, phases: PHASE,
+            loading: true, fresh: [], copied: '', searchTimer: null, statuses: STATUS, phases: PHASE, gaps: GAPS,
             board: null, boardBusy: false,       // the holders panel: who holds which size
-            telegram: null, telegramBusy: false, // the shop's Telegram channel: connected? how many series are up?
+            telegram: null, telegramBusy: false, telegramRow: null, // the shop's Telegram channel: connected? how many series are up?
         };
     },
     computed: {
@@ -107,6 +110,30 @@ export default {
                 this.telegram = r.status;
                 toast(r.error && !r.posted && !r.edited ? r.error : `Telegram: ${r.posted} posted, ${r.edited} updated${r.waiting ? `, ${r.waiting} still to post` : ''}.`, r.failed ? { tone: 'error' } : undefined);
             } catch (e) { toast(e.payload?.error || 'Could not reach Telegram.', { tone: 'error' }); }
+            finally { this.telegramBusy = false; }
+        },
+        telegramLabel(r) {
+            if (r.run_no > 1) return 'On Telegram this is part of its first run\'s post';
+            if (r.status !== 'open') return 'Only an open series can be posted to Telegram';
+            return { posted: 'On Telegram — post it again as a new post', gone: 'Its Telegram post was deleted — post it again', failed: 'Telegram refused it — try again', closed: 'Post to Telegram again' }[r.telegram] || 'Post to Telegram now';
+        },
+        /** One series, on a press: post it now, or take its post down and put it up again at the foot of the channel. */
+        async telegramPost(r) {
+            const again = r.telegram === 'posted';
+            if (again && !(await confirmDialog({ title: 'Post it again?', body: `"${r.title}" is already on the channel. Its post is taken down and a new one goes up at the foot of the channel — subscribers are notified again.`, confirmLabel: 'Post it again' }))) return;
+            this.telegramRow = r.id;
+            try {
+                const out = await api.post(`/api/admin/quick/series/${r.id}/telegram`);
+                r.telegram = 'posted'; this.telegram = { ...this.telegram, ...out.status };
+                toast(out.did === 'reposted' ? 'Posted again on Telegram.' : 'Posted to Telegram.');
+            } catch (e) { toast(e.payload?.error || 'Telegram did not take the post.', { tone: 'error' }); this.load(this.page); }
+            finally { this.telegramRow = null; }
+        },
+        /** How fast new series go up on the channel. */
+        async telegramSave() {
+            this.telegramBusy = true;
+            try { this.telegram = await api.put('/api/admin/quick/telegram', this.telegram.pace); toast('Saved. New series follow that pace; posts already up still update at once.'); }
+            catch (e) { toast(e.payload?.message || e.payload?.error || 'Could not save that.', { tone: 'error' }); }
             finally { this.telegramBusy = false; }
         },
         async holders(r) {
@@ -182,13 +209,21 @@ export default {
                 <template v-else-if="telegram.check && !telegram.check.ok"><span class="text-red-700">{{ telegram.check.problem }}</span></template>
                 <template v-else>
                     <span class="font-medium text-black">{{ telegram.check?.channel || telegram.channel }}</span> on Telegram:
-                    {{ telegram.posted }} series posted<template v-if="telegram.waiting">, {{ telegram.waiting }} waiting to go up (a few every five minutes)</template>.
+                    {{ telegram.posted }} series posted<template v-if="telegram.waiting">, {{ telegram.waiting }} waiting to go up<template v-if="telegram.next_at"> — the next at {{ when(telegram.next_at) }}</template></template>.
                     A post follows its series by itself.
                     <span v-if="telegram.error" class="block text-red-700">Last problem: {{ telegram.error }}</span>
                 </template>
             </p>
+            <form v-if="telegram.on && telegram.pace" class="flex flex-wrap items-center gap-1.5 text-zinc-600" @submit.prevent="telegramSave">
+                <span>New series by themselves: post</span>
+                <input v-model.number="telegram.pace.per_run" type="number" :min="telegram.limits.per_run[0]" :max="telegram.limits.per_run[1]" required aria-label="How many series at a time" class="w-14 border border-zinc-300 px-1.5 py-1 text-sm text-center" />
+                <select v-model.number="telegram.pace.every_minutes" aria-label="How often" class="border border-zinc-300 pl-1.5 pr-6 py-1 text-sm bg-white">
+                    <option v-for="g in gaps" :key="g[0]" :value="g[0]">{{ g[1] }}</option>
+                </select>
+                <button :disabled="telegramBusy" class="border border-zinc-300 px-2.5 py-1.5 font-medium hover:bg-zinc-50 disabled:opacity-50">Save</button>
+            </form>
             <button v-if="telegram.on" @click="telegramSync" :disabled="telegramBusy" class="border border-zinc-300 px-3 py-1.5 font-medium hover:bg-zinc-50 disabled:opacity-50 inline-flex items-center gap-1.5">
-                <LoaderCircle v-if="telegramBusy" class="w-3.5 h-3.5 animate-spin" /> Post and update now
+                <LoaderCircle v-if="telegramBusy" class="w-3.5 h-3.5 animate-spin" /> Post the next now
             </button>
         </div>
 
@@ -249,6 +284,9 @@ export default {
                                 <IconButton label="Who holds the sizes — and approve once the supplier confirms" :tone="r.phase === 'checking' ? 'positive' : undefined" @click="holders(r)"><Users class="w-4 h-4" /></IconButton>
                                 <IconButton :label="copied === r.id ? 'Copied' : 'Copy link'" @click="copy(r)"><Check v-if="copied === r.id" class="w-4 h-4 text-emerald-600" /><Copy v-else class="w-4 h-4" /></IconButton>
                                 <IconButton label="Share on WhatsApp" tone="positive" :disabled="r.status !== 'open'" @click="whatsapp(r)"><MessageCircle class="w-4 h-4" /></IconButton>
+                                <IconButton v-if="telegram && telegram.on" :label="telegramLabel(r)" :tone="r.telegram === 'posted' ? 'positive' : undefined" :disabled="r.status !== 'open' || r.run_no > 1 || telegramRow === r.id" @click="telegramPost(r)">
+                                    <LoaderCircle v-if="telegramRow === r.id" class="w-4 h-4 animate-spin" /><Send v-else class="w-4 h-4" />
+                                </IconButton>
                                 <a :href="r.link" target="_blank" rel="noopener" title="Open the series page" aria-label="Open the series page" class="inline-flex items-center justify-center w-8 h-8 rounded text-zinc-500 hover:text-gold hover:bg-gold/10"><ExternalLink class="w-4 h-4" /></a>
                                 <IconButton label="Edit — add colours, photos, change the price" :disabled="!r.product_id" @click="edit(r.product_id)"><Pencil class="w-4 h-4" /></IconButton>
                                 <IconButton label="Duplicate as a new series" :disabled="!r.product_id" @click="duplicate(r.product_id)"><CopyPlus class="w-4 h-4" /></IconButton>

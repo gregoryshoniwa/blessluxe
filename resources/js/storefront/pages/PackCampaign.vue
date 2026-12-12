@@ -258,11 +258,13 @@ export default {
             this.nudging = false;
             this.holdingNext = next;
             if (this.me) Object.assign(this.who, { name: this.who.name || this.me.name, phone: this.who.phone || this.me.phone, email: this.me.email });
-            if (this.me && this.who.name && this.who.phone && !next) { this.reserve(slot); return; }
+            // Signed in with a phone on the account: nothing to fill in, in this run or the next.
+            // Without one, the form asks for the phone alone — and the server keeps it on the profile.
+            if (this.me && this.me.phone) { this.reserve(slot); return; }
             this.holding = slot;
             this.$nextTick(() => {
                 document.getElementById('hold-form')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                document.getElementById('hold-name')?.focus({ preventScroll: true });
+                (document.getElementById('hold-name') || document.getElementById('hold-phone'))?.focus({ preventScroll: true });
             });
         },
         /** The size is taken in this run: hold it in the next one, which opens by itself, and go there. */
@@ -588,12 +590,13 @@ export default {
                                     <p v-if="holdingNext" class="text-xs text-black/70 mt-1">Size {{ sizeOf(holding) }} is taken in this run, so we hold it for you in the next run of the same series. That run fills, is confirmed with the supplier and is paid for on its own — it may take longer than this one.</p>
                                     <p class="text-xs text-black/60 mt-1">No payment now. Tell us where to reach you — we write to you the moment the series is complete and confirmed, with your link to pay.</p>
                                 </div>
-                                <label class="block text-xs text-black/60">Your name
+                                <label v-if="!me || !me.name" class="block text-xs text-black/60">Your name
                                     <input id="hold-name" v-model.trim="who.name" required minlength="2" maxlength="80" autocomplete="name" class="mt-1 w-full border border-black/20 bg-white px-3 py-2.5 text-base focus:border-gold outline-none" />
                                 </label>
                                 <label class="block text-xs text-black/60">Phone (WhatsApp if you have it)
-                                    <input v-model.trim="who.phone" required type="tel" inputmode="tel" autocomplete="tel" placeholder="077 123 4567" class="mt-1 w-full border border-black/20 bg-white px-3 py-2.5 text-base focus:border-gold outline-none" />
+                                    <input id="hold-phone" v-model.trim="who.phone" required type="tel" inputmode="tel" autocomplete="tel" placeholder="077 123 4567" class="mt-1 w-full border border-black/20 bg-white px-3 py-2.5 text-base focus:border-gold outline-none" />
                                 </label>
+                                <p v-if="me" class="text-xs text-black/60">We save it to your account, so you are only asked once.</p>
                                 <label v-if="!me" class="block text-xs text-black/60">Email
                                     <input v-model.trim="who.email" required type="email" autocomplete="email" class="mt-1 w-full border border-black/20 bg-white px-3 py-2.5 text-base focus:border-gold outline-none" />
                                 </label>
@@ -770,7 +773,7 @@ export default {
                         <ol class="border border-gold/20 bg-cream-dark/30 divide-y divide-gold/15">
                             <li class="flex gap-4 p-4">
                                 <p class="font-script text-2xl text-gold leading-none w-5 flex-shrink-0">1</p>
-                                <div><p class="font-medium text-sm mb-0.5">Hold your size</p><p class="text-xs text-black/60 leading-relaxed">Free, and it takes a name, a phone and an email. It's yours — nobody else can take it. Nothing is paid yet.</p></div>
+                                <div><p class="font-medium text-sm mb-0.5">Hold your size</p><p class="text-xs text-black/60 leading-relaxed">Free. Signed in, it is one tap; without an account it takes a name, a phone and an email. It's yours — nobody else can take it. Nothing is paid yet.</p></div>
                             </li>
                             <li class="flex gap-4 p-4">
                                 <p class="font-script text-2xl text-gold leading-none w-5 flex-shrink-0">2</p>

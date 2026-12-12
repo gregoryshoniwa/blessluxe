@@ -482,6 +482,8 @@ Route::middleware('web')->prefix('admin')->group(function () {
         Route::post('/quick/products',       [\App\Http\Controllers\Api\Admin\QuickProductController::class, 'store']);
         Route::get ('/quick/series',         [\App\Http\Controllers\Api\Admin\QuickSeriesController::class, 'index']);
         Route::get ('/quick/telegram',       [\App\Http\Controllers\Api\Admin\QuickSeriesController::class, 'telegram']);
+        Route::post('/quick/series/{id}/telegram', [\App\Http\Controllers\Api\Admin\QuickSeriesController::class, 'telegramPost'])->middleware('throttle:20,1');
+        Route::put ('/quick/telegram',       [\App\Http\Controllers\Api\Admin\QuickSeriesController::class, 'telegramPace']);
         Route::post('/quick/telegram/sync',  [\App\Http\Controllers\Api\Admin\QuickSeriesController::class, 'telegramSync'])->middleware('throttle:10,1');
         Route::get ('/quick/series/options', [\App\Http\Controllers\Api\Admin\QuickSeriesController::class, 'options']);
         Route::post('/quick/series/read',    [\App\Http\Controllers\Api\Admin\QuickSeriesController::class, 'read'])->middleware('throttle:20,1');

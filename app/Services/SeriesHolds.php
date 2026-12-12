@@ -57,7 +57,7 @@ class SeriesHolds
     }
 
     /**
-     * Who is holding: an account's own details, or what a guest typed.
+     * Who is holding: an account's own details (never asked for), or what a guest typed.
      *
      * @return array{name: string, phone: string, email: string}|array{error: string}
      */
@@ -67,8 +67,14 @@ class SeriesHolds
         $phone = trim((string) ($request->input('phone') ?: ($customer->phone ?? '')));
         $email = strtolower(trim((string) ($customer->email ?? $request->input('email') ?? '')));
 
+        // Signed in: the account's own details are used. The one thing it may still be asked for is a phone
+        // it never gave — and that is then kept on the profile, so it is asked once.
+        if ($customer && mb_strlen($name) < 2) $name = Str::before($email, '@');
         if (mb_strlen($name) < 2) return ['error' => 'Tell us your name, so we know whose size this is.'];
-        if (! WhatsApp::phone($phone)) return ['error' => 'Give a phone number we can reach you on when the series is ready to pay for.'];
+        if (! WhatsApp::phone($phone)) return ['error' => $customer ? 'Add a phone number we can reach you on when the series is ready to pay for. It is saved to your account, so you are only asked once.' : 'Give a phone number we can reach you on when the series is ready to pay for.'];
+        if ($customer && ! WhatsApp::phone((string) $customer->phone)) {
+            DB::table('customers')->where('id', $customer->id)->update(['phone' => Str::limit($phone, 40, ''), 'updated_at' => now()]);
+        }
         if (! filter_var($email, FILTER_VALIDATE_EMAIL)) return ['error' => 'Give an email address — the link to pay is sent there.'];
 
         return ['name' => Str::limit($name, 120, ''), 'phone' => Str::limit($phone, 40, ''), 'email' => Str::limit($email, 190, '')];
@@ -356,7 +362,7 @@ class SeriesHolds
                         "The supplier has confirmed the run. Pay for size {$sizes} by {$deadline} to keep it.", '/shop/series/' . $campaign->public_code);
                 }
                 if ($first->holder_email) Mail::to($first->holder_email)->send(new SeriesReadyMail($title, $sizes, $deadline, $link, $name));
-                WhatsApp::tell($first->holder_phone, 'series_ready', [$name, $title, $sizes, $deadline, $link],
+                if ($first->holder_phone) WhatsApp::tell($first->holder_phone, 'series_ready', [$name, $title, $sizes, $deadline, $link],
                     "Hi {$name}, good news: {$title} is complete and the supplier has confirmed it.\n\nPlease pay for size {$sizes} by {$deadline} to keep it:\n{$link}\n\nA size that isn't paid for by then is offered to someone else.",
                     'series-ready-' . $campaign->id . '-' . $first->id);
             } catch (\Throwable $e) {
