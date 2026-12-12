@@ -320,7 +320,8 @@ class WhatsApp
                 self::touch($phone, self::preview($log), false);
                 return true;
             }
-            $error = $r->json('error.message') ?: ('HTTP ' . $r->status());
+            // Meta's headline ("Parameter value is not valid") says nothing; the reason is in the details.
+            $error = trim(($r->json('error.message') ?: ('HTTP ' . $r->status())) . ' — ' . (string) $r->json('error.error_data.details'), ' —');
         } catch (\Throwable $e) {
             $error = $e->getMessage();
         }
