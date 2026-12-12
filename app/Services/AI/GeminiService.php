@@ -142,7 +142,8 @@ class GeminiService
 
         // LUXE runs on the shop's default model; a caller that chooses its own (the War Room) is priced by it.
         $model = $opts['model'] ?? AiConfig::model();
-        $res = $this->http(45)->post(
+        // A caller inside a web request passes a shorter wait, so a slow model can't run past the host's limit.
+        $res = $this->http((int) ($opts['timeout'] ?? 45))->post(
             self::API_BASE . "/models/{$model}:generateContent",
             $payload,
         );

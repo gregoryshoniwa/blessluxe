@@ -1,5 +1,6 @@
 <script>
 import ProductCard from '../components/ProductCard.vue';
+import PriceFilter from '../components/PriceFilter.vue';
 import { affiliateStore } from '../affiliate-store.js';
 import { smoothSwap, busy } from '../../lib/smooth.js';
 import { setCrumbs } from '../crumbs.js';
@@ -30,7 +31,7 @@ const AUTO_PAGES = 3;
  */
 export default {
     name: 'ShopPage',
-    components: { ProductCard, Search, X, Sparkles, MapPin, Plane, Star, Play, Tag, ShoppingBag, Loader2, SlidersHorizontal },
+    components: { ProductCard, PriceFilter, Search, X, Sparkles, MapPin, Plane, Star, Play, Tag, ShoppingBag, Loader2, SlidersHorizontal },
     data() {
         return {
             products: [],
@@ -93,11 +94,10 @@ export default {
                 { key: 'import',    label: 'Imported',      icon: 'Plane',    on: this.q.where === 'import',     set: { where: 'import' } },
                 { key: 'top',       label: 'Top rated',     icon: 'Star',     on: this.q.top === '1',            set: { top: '1' } },
                 { key: 'video',     label: 'With video',    icon: 'Play',     on: this.q.video === '1',          set: { video: '1' } },
-                { key: 'under300',  label: 'Under $300',    icon: 'Tag',      on: this.q.max_price === '30000',  set: { max_price: '30000' } },
             ];
         },
         quickOn() { return this.quick.filter((f) => f.on); },
-        filtering() { return !!(this.q.q || this.quickOn.length); },
+        filtering() { return !!(this.q.q || this.quickOn.length || this.q.min_price || this.q.max_price); },
     },
     watch: {
         /** Home › Men › Suits — re-drawn as the department or catalogue changes. */
@@ -180,7 +180,7 @@ export default {
             const done = append ? () => {} : busy();
             try {
                 const params = new URLSearchParams({ limit: '24', page: String(this.page), sort: this.sort });
-                for (const k of ['catalogue', 'heading', 'q', 'where', 'new', 'top', 'video', 'max_price']) {
+                for (const k of ['catalogue', 'heading', 'q', 'where', 'new', 'top', 'video', 'min_price', 'max_price']) {
                     if (this.q[k]) params.set(k, this.q[k]);
                 }
                 if (this.sale) params.set('sale', 'true');
@@ -297,6 +297,7 @@ export default {
                     class="w-full border border-black/15 bg-white pl-10 pr-10 py-3 text-sm focus:outline-none focus:border-gold" />
                 <button v-if="search" @click="search = ''; onSearch()" class="absolute right-1 top-1/2 -translate-y-1/2 w-9 h-9 inline-flex items-center justify-center text-black/40 hover:text-gold" title="Clear the search" aria-label="Clear the search"><X class="w-4 h-4" /></button>
             </div>
+            <PriceFilter :min="q.min_price || ''" :max="q.max_price || ''" @change="setQuery($event)" />
             <select :value="sort" @change="setQuery({ sort: $event.target.value === 'newest' ? '' : $event.target.value })" aria-label="Sort" class="border border-black/15 bg-white px-3 py-3 text-sm min-h-11 focus:outline-none focus:border-gold">
                 <option value="newest">Newest</option>
                 <option value="popular">Most loved</option>

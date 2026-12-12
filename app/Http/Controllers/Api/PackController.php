@@ -278,6 +278,15 @@ class PackController extends Controller
         if ($catalogue !== '') $viaProduct(fn ($p) => $p->whereHas('catalogues', fn ($c) => $c->where('handle', $catalogue)));
         if ($where === 'import') $viaProduct(fn ($p) => $p->where('sourcing', \App\Services\Couriers::IMPORT));
         if ($where === 'local')  $viaProduct(fn ($p) => $p->where(fn ($w) => $w->whereNull('sourcing')->orWhere('sourcing', '!=', \App\Services\Couriers::IMPORT)));
+        // Price range, in cents: a series whose size price is inside it (every size of a run costs the same).
+        $minPrice = max(0, (int) $request->query('min_price', 0));
+        $maxPrice = max(0, (int) $request->query('max_price', 0));
+        if ($minPrice > 0 || $maxPrice > 0) {
+            $query->whereHas('slots', fn ($s) => $s->whereNull('deleted_at')->whereHas('variant.prices', fn ($p) => $p
+                ->where('currency_code', 'usd')
+                ->when($minPrice > 0, fn ($pp) => $pp->where('amount', '>=', $minPrice))
+                ->when($maxPrice > 0, fn ($pp) => $pp->where('amount', '<=', $maxPrice))));
+        }
         if ($q !== '') {
             $like = '%' . $q . '%';
             $query->where(fn ($w) => $w

@@ -642,6 +642,9 @@ Route::middleware('web')->prefix('admin')->group(function () {
         Route::post('/war-room/proposals/{id}/decide',    [\App\Http\Controllers\Api\Admin\AdminWarRoomController::class, 'decide']);
         Route::post('/war-room/proposals/{id}/tick',      [\App\Http\Controllers\Api\Admin\AdminWarRoomController::class, 'tick']);
         Route::post('/war-room/proposals/{id}/keep',      [\App\Http\Controllers\Api\Admin\AdminWarRoomController::class, 'keep']);
+        Route::post  ('/war-room/goals',                 [\App\Http\Controllers\Api\Admin\AdminWarRoomController::class, 'saveGoal']);
+        Route::put   ('/war-room/goals/{id}',            [\App\Http\Controllers\Api\Admin\AdminWarRoomController::class, 'saveGoal']);
+        Route::delete('/war-room/goals/{id}',            [\App\Http\Controllers\Api\Admin\AdminWarRoomController::class, 'deleteGoal']);
         Route::post('/war-room/sitting',                  [\App\Http\Controllers\Api\Admin\AdminWarRoomController::class, 'sitting']);
         Route::post('/war-room/sitting/close',            [\App\Http\Controllers\Api\Admin\AdminWarRoomController::class, 'close'])->middleware('throttle:6,1');
 

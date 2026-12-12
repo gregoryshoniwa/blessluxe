@@ -1,6 +1,7 @@
 <script>
 import { api } from '../../lib/api.js';
 import { affiliateStore } from '../affiliate-store.js';
+import PriceFilter from '../components/PriceFilter.vue';
 import { smoothSwap, busy } from '../../lib/smooth.js';
 import { Sparkles, Users, Star, Heart, MapPin, Plane, Search, X, Clock, Play, MessageCircle, ArrowRight, Loader2 } from 'lucide-vue-next';
 
@@ -22,7 +23,7 @@ const AUTO_PAGES = 3;
  */
 export default {
     name: 'PacksPage',
-    components: { Sparkles, Users, Star, Heart, MapPin, Plane, Search, X, Clock, Play, MessageCircle, ArrowRight, Loader2 },
+    components: { PriceFilter, Sparkles, Users, Star, Heart, MapPin, Plane, Search, X, Clock, Play, MessageCircle, ArrowRight, Loader2 },
     data() {
         return {
             packs: [],
@@ -56,7 +57,7 @@ export default {
         where() { return this.$route.query.where || 'all'; },
         sort() { return this.$route.query.sort || 'closest'; },
         activeHeading() { return this.categories.find((h) => h.handle === this.heading) || null; },
-        filtering() { return !!(this.$route.query.q || this.heading || this.catalogue || this.where !== 'all'); },
+        filtering() { return !!(this.$route.query.q || this.heading || this.catalogue || this.where !== 'all' || this.$route.query.min_price || this.$route.query.max_price); },
         /** The one nearest to shipping gets the top of the page — when nothing is filtered. */
         featured() {
             if (this.filtering || this.sort !== 'closest') return null;
@@ -125,6 +126,7 @@ export default {
             if (this.heading) p.set('heading', this.heading);
             if (this.catalogue) p.set('catalogue', this.catalogue);
             if (this.where !== 'all') p.set('where', this.where);
+            for (const k of ['min_price', 'max_price']) if (this.$route.query[k]) p.set(k, this.$route.query[k]);
 
             return p.toString();
         },
@@ -295,6 +297,7 @@ export default {
                     <button v-for="w in [{ id: 'all', label: 'All' }, { id: 'local', label: 'In Zimbabwe' }, { id: 'import', label: 'Imported' }]" :key="w.id" @click="setQuery({ where: w.id })"
                         :class="['min-h-11 px-4 text-[10px] font-semibold tracking-[0.15em] uppercase transition-colors', where === w.id ? 'bg-gold text-white' : 'text-black/60 hover:text-gold']">{{ w.label }}</button>
                 </div>
+                <PriceFilter :min="$route.query.min_price || ''" :max="$route.query.max_price || ''" @change="setQuery($event)" />
                 <select :value="sort" @change="setQuery({ sort: $event.target.value })" aria-label="Sort the series" class="border border-black/15 bg-white px-3 py-3 text-sm min-h-11 focus:outline-none focus:border-gold">
                     <option value="closest">Closest to filling</option>
                     <option value="ending">Ending soonest</option>

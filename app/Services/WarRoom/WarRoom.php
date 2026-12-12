@@ -336,6 +336,7 @@ class WarRoom
             . "You are one of the owner's AI staff in the War Room, a private room only the owner sees. Experience you work at: {$m->profile}\n"
             . "How you work: {$m->brief}\n"
             . ($focus !== '' ? "The owner's standing goal: {$focus}\n" : '')
+            . Goals::forPrompt($m->id ?? null)
             . "\nRULES YOU NEVER BREAK:\n"
             . "- Every figure you state must be in the FACTS you are given. If a number is not there, say it is not on record and ask the owner for it — never estimate it as if it were known. A benchmark from another country is called that.\n"
             . "- You have TOOLS. Reading is yours to do freely: search the web, read any desk, look up the shop's records — do it instead of guessing or asking the owner for something you can read. When your advice depends on what works today (an ad, a UGC video script, a hook, a WhatsApp campaign), search for current best practice FIRST and build on what you found, saying where it came from.\n"
@@ -486,6 +487,9 @@ class WarRoom
     /** How many times a member may go back to their tools in one answer. */
     public const MAX_STEPS = 5;
 
+    /** How long one model call inside a chat request may take (s). The host cuts a request off at about 30 s. */
+    public const STEP_WAIT = 24;
+
     /** What a member has written in their notebook, as they are reminded of it before every answer. */
     private static function notebook(object $m): string
     {
@@ -510,12 +514,32 @@ class WarRoom
      */
     public static function answer(string $staffId, string $thread, ?string $resume = null): array
     {
+        if (! $resume) return self::step($staffId, $thread, null);
+        // A step asked for again (the host cut the first request off, and the page retried) gives back what it
+        // gave the first time — its tools are never run twice, so nothing is put to the owner twice.
+        $key = 'war-room-done:' . $resume . ':' . $staffId . ':' . $thread;
+        if (is_array($done = Cache::get($key))) return $done;
+        $lock = Cache::lock('war-room-step:' . $resume, 90);
+        if (! $lock->get()) throw new \RuntimeException('Still working on that — wait a moment and look again.');
+        try {
+            $r = self::step($staffId, $thread, $resume);
+            Cache::put($key, $r, now()->addMinutes(10));
+
+            return $r;
+        } finally {
+            $lock->release();
+        }
+    }
+
+    private static function step(string $staffId, string $thread, ?string $resume): array
+    {
         $m = self::working($staffId);
         if (! self::settings()['enabled']) throw new \RuntimeException('The War Room is switched off.');
         $g = app(GeminiService::class);
         if (! $g->isConfigured()) throw new \RuntimeException('The Google AI key is not set.');
 
-        $turn = $resume ? Cache::pull('war-room-turn:' . $resume) : null;
+        // Read, not pulled: a step the host cut off can be asked again with the same token.
+        $turn = $resume ? Cache::get('war-room-turn:' . $resume) : null;
         if ($resume && (! is_array($turn) || $turn['staff'] !== $m->id || $turn['thread'] !== $thread)) throw new \RuntimeException($m->name . ' lost their place. Ask again.');
         if (! $turn) {
             $user = "FACTS (the shop's own records, read just now — your first source of numbers; your tools read more)\n" . Desk::facts($m->desks)
@@ -525,6 +549,35 @@ class WarRoom
                 'messages' => [['role' => 'system', 'content' => self::persona($m) . self::notebook($m)], ['role' => 'user', 'content' => $user]]];
         }
 
+        // The tools the model asked for last time are run in a request of their OWN — a web search is a paid call
+        // of 10–20 s, and with the model's own call in the same request it ran past the host's limit (a 504, Dec 2026).
+        if (! empty($turn['todo'])) {
+            $results = [];
+            $searches = 0;
+            foreach ($turn['todo'] as $n => $call) {
+                // Four tools a step, and one web search among them: each search is a slow paid call of its own.
+                $tooMany = $n >= 4 || ($call['name'] === 'web_search' && ++$searches > 1);
+                if (! $tooMany) $turn['used'][] = $call['name'];
+                Tools::$spent = 0.0;
+                GeminiService::$usageContext = ['surface' => self::SURFACE, 'meta' => ['staff' => $m->id]];
+                try {
+                    $results[] = ['id' => $call['id'], 'name' => $call['name'], 'result' => $tooMany ? ['error' => 'One at a time — call it again in your next step if still needed.'] : Tools::run($m, $call['name'], (array) $call['arguments'], $turn['raised'])];
+                } finally {
+                    GeminiService::$usageContext = [];
+                }
+                $turn['cost'] += Tools::$spent;
+            }
+            $turn['messages'][] = ['role' => 'tool', 'tool_results' => $results];
+            $turn['todo'] = [];
+            $turn['step']++;
+            $token = (string) Str::ulid();
+            Cache::put('war-room-turn:' . $token, $turn, now()->addMinutes(10));
+
+            return ['pending' => $token, 'doing' => ['Thinking it over']];
+        }
+
+        // A model Google refused for us lately is not asked again first: every step paid for two calls.
+        if (Cache::get('war-room-refused:' . $turn['model'])) $turn['model'] = AiConfig::model();
         self::requireBudget(self::RESERVE_TEXT);
         // The last step gets no tools: it has to speak.
         $offer = $turn['step'] < self::MAX_STEPS ? Tools::defsFor($m) : [];
@@ -533,37 +586,32 @@ class WarRoom
             GeminiService::$usageContext = ['surface' => self::SURFACE, 'meta' => ['staff' => $m->id]];
             GeminiService::$lastUsage = null;
             try {
-                $r = $g->chatWithTools($turn['messages'], $offer, ['model' => $turn['model']]);
+                $r = $g->chatWithTools($turn['messages'], $offer, ['model' => $turn['model'], 'timeout' => self::STEP_WAIT]);
+            } catch (\Illuminate\Http\Client\ConnectionException) {
+                throw new \RuntimeException($m->name . ' took too long to think this time. Ask again — a shorter question helps.');
             } catch (\RuntimeException $e) {
                 if ($turn['step'] > 0 || $turn['model'] === AiConfig::model() || ! preg_match('/\b(400|404)\b|not found|no longer available|not supported/i', $e->getMessage())) throw $e;
                 Log::warning('[war room] a member\'s model was refused; answered on the default model', ['staff' => $m->id, 'model' => $turn['model'], 'error' => $e->getMessage()]);
+                Cache::put('war-room-refused:' . $turn['model'], true, now()->addHours(6));
+                // The second call is the step's own: it may not take the whole wait again.
                 $turn['model'] = AiConfig::model();
-                $r = $g->chatWithTools($turn['messages'], $offer, ['model' => $turn['model']]);
+                try {
+                    $r = $g->chatWithTools($turn['messages'], $offer, ['model' => $turn['model'], 'timeout' => 12]);
+                } catch (\Illuminate\Http\Client\ConnectionException) {
+                    throw new \RuntimeException($m->name . ' took too long to think this time. Ask again.');
+                }
             }
             $turn['cost'] += (float) (GeminiService::$lastUsage['cost'] ?? 0);
 
             if ($r['tool_calls'] && $offer) {
-                // The model's turn goes back exactly as it came (Google signs its tool calls).
+                // The model's turn goes back exactly as it came (Google signs its tool calls). Its tools run next request.
                 $turn['messages'][] = ['role' => 'assistant', 'raw_parts' => $r['raw_parts']];
-                $results = [];
-                $doing = [];
-                $searches = 0;
-                foreach ($r['tool_calls'] as $n => $call) {
-                    // Four tools a step, and one web search among them: each search is a slow paid call of its own.
-                    $tooMany = $n >= 4 || ($call['name'] === 'web_search' && ++$searches > 1);
-                    if (! $tooMany) {
-                        $turn['used'][] = $call['name'];
-                        $doing[] = Tools::TOOLS[$call['name']]['label'] ?? Str::headline($call['name']);
-                    }
-                    $results[] = ['id' => $call['id'], 'name' => $call['name'], 'result' => $tooMany ? ['error' => 'One at a time — call it again in your next step if still needed.'] : Tools::run($m, $call['name'], (array) $call['arguments'], $turn['raised'])];
-                }
-                $turn['messages'][] = ['role' => 'tool', 'tool_results' => $results];
-                $turn['cost'] += Tools::$spent;
-                $turn['step']++;
+                $turn['todo'] = array_values($r['tool_calls']);
+                $doing = collect($turn['todo'])->take(4)->map(fn ($c) => Tools::TOOLS[$c['name']]['label'] ?? Str::headline($c['name']))->unique()->values()->all();
                 $token = (string) Str::ulid();
                 Cache::put('war-room-turn:' . $token, $turn, now()->addMinutes(10));
 
-                return ['pending' => $token, 'doing' => array_values(array_unique($doing))];
+                return ['pending' => $token, 'doing' => $doing];
             }
         } finally {
             GeminiService::$usageContext = [];
@@ -663,14 +711,14 @@ class WarRoom
 
         $makes = (bool) $m->picture_engine;
         $shape = '{"nothing": false, "title": "seven words or fewer", "summary": "two sentences: what to do and what it should bring", "why": "the facts that make this worth doing now", '
-            . '"steps": ["3 to 6 steps, each one thing a person does, naming the admin screen or the person"], "cost": "money and time it needs, or \"nothing but time\"", "measure": "the one number that will show it worked, and by when"'
+            . '"steps": ["3 to 6 steps, each one thing a person does, naming the admin screen or the person"], "cost": "money and time it needs, or \"nothing but time\"", "measure": "the one number that will show it worked, and by when", "goal": "the goal it moves (G1, G2…), or none"'
             . ($makes ? ', "image_brief": "ONE photograph described in 50-80 words: who or what, what is worn, the place, the light, the mood, where the empty space is. No words in the picture, never a child.", "shape": "wide | post | tall"' : '') . '}';
         $user = "FACTS (the shop's own records, read just now — your only source of numbers)\n" . Desk::facts($m->desks)
             . ($found !== '' ? "\n\nWHAT YOU FOUND ONLINE JUST NOW\n{$found}" : '')
             . ($before !== '' ? "\n\nYOUR EARLIER PROPOSALS (do not repeat one; learn from what was turned down)\n{$before}" : '')
             . "\n\n" . ($topic
                 ? "The owner asks you for a proposal on: {$topic}\nWrite it."
-                : "It is the morning sitting and the owner is not here. From YOUR desk, is there ONE thing worth the owner's attention today — a problem to fix or an opportunity to take? If there genuinely is not, answer {\"nothing\": true}. Otherwise write the proposal.")
+                : "It is the morning sitting and the owner is not here. From YOUR desk, is there ONE thing worth the owner's attention today that moves the company's goals — a goal you lead or one that is behind first? If there genuinely is not, answer {\"nothing\": true}. Otherwise write the proposal.")
             . "\nAnswer as JSON exactly in this shape: {$shape}";
         [$raw, $c] = self::ask($m, self::persona($m), $user, ['json_mode' => true]);
         $cost += $c;
@@ -692,6 +740,8 @@ class WarRoom
             'cost' => Str::limit(trim((string) ($p['cost'] ?? '')), 200, ''),
             'measure' => Str::limit(trim((string) ($p['measure'] ?? '')), 240, ''),
             'asked' => $topic ? Str::limit($topic, 300, '') : null,
+            // Which of the owner's goals it serves — only a real, active one; anything else is "none".
+            'goal' => Goals::idOf((string) ($p['goal'] ?? '')),
         ];
         if ($makes && trim((string) ($p['image_brief'] ?? '')) !== '') {
             $proposal['image_brief'] = Str::limit(trim((string) $p['image_brief']), 900, '');
@@ -865,7 +915,8 @@ class WarRoom
             try {
                 [$text, $cost] = self::ask($chief, self::persona($chief), "FACTS (the shop's own records, read just now — your only source of numbers)\n" . Desk::facts($chief->desks)
                     . "\n\nPROPOSALS THE TEAM LEFT THIS MORNING\n" . ($list ?: '(none)')
-                    . "\n\nWrite the owner's morning briefing: the three things they should know from the facts (with the figures), which ONE of the team's proposals to read first and why, and the ONE thing to do today. Under 170 words. Plain lines, no headings.");
+                    . (($goals = array_filter(Goals::all(), fn ($g) => $g['status'] === 'active')) ? "\n\nGOAL PROGRESS (counted from the records)\n" . implode("\n", array_map(fn ($g) => '- ' . Goals::line($g), $goals)) : '')
+                    . "\n\nWrite the owner's morning briefing: " . ($goals ? 'one line per goal — where it stands and, for any that is behind, what the team is doing about it; then ' : '') . "the things they should know from the facts (with the figures), which ONE of the team's proposals to read first and why, and the ONE thing to do today. Under " . ($goals ? 230 : 170) . " words. Plain lines, no headings.");
                 $briefing = self::write(['thread' => self::ROOM, 'author' => 'staff', 'staff_id' => $chief->id, 'kind' => 'briefing', 'body' => trim($text), 'for_date' => $today, 'cost' => $cost]);
             } catch (\Throwable $e) {
                 Log::info('[war room] no briefing this morning', ['error' => $e->getMessage()]);

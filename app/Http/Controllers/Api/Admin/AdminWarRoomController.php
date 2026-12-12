@@ -293,6 +293,39 @@ class AdminWarRoomController extends Controller
         return ['spent' => round(WarRoom::spent(), 4), 'left' => round(WarRoom::left(), 4), 'cap' => $s['monthly_cap'] / 100];
     }
 
+    // ─── Goals: the owner's, never a member's ─────────────────────
+
+    /** POST /api/admin/war-room/goals · PUT …/goals/{id} */
+    public function saveGoal(Request $request, ?string $id = null)
+    {
+        $d = $request->validate([
+            'title' => [$id ? 'sometimes' : 'required', 'string', 'max:160'],
+            'why' => ['sometimes', 'nullable', 'string', 'max:1000'],
+            'metric' => ['sometimes', 'nullable', 'string', 'max:30'],
+            'target' => ['sometimes', 'nullable', 'integer', 'min:1', 'max:100000000'],
+            'starts_on' => ['sometimes', 'nullable', 'date'],
+            'due_on' => ['sometimes', 'nullable', 'date'],
+            'lead_staff_id' => ['sometimes', 'nullable', 'string', 'max:26'],
+            'status' => ['sometimes', 'in:active,done,dropped'],
+        ]);
+        if ($id) {
+            $g = DB::table('war_room_goals')->where('id', $id)->first();
+            if (! $g) return response()->json(['error' => 'That goal is no longer there.'], 404);
+            $d += (array) $g;
+        }
+        try {
+            return ['goals' => \App\Services\WarRoom\Goals::save($d, $id)];
+        } catch (\InvalidArgumentException $e) {
+            return response()->json(['error' => $e->getMessage()], 422);
+        }
+    }
+
+    /** DELETE /api/admin/war-room/goals/{id} */
+    public function deleteGoal(string $id)
+    {
+        return ['goals' => \App\Services\WarRoom\Goals::remove($id)];
+    }
+
     private static function state(): array
     {
         $staff = WarRoom::staff();
@@ -304,6 +337,7 @@ class AdminWarRoomController extends Controller
 
         return [
             'settings' => WarRoom::settings(),
+            'goals' => \App\Services\WarRoom\Goals::all(),
             'brief' => WarRoom::brief(),
             'analytics' => \App\Services\Ga4::connection(),
             'money' => self::money(),
@@ -315,6 +349,7 @@ class AdminWarRoomController extends Controller
                 'desks' => Desk::DESKS,
                 'shapes' => array_map(fn ($s) => $s[0], WarRoom::SHAPES),
                 'max_staff' => WarRoom::MAX_STAFF,
+                'metrics' => array_map(fn ($k, $v) => ['id' => $k, 'name' => $v[0], 'unit' => $v[1]], array_keys(\App\Services\WarRoom\Goals::METRICS), \App\Services\WarRoom\Goals::METRICS),
             ],
             'ready' => app(GeminiService::class)->isConfigured(),
             'last_daily' => WarRoom::lastDaily(),

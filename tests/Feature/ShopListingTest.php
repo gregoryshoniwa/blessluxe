@@ -47,6 +47,19 @@ class ShopListingTest extends TestCase
     }
 
     #[Test]
+    public function the_price_filter_takes_a_range_from_either_end_or_both(): void
+    {
+        $this->product('gown', 79900);
+        $this->product('top', 9900);
+        $this->product('skirt', 29900);
+
+        $this->assertEqualsCanonicalizing(['skirt', 'gown'], $this->handles('min_price=10000'));
+        $this->assertEqualsCanonicalizing(['top', 'skirt'], $this->handles('max_price=30000'));
+        $this->assertSame(['skirt'], $this->handles('min_price=10000&max_price=30000'));
+        $this->assertSame([], $this->handles('min_price=90000'));
+    }
+
+    #[Test]
     public function each_quick_filter_narrows_and_the_pulse_describes_where_you_are(): void
     {
         $this->product('fresh', 19900, ['created_at' => now()->subDays(3)]);

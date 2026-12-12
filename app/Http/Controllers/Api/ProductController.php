@@ -66,6 +66,8 @@ class ProductController extends Controller
             ->when($request->boolean('new'), fn ($q) => $q->where('created_at', '>=', now()->subDays(self::NEW_DAYS)))
             ->when($request->boolean('top'), fn ($q) => $q->where('rating_count', '>', 0)->whereRaw('rating_sum >= 4 * rating_count'))
             ->when($request->boolean('video'), fn ($q) => $q->whereHas('media', fn ($m) => $m->where('media_type', 'video')->where('status', 'ready')))
+            // Price range, in cents, on the piece's cheapest size — the price its card shows.
+            ->when((int) $request->query('min_price') > 0, fn ($q) => $q->whereRaw('(' . $minPrice->toSql() . ') >= ?', array_merge($minPrice->getBindings(), [(int) $request->query('min_price')])))
             ->when((int) $request->query('max_price') > 0, fn ($q) => $q->whereRaw('(' . $minPrice->toSql() . ') <= ?', array_merge($minPrice->getBindings(), [(int) $request->query('max_price')])))
             ->with([
                 'variants' => fn ($q) => $q->orderBy('created_at'),

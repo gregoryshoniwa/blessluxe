@@ -90,11 +90,15 @@ class RoomAgentsTest extends TestCase
         $this->assertSame('We have one FAQ, about delivery.', $msg['body']);
         $this->assertSame(['Look up the shop\'s records'], $msg['tools']);
         $this->assertSame([], $msg['actions']);
-        // A step that is asked for twice, or by someone else's thread, is not replayed.
+        // A step is not opened by someone else's thread; asked for twice (a retry after the host cut it off) it
+        // answers the same and runs nothing again.
+        $before = count(Http::recorded());
         $this->answers = [['call' => 'look_up', 'args' => ['what' => 'faqs']]];
         $token = $this->owner()->postJson('/api/admin/war-room/answer', ['staff_id' => $this->id('care'), 'staff' => $this->id('care')])->json('pending');
         $this->owner()->postJson('/api/admin/war-room/answer', ['staff_id' => $this->id('cmo'), 'staff' => $this->id('cmo'), 'resume' => $token])->assertStatus(422);
-        $this->owner()->postJson('/api/admin/war-room/answer', ['staff_id' => $this->id('care'), 'staff' => $this->id('care'), 'resume' => $token])->assertStatus(422);
+        $first = $this->owner()->postJson('/api/admin/war-room/answer', ['staff_id' => $this->id('care'), 'staff' => $this->id('care'), 'resume' => $token])->assertOk()->json();
+        $this->assertSame($first, $this->owner()->postJson('/api/admin/war-room/answer', ['staff_id' => $this->id('care'), 'staff' => $this->id('care'), 'resume' => $token])->assertOk()->json());
+        $this->assertSame($before + 1, count(Http::recorded()), 'the model was asked once; the tools ran in their own step, once');
         // The second call carried the tool's answer back to the model.
         $calls = collect(Http::recorded())->map(fn ($p) => $p[0])->values();
         $this->assertStringContainsString('How long is delivery?', json_encode($calls[1]->data()));

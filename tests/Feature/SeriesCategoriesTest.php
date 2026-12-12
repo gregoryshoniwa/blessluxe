@@ -121,6 +121,20 @@ class SeriesCategoriesTest extends TestCase
     }
 
     #[Test]
+    public function the_series_list_filters_by_price(): void
+    {
+        foreach (['LOW' => 4500, 'MID' => 9000, 'TOP' => 25000] as $code => $amount) {
+            $this->series($code, ['dresses']);
+            DB::table('variant_prices')->insert(['id' => "vp_$code", 'variant_id' => "var_$code", 'currency_code' => 'usd', 'amount' => $amount, 'created_at' => now()]);
+        }
+        $codes = fn (string $qs) => array_column($this->getJson("/api/store/series?q=series&$qs")->assertOk()->json('packs'), 'public_code');
+
+        $this->assertEqualsCanonicalizing(['LOW', 'MID'], $codes('max_price=10000'));
+        $this->assertEqualsCanonicalizing(['MID', 'TOP'], $codes('min_price=5000'));
+        $this->assertSame(['MID'], $codes('min_price=5000&max_price=10000'));
+    }
+
+    #[Test]
     public function the_sale_heading_is_not_a_place_a_series_can_sit(): void
     {
         DB::table('catalogues')->insert(['id' => 'c_clearance', 'heading_id' => 'h_sale', 'name' => 'Clearance', 'handle' => 'clearance', 'rank' => 0, 'is_active' => true, 'created_at' => now(), 'updated_at' => now()]);

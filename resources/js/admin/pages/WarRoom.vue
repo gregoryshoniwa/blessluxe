@@ -45,12 +45,16 @@ export default {
             form: null, saving: false, settings: null, briefText: '', sitting: null, chatOpen: false, seats: {}, minutes: [],
             // What members asked to change: waiting for a yes or a no, then the history.
             actions: { pending: [], decided: [], total: 0, page: 1, per: 15 }, aLoading: false, aNotes: {}, deciding: {}, toolsOf: null, doing: {},
+            goal: null, goalSaving: false,
         };
     },
     computed: {
         staff() { return this.state?.staff || []; },
         active() { return this.staff.filter((m) => m.status === 'active'); },
         byId() { return Object.fromEntries(this.staff.map((m) => [m.id, m])); },
+        goals() { return this.state?.goals || []; },
+        goalById() { return Object.fromEntries(this.goals.map((g) => [g.id, g])); },
+        behind() { return this.goals.filter((g) => g.status === 'active' && g.pace === 'behind').length; },
         groups() {
             const out = [];
             for (const [key, name] of Object.entries(this.state?.departments || {})) {
@@ -96,7 +100,7 @@ export default {
     },
     async mounted() {
         const t = this.$route.query.tab;
-        if (['room', 'approvals', 'proposals', 'suppliers', 'team', 'settings'].includes(t)) this.tab = t;
+        if (['room', 'goals', 'approvals', 'proposals', 'suppliers', 'team', 'settings'].includes(t)) this.tab = t;
         if (this.$route.query.analytics) { this.analyticsSaid = String(this.$route.query.analytics); this.$router.replace({ query: { tab: 'settings' } }); }
         await this.load();
         await this.openThread(null);
@@ -117,6 +121,35 @@ export default {
             this.briefText = state.brief;
         },
         money(m) { if (m && this.state) this.state.money = m; },
+
+        // ── Goals: the owner sets them; every member works to them ──
+        newGoal() {
+            const lead = this.staff.find((m) => m.key === 'chief' && m.status === 'active');
+            this.goal = { id: null, title: '', why: '', metric: 'paid_orders', target: '', starts_on: new Date().toISOString().slice(0, 10), due_on: '', lead_staff_id: lead?.id || '' };
+        },
+        editGoal(g) { this.goal = { id: g.id, title: g.title, why: g.why || '', metric: g.metric || '', target: g.target ?? '', starts_on: g.starts_on, due_on: g.due_on || '', lead_staff_id: g.lead_staff_id || '' }; },
+        async saveGoal() {
+            if (this.goalSaving) return;
+            this.goalSaving = true;
+            try {
+                const body = { ...this.goal, metric: this.goal.metric || null, target: this.goal.metric && this.goal.target !== '' ? Number(this.goal.target) : null, due_on: this.goal.due_on || null, lead_staff_id: this.goal.lead_staff_id || null };
+                const d = this.goal.id ? await api.put('/api/admin/war-room/goals/' + this.goal.id, body) : await api.post('/api/admin/war-room/goals', body);
+                this.state.goals = d.goals; this.goal = null;
+                toast('Saved. Every member works to it from their next answer.');
+            } catch (e) { this.fail(e); } finally { this.goalSaving = false; }
+        },
+        async goalStatus(g, status) {
+            try { this.state.goals = (await api.put('/api/admin/war-room/goals/' + g.id, { status })).goals; } catch (e) { this.fail(e); }
+        },
+        async dropGoal(g) {
+            if (!(await confirmDialog({ title: 'Delete this goal?', body: 'Proposals that named it keep their words but lose the link.', confirmLabel: 'Delete', cancelLabel: 'Keep it' }))) return;
+            try { this.state.goals = (await api.delete('/api/admin/war-room/goals/' + g.id)).goals; } catch (e) { this.fail(e); }
+        },
+        fmtGoal(g, v) { return v === null || v === undefined ? '—' : (g.unit === 'dollars' ? '$' + Number(v).toLocaleString() : Number(v).toLocaleString()); },
+        askChief(text) {
+            const chief = this.staff.find((m) => m.key === 'chief' && m.status === 'active');
+            this.openChat(chief ? chief.id : null).then(() => { this.text = text; });
+        },
         async load() {
             try { this.apply(await api.get('/api/admin/war-room')); } catch (e) { this.fail(e, 'The War Room could not be loaded.'); } finally { this.loading = false; }
         },
@@ -157,11 +190,11 @@ export default {
                 for (const id of d.to_answer) {
                     try {
                         // A member who goes to their tools answers in steps: each is its own request, and says what they are doing.
-                        let a = await api.post('/api/admin/war-room/answer', { staff_id: id, staff: thread });
+                        let a = await this.step({ staff_id: id, staff: thread });
                         while (a.pending) {
                             this.doing = { ...this.doing, [id]: a.doing.join(', ') };
                             this.money(a.money); this.scrollDown();
-                            a = await api.post('/api/admin/war-room/answer', { staff_id: id, staff: thread, resume: a.pending });
+                            a = await this.step({ staff_id: id, staff: thread, resume: a.pending });
                         }
                         delete this.doing[id];
                         if (a.message.actions?.length) this.state.pending_actions = (this.state.pending_actions || 0) + a.message.actions.length;
@@ -189,6 +222,18 @@ export default {
                     toast('Proposal ready.');
                 }
             } catch (e) { this.fail(e); } finally { this.asking = false; this.thinking = []; this.refreshPay(); }
+        },
+        // One step of an answer. If the host cut it off (502/503/504) it is asked once more — the server kept its place.
+        async step(body) {
+            try { return await api.post('/api/admin/war-room/answer', body); }
+            catch (e) {
+                if (![502, 503, 504].includes(e.status)) throw e;
+                try { return await api.post('/api/admin/war-room/answer', body); }
+                catch (again) {
+                    if ([502, 503, 504].includes(again.status)) again.message = 'That took too long this time. Ask again — a shorter question helps.';
+                    throw again;
+                }
+            }
         },
         async refreshPay() { try { const s = await api.get('/api/admin/war-room'); this.state.staff = s.staff; this.state.money = s.money; this.state.new_proposals = s.new_proposals; this.state.pending_actions = s.pending_actions; this.state.telegram = s.telegram; } catch { /* the next load will show it */ } },
 
@@ -410,11 +455,90 @@ export default {
             <p v-else-if="!on" class="bg-amber-50 border border-amber-200 text-amber-900 text-sm px-4 py-3 mb-4">The room is closed: nobody answers and nothing is spent. Tick <b>The room is open</b> to start. You can read everything meanwhile.</p>
 
             <nav class="scroll-strip flex gap-1 border-b border-zinc-200 mb-4 text-sm">
-                <button v-for="t in [['room', 'The room'], ['approvals', 'Approvals'], ['proposals', 'Proposals'], ['suppliers', 'Suppliers'], ['team', 'Team & salaries'], ['settings', 'Settings & market brief']]" :key="t[0]"
+                <button v-for="t in [['room', 'The room'], ['goals', 'Goals'], ['approvals', 'Approvals'], ['proposals', 'Proposals'], ['suppliers', 'Suppliers'], ['team', 'Team & salaries'], ['settings', 'Settings & market brief']]" :key="t[0]"
                     :class="['px-4 py-2.5 whitespace-nowrap border-b-2 -mb-px', tab === t[0] ? 'border-zinc-900 font-medium' : 'border-transparent text-zinc-500 hover:text-zinc-800']" @click="tab = t[0]">
-                    {{ t[1] }}<span v-if="t[0] === 'proposals' && state.new_proposals" class="ml-1.5 inline-block min-w-5 px-1.5 rounded-full bg-amber-500 text-white text-xs text-center">{{ state.new_proposals }}</span><span v-if="t[0] === 'approvals' && state.pending_actions" class="ml-1.5 inline-block min-w-5 px-1.5 rounded-full bg-red-600 text-white text-xs text-center">{{ state.pending_actions }}</span>
+                    {{ t[1] }}<span v-if="t[0] === 'proposals' && state.new_proposals" class="ml-1.5 inline-block min-w-5 px-1.5 rounded-full bg-amber-500 text-white text-xs text-center">{{ state.new_proposals }}</span><span v-if="t[0] === 'goals' && behind" class="ml-1.5 inline-block min-w-5 px-1.5 rounded-full bg-red-600 text-white text-xs text-center" :title="behind + ' behind'">{{ behind }}</span><span v-if="t[0] === 'approvals' && state.pending_actions" class="ml-1.5 inline-block min-w-5 px-1.5 rounded-full bg-red-600 text-white text-xs text-center">{{ state.pending_actions }}</span>
                 </button>
             </nav>
+
+            <!-- ── Goals: the owner's; every member is told them and works to them ── -->
+            <div v-show="tab === 'goals'">
+                <div class="flex flex-wrap items-start justify-between gap-3 mb-4">
+                    <div class="max-w-2xl">
+                        <h2 class="font-medium">The company's goals</h2>
+                        <p class="text-sm text-zinc-600 mt-1">Every member is told these and where each stands. Each proposal names the goal it moves, the morning briefing reports on them, and whoever leads a goal answers for it. Numbers are counted from the shop's own records since each goal's start — the AI never makes them up.</p>
+                    </div>
+                    <div class="flex flex-wrap gap-2">
+                        <button class="border border-zinc-300 px-4 min-h-11 text-sm hover:border-zinc-900" @click="askChief('Suggest three goals for the next 90 days, each with a number we can count from our records (paid orders, sales, new accounts, series sizes taken, series filled, or WhatsApp yeses), a target and who should lead it. Base them on our figures.')">Ask the Chief of Staff to suggest goals</button>
+                        <button class="bg-zinc-900 text-white px-4 min-h-11 text-sm" @click="newGoal">Add a goal</button>
+                    </div>
+                </div>
+
+                <form v-if="goal" class="border border-zinc-300 bg-white p-4 mb-4 grid gap-3 md:grid-cols-2" @submit.prevent="saveGoal">
+                    <label class="md:col-span-2 text-sm">Goal
+                        <input v-model="goal.title" required maxlength="160" placeholder="e.g. Reach 100 paid orders" class="mt-1 w-full border border-zinc-300 px-3 h-11" />
+                    </label>
+                    <label class="md:col-span-2 text-sm">Why it matters <span class="text-zinc-500">(optional — the team reads it)</span>
+                        <textarea v-model="goal.why" maxlength="1000" rows="2" class="mt-1 w-full border border-zinc-300 px-3 py-2"></textarea>
+                    </label>
+                    <label class="text-sm">Counted by
+                        <select v-model="goal.metric" class="mt-1 w-full border border-zinc-300 px-3 h-11 bg-white">
+                            <option v-for="m in state.options.metrics" :key="m.id" :value="m.id">{{ m.name }}</option>
+                            <option value="">No number — I'll judge it myself</option>
+                        </select>
+                    </label>
+                    <label v-if="goal.metric" class="text-sm">Target ({{ state.options.metrics.find((m) => m.id === goal.metric)?.unit }})
+                        <input v-model="goal.target" type="number" min="1" required class="mt-1 w-full border border-zinc-300 px-3 h-11" />
+                    </label>
+                    <div v-else></div>
+                    <label class="text-sm">Counting from
+                        <input v-model="goal.starts_on" type="date" required class="mt-1 w-full border border-zinc-300 px-3 h-11" />
+                    </label>
+                    <label class="text-sm">Due by <span class="text-zinc-500">(optional)</span>
+                        <input v-model="goal.due_on" type="date" class="mt-1 w-full border border-zinc-300 px-3 h-11" />
+                    </label>
+                    <label class="text-sm md:col-span-2">Led by
+                        <select v-model="goal.lead_staff_id" class="mt-1 w-full border border-zinc-300 px-3 h-11 bg-white">
+                            <option value="">Nobody in particular</option>
+                            <option v-for="m in active" :key="m.id" :value="m.id">{{ m.name }} — {{ m.title }}</option>
+                        </select>
+                    </label>
+                    <div class="md:col-span-2 flex flex-wrap gap-2">
+                        <button :disabled="goalSaving" class="bg-zinc-900 text-white px-5 min-h-11 text-sm disabled:opacity-40">{{ goalSaving ? 'Saving…' : 'Save goal' }}</button>
+                        <button type="button" class="border border-zinc-300 px-5 min-h-11 text-sm" @click="goal = null">Cancel</button>
+                    </div>
+                </form>
+
+                <p v-if="!goals.length && !goal" class="text-sm text-zinc-500 border border-dashed border-zinc-300 p-6 text-center">No goals yet. Until you set some, the team works to the standing goal in Settings: “{{ state.settings.focus }}”</p>
+                <ul v-else class="grid gap-3 lg:grid-cols-2">
+                    <li v-for="g in goals" :key="g.id" :class="['border bg-white p-4', g.status !== 'active' ? 'opacity-60 border-zinc-200' : g.pace === 'behind' ? 'border-red-300' : 'border-zinc-200']">
+                        <div class="flex items-start justify-between gap-3">
+                            <div class="min-w-0">
+                                <p class="text-xs text-zinc-500">{{ g.ref }}<template v-if="g.lead"> · led by {{ g.lead }}</template><template v-if="g.status !== 'active'"> · {{ g.status === 'done' ? 'Done' : 'Dropped' }}</template></p>
+                                <p class="font-medium leading-snug mt-0.5">{{ g.title }}</p>
+                            </div>
+                            <span v-if="g.pace" :class="['shrink-0 text-xs px-2 py-1', g.pace === 'behind' ? 'bg-red-100 text-red-800' : g.pace === 'reached' ? 'bg-emerald-600 text-white' : 'bg-emerald-100 text-emerald-800']">{{ g.pace === 'behind' ? 'Behind' : g.pace === 'reached' ? 'Reached' : 'On track' }}</span>
+                        </div>
+                        <template v-if="g.metric">
+                            <p class="mt-3 text-sm"><span class="text-2xl font-semibold tabular-nums">{{ fmtGoal(g, g.value) }}</span> <span class="text-zinc-500">of {{ fmtGoal(g, g.target) }} {{ g.unit === 'dollars' ? '' : g.unit }}</span></p>
+                            <div class="mt-2 h-2 bg-zinc-100" role="progressbar" :aria-valuenow="g.pct" aria-valuemin="0" aria-valuemax="100"><div :class="['h-2', g.pace === 'behind' ? 'bg-red-500' : 'bg-emerald-600']" :style="{ width: (g.pct || 0) + '%' }"></div></div>
+                            <p class="mt-1 text-xs text-zinc-500">{{ g.metric_name }} since {{ g.starts_on }}<template v-if="g.due_on"> · due {{ g.due_on }}<template v-if="g.days_left !== null"> ({{ g.days_left }} days left)</template></template></p>
+                        </template>
+                        <p v-else class="mt-3 text-xs text-zinc-500">No number — you judge it.<template v-if="g.due_on"> Due {{ g.due_on }}.</template></p>
+                        <p v-if="g.why" class="mt-2 text-sm text-zinc-600">{{ g.why }}</p>
+                        <div class="mt-3 flex flex-wrap gap-2 text-sm">
+                            <button class="border border-zinc-300 px-3 min-h-10 hover:border-zinc-900" @click="editGoal(g)">Edit</button>
+                            <template v-if="g.status === 'active'">
+                                <button class="border border-zinc-300 px-3 min-h-10 hover:border-zinc-900" @click="askChief('Where are we on ' + g.ref + ' (' + g.title + ')? What is the team doing about it, and what should I do this week?')">Ask how it's going</button>
+                                <button class="border border-zinc-300 px-3 min-h-10 hover:border-zinc-900" @click="goalStatus(g, 'done')">Mark done</button>
+                                <button class="border border-zinc-300 px-3 min-h-10 hover:border-zinc-900" @click="goalStatus(g, 'dropped')">Drop</button>
+                            </template>
+                            <button v-else class="border border-zinc-300 px-3 min-h-10 hover:border-zinc-900" @click="goalStatus(g, 'active')">Make active again</button>
+                            <button class="px-3 min-h-10 text-red-700 hover:underline" @click="dropGoal(g)">Delete</button>
+                        </div>
+                    </li>
+                </ul>
+            </div>
 
             <!-- ── The room: the floor first, a conversation only when asked for ── -->
             <div v-show="tab === 'room'">
@@ -667,6 +791,7 @@ export default {
                             <dl class="mt-3 grid gap-x-6 gap-y-1 sm:grid-cols-2 text-sm">
                                 <div v-if="p.proposal.cost"><dt class="text-xs text-zinc-500">What it needs</dt><dd>{{ p.proposal.cost }}</dd></div>
                                 <div v-if="p.proposal.measure"><dt class="text-xs text-zinc-500">How we'll know it worked</dt><dd>{{ p.proposal.measure }}</dd></div>
+                                <div v-if="p.proposal.goal && goalById[p.proposal.goal]"><dt class="text-xs text-zinc-500">Moves the goal</dt><dd>{{ goalById[p.proposal.goal].ref }} · {{ goalById[p.proposal.goal].title }}</dd></div>
                             </dl>
                             <p class="mt-3 text-xs text-zinc-500">Written by an AI from the shop's figures. Check any number before you act on it — you carry it out; nothing here changes the shop.</p>
                         </div>

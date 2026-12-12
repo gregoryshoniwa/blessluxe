@@ -316,7 +316,8 @@ class WarRoomTest extends TestCase
         $written = array_values(array_unique(array_column($m, 1)));
         sort($written);
         // war_room_actions is where a member's request to change the shop WAITS; RoomActions (outside this folder) is what runs one, on the owner's yes.
-        $this->assertSame(['settings', 'site_pictures', 'war_room_actions', 'war_room_messages', 'war_room_staff'], $written);
+        // war_room_goals is written only from the owner's own form (Goals::save / remove), never by a member.
+        $this->assertSame(['settings', 'site_pictures', 'war_room_actions', 'war_room_goals', 'war_room_messages', 'war_room_staff'], $written);
 
         // And every route is the signed-in admin's.
         $routes = collect(Route::getRoutes())->filter(fn ($r) => str_contains($r->uri(), 'war-room'));
@@ -414,5 +415,34 @@ class WarRoomTest extends TestCase
         openssl_pkey_export($k, $pem);
 
         return $pem;
+    }
+
+    #[Test]
+    public function the_owner_sets_goals_their_progress_is_counted_from_the_records_and_every_member_is_told(): void
+    {
+        $this->open();
+        $this->owner();
+        $chief = DB::table('war_room_staff')->where('key', 'chief')->value('id');
+        DB::table('orders')->insert(['id' => 'o_1', 'order_number' => 'BL-1', 'email' => 'a@b.test', 'currency_code' => 'usd', 'total' => 9450, 'subtotal' => 9450, 'shipping_total' => 0, 'discount_total' => 0, 'tax_total' => 0, 'status' => 'pending', 'payment_status' => 'paid', 'created_at' => now(), 'updated_at' => now()]);
+        DB::table('orders')->insert(['id' => 'o_2', 'order_number' => 'BL-2', 'email' => 'a@b.test', 'currency_code' => 'usd', 'total' => 5000, 'subtotal' => 5000, 'shipping_total' => 0, 'discount_total' => 0, 'tax_total' => 0, 'status' => 'refunded', 'payment_status' => 'refunded', 'created_at' => now(), 'updated_at' => now()]);
+
+        $this->postJson('/api/admin/war-room/goals', ['title' => 'Reach 100 paid orders', 'metric' => 'paid_orders', 'starts_on' => now()->subDay()->toDateString()])->assertStatus(422);
+        $goals = $this->postJson('/api/admin/war-room/goals', ['title' => 'Reach 100 paid orders', 'why' => 'Proof the shop works.', 'metric' => 'paid_orders', 'target' => 100,
+            'starts_on' => now()->subDays(10)->toDateString(), 'due_on' => now()->addDays(10)->toDateString(), 'lead_staff_id' => $chief])->assertOk()->json('goals');
+        $this->assertSame(['G1', 1, 100, 1, 'behind', $chief], [$goals[0]['ref'], $goals[0]['value'], $goals[0]['target'], $goals[0]['pct'], $goals[0]['pace'], $goals[0]['lead_staff_id']]);
+        $this->postJson('/api/admin/war-room/goals', ['title' => 'Sales of $1,000', 'metric' => 'revenue', 'target' => 1000, 'starts_on' => now()->subDay()->toDateString()])->assertOk()->assertJsonPath('goals.1.value', 94);
+
+        // Every member hears the goals with the counted figures; the lead hears it is theirs.
+        $prompt = \App\Services\WarRoom\WarRoom::persona(\App\Services\WarRoom\WarRoom::member($chief));
+        $this->assertStringContainsString('G1 — Reach 100 paid orders. Paid orders since', $prompt);
+        $this->assertStringContainsString('1 orders of 100 orders (1%)', $prompt);
+        $this->assertStringContainsString('You LEAD G1', $prompt);
+        $this->assertSame($goals[0]['id'], \App\Services\WarRoom\Goals::idOf('G1'));
+        $this->assertNull(\App\Services\WarRoom\Goals::idOf('G9'));
+
+        // Done goals leave the members' instructions; the state carries them for the page.
+        $this->putJson('/api/admin/war-room/goals/' . $goals[0]['id'], ['status' => 'done'])->assertOk()->assertJsonPath('goals.1.status', 'done');
+        $this->assertStringNotContainsString('Reach 100 paid orders', \App\Services\WarRoom\WarRoom::persona(\App\Services\WarRoom\WarRoom::member($chief)));
+        $this->getJson('/api/admin/war-room')->assertOk()->assertJsonCount(2, 'goals');
     }
 }
