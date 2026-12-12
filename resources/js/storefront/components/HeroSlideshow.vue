@@ -29,6 +29,8 @@ export default {
         // Force a phone-shaped crop in the editor, to show what gets cut off.
         phone:    { type: Boolean, default: false },
         interval: { type: Number, default: 7000 },
+        // The page hero's height. The home page makes it shorter on a phone when the live panel sits under it.
+        size:     { type: String, default: 'h-[80vh] min-h-[560px]' },
     },
     data() {
         return { index: 0, hovering: false, focused: false, timer: null, touchX: null, videoReady: false };
@@ -113,7 +115,7 @@ export default {
     <section
         :class="[
             'hero relative overflow-hidden bg-gradient-to-br from-cream via-blush to-cream-dark',
-            preview ? (phone ? 'aspect-[9/16] max-h-[420px] mx-auto' : 'aspect-[16/9]') : 'h-[80vh] min-h-[560px]',
+            preview ? (phone ? 'aspect-[9/16] max-h-[420px] mx-auto' : 'aspect-[16/9]') : size,
         ]"
         :tabindex="many ? 0 : -1"
         :aria-roledescription="many ? 'carousel' : null"

@@ -2,6 +2,7 @@
 import ProductCard from '../components/ProductCard.vue';
 import { affiliateStore } from '../affiliate-store.js';
 import HeroSlideshow from '../components/HeroSlideshow.vue';
+import HomeLive from '../components/HomeLive.vue';
 import ProductStrip from '../components/ProductStrip.vue';
 import { recentlyViewed } from '../recently-viewed.js';
 import { siteLinks } from '../site-links.js';
@@ -11,6 +12,8 @@ import { Sparkles, ArrowRight, ShoppingBag, Clock } from 'lucide-vue-next';
  * The front door. The hero is the brand's moment; everything under it is there
  * to show a shop that's alive, then put the doors to it within reach:
  *
+ *   - beside the hero, a live panel: the shop's own activity rolling past (HomeLive) —
+ *     the hero alone was a screen of picture and one button;
  *   - a pulse under the hero — what's selling, what's filling, what closes
  *     today — and a ticker of what just happened, so the first scroll lands on
  *     movement rather than a heading;
@@ -23,7 +26,7 @@ import { Sparkles, ArrowRight, ShoppingBag, Clock } from 'lucide-vue-next';
  */
 export default {
     name: 'HomePage',
-    components: { ProductCard, ProductStrip, HeroSlideshow, Sparkles, ArrowRight, ShoppingBag, Clock },
+    components: { ProductCard, ProductStrip, HeroSlideshow, HomeLive, Sparkles, ArrowRight, ShoppingBag, Clock },
     computed: {
         // Inside an affiliate's hand-picked shop: no series, only their pieces.
         curated() { return affiliateStore.isCurated(); },
@@ -103,6 +106,8 @@ export default {
             nav: siteLinks.state,
             seriesStats: null,
             seriesActivity: [],
+            live: [],                 // the panel beside the hero: nothing until the shop has enough to show
+            liveDays: 30,
             shopStats: null,
             sold: [],
             shop: affiliateStore.state,
@@ -150,6 +155,7 @@ export default {
             this.fetchFeatured();
             this.fetchSeries();
             this.fetchHero();          // their hero, or back to ours
+            this.fetchLive();
         },
         leaveShop() { affiliateStore.clear(); },
         watchReveals() {
@@ -215,6 +221,16 @@ export default {
                 this.watchReveals();
             }
         },
+        async fetchLive() {
+            // An affiliate's hand-picked shop is theirs: the brand's own activity does not belong beside it.
+            if (this.curated) { this.live = []; return; }
+            try {
+                const res = await fetch('/api/store/home/live', { credentials: 'include' });
+                if (!res.ok) return;
+                const d = await res.json();
+                this.live = d.items || []; this.liveDays = d.days || 30;
+            } catch { /* the hero simply keeps the whole width */ }
+        },
         async fetchHero() {
             try {
                 const res = await fetch('/api/store/announcements?position=hero', { credentials: 'include', cache: 'no-store' });
@@ -250,7 +266,12 @@ export default {
     <div>
         <!-- Hero — BLESSLUXE's slides, or the affiliate's own inside their
              shop (the server decides which; see ContentController). -->
-        <HeroSlideshow :slides="heroSlides" :fallback="heroSlide" />
+        <!-- With enough happening in the shop the hero shares the screen with a live panel:
+             beside it on a wide screen, under a shorter hero on a phone. -->
+        <div :class="live.length && !curated ? 'lg:grid lg:grid-cols-[minmax(0,1fr)_24rem] xl:grid-cols-[minmax(0,1fr)_26rem]' : ''">
+            <HeroSlideshow :slides="heroSlides" :fallback="heroSlide" :size="live.length && !curated ? 'h-[62dvh] min-h-[420px] lg:h-[80dvh] lg:min-h-[560px]' : undefined" />
+            <HomeLive v-if="live.length && !curated" :items="live" :days="liveDays" class="h-[25rem] lg:h-[80dvh] lg:min-h-[560px]" />
+        </div>
 
         <!-- ─── The pulse: what's moving, right now ──────────────────────── -->
         <section v-if="pulse.length || ticker.length" class="border-b border-gold/15 bg-white/70">

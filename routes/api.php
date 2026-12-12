@@ -91,6 +91,8 @@ Route::prefix('store')->group(function () {
         Route::get ('/products',                  [ProductController::class, 'index']);
         Route::post('/products/batch',            [ProductController::class, 'batch']);
         Route::get ('/site-links',                [SiteLinksController::class, 'index']);
+        // The live panel beside the home page's hero. Public, cached a minute, initials and shop names only.
+        Route::get ('/home/live',                 fn () => \App\Services\HomeLive::feed())->middleware('throttle:60,1');
         Route::get ('/fitting-room',              [\App\Http\Controllers\Api\FittingRoomController::class, 'offer']);
         // What the people in a series are saying. Reading is public — a stranger
         // sent the link should see a group that's alive.
@@ -601,6 +603,9 @@ Route::middleware('web')->prefix('admin')->group(function () {
         Route::get ('/war-room/thread',                   [\App\Http\Controllers\Api\Admin\AdminWarRoomController::class, 'thread']);
         Route::post('/war-room/say',                      [\App\Http\Controllers\Api\Admin\AdminWarRoomController::class, 'say'])->middleware('throttle:30,1');
         Route::post('/war-room/answer',                   [\App\Http\Controllers\Api\Admin\AdminWarRoomController::class, 'answer'])->middleware('throttle:60,1');
+        Route::get ('/war-room/actions',                  [\App\Http\Controllers\Api\Admin\AdminWarRoomController::class, 'actions']);
+        Route::post('/war-room/actions/{id}/approve',     [\App\Http\Controllers\Api\Admin\AdminWarRoomController::class, 'approve'])->middleware('throttle:30,1');
+        Route::post('/war-room/actions/{id}/decline',     [\App\Http\Controllers\Api\Admin\AdminWarRoomController::class, 'decline']);
         Route::get ('/war-room/proposals',                [\App\Http\Controllers\Api\Admin\AdminWarRoomController::class, 'proposals']);
         Route::get ('/war-room/proposals/{id}',           [\App\Http\Controllers\Api\Admin\AdminWarRoomController::class, 'proposal']);
         Route::post('/war-room/staff/{id}/propose',       [\App\Http\Controllers\Api\Admin\AdminWarRoomController::class, 'propose'])->middleware('throttle:20,1');
