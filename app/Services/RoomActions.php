@@ -355,75 +355,24 @@ class RoomActions
     {
         $post = TelegramChannels::post($ref);
         if (! $post || ! $post['photos']) throw new \RuntimeException('The post is no longer there, or has no photo.');
-        $files = [];
-        $temp = [];
-        $images = [];
-        try {
-            foreach (array_slice($post['photos'], 0, 6) as $url) {
-                try {
-                    $kept = RemoteImage::import($url, 'telegram/in');
-                } catch (\Throwable $e) {
-                    continue;
-                }
-                $bytes = Media::get($kept);
-                Media::delete($kept);
-                if (! $bytes) continue;
-                $mime = (new \finfo(FILEINFO_MIME_TYPE))->buffer($bytes) ?: 'image/jpeg';
-                $path = tempnam(sys_get_temp_dir(), 'tg');
-                file_put_contents($path, $bytes);
-                $temp[] = $path;
-                $files[] = new \Illuminate\Http\UploadedFile($path, 'telegram.' . (['image/png' => 'png', 'image/webp' => 'webp'][$mime] ?? 'jpg'), $mime, null, true);
-                if (count($images) < 3) $images[] = ['base64' => base64_encode($bytes), 'mime' => $mime];
+        $photos = [];
+        foreach (array_slice($post['photos'], 0, TelegramDrafts::MAX_PHOTOS) as $url) {
+            try {
+                $kept = RemoteImage::import($url, 'telegram/in');
+            } catch (\Throwable $e) {
+                continue;
             }
-            if (! $files) throw new \RuntimeException('None of the post\'s photos could be copied.');
-
-            // The reader is shown the pictures; the caption rides along as a picture cannot — so it is read too.
-            $read = QuickSeries::read($images);
-            if ($post['text'] !== '' && ($read['cost'] === null || ! $read['size_runs'])) {
-                $more = self::readCaption($post['text']);
-                $read['cost'] ??= $more['cost'];
-                if (! $read['size_runs']) $read['size_runs'] = QuickSeries::cleanRuns($more['size_runs'], 1);
-                $read['single_price'] ??= $more['single_price'];
-            }
-            $runs = QuickSeries::cleanRuns($read['size_runs']);
-            if ($read['title'] === '' || ! $read['cost'] || ! $runs) {
-                throw new \RuntimeException('The post could not be read well enough to draft it (' . implode(', ', array_filter([$read['title'] === '' ? 'no name' : null, ! $read['cost'] ? 'no price' : null, ! $runs ? 'no size run' : null])) . '). Screenshot it into Quick process → Series instead.');
-            }
-            $defaults = QuickSeries::settings();
-            $channel = Str::before($post['ref'], '/');
-            $r = QuickSeries::create([
-                'title' => $read['title'], 'description' => $read['description'], 'cost' => $read['cost'], 'margin' => $defaults['margin'], 'fixed' => $defaults['fixed'],
-                'weight' => $read['weight'], 'ship_rate' => $defaults['ship_rate'], 'single_price' => $read['single_price'], 'single_too' => false,
-                'reference' => $read['reference'], 'ai_cost' => $read['ai_cost'], 'origin' => $read['origin'],
-                'supplier' => ['id' => $read['supplier']['id'], 'name' => $read['supplier']['name'] ?: '@' . $channel, 'phone' => $read['supplier']['phone'], 'link' => 'https://t.me/' . $channel],
-                'size_runs' => $runs, 'catalogue_ids' => $read['catalogue_ids'], 'publish' => false,
-            ], $files);
-            $p = Product::withoutGlobalScopes()->find($r['product_id']);
-            $p?->update(['metadata' => array_merge((array) $p->metadata, ['telegram_post' => str_replace('/', ':', $post['ref'])])]);
-
-            return 'Draft saved: “' . $read['title'] . '”, cost $' . number_format($read['cost'], 2) . ' → price $' . number_format($r['price'] / 100, 2) . ', sizes ' . implode(' · ', array_map(fn ($run) => $run[0] . '–' . end($run), $runs))
-                . '. NOT on sale. Check it and publish at /admin/quick?edit=' . $r['product_id'] . ($read['note'] ? ' — the reader was unsure: ' . $read['note'] : '');
-        } finally {
-            foreach ($temp as $t) @unlink($t);
+            $bytes = Media::get($kept);
+            Media::delete($kept);
+            if ($bytes) $photos[] = $bytes;
         }
-    }
+        if (! $photos) throw new \RuntimeException('None of the post\'s photos could be copied.');
+        $channel = Str::before($post['ref'], '/');
+        $r = TelegramDrafts::fromPhotos($photos, (string) $post['text'], ['name' => '@' . $channel, 'link' => 'https://t.me/' . $channel], ['telegram_post' => str_replace('/', ':', $post['ref'])]);
+        if (! $r['ok']) throw new \RuntimeException($r['error']);
 
-    /** The post's words, for what the pictures did not show: the run price and the sizes. Words only, a fraction of a cent. */
-    private static function readCaption(string $text): array
-    {
-        try {
-            AI\GeminiService::$usageContext = ['surface' => QuickSeries::surface()];
-            $raw = app(AI\GeminiService::class)->generateText(
-                'You read a clothing wholesaler\'s Telegram caption. "Seri"/"series price" = the price PER PIECE for the whole size run (the cost). "One piece"/"tek" = the single price. List each size run as a list of sizes. Reply with JSON only: {"cost": number|null, "single_price": number|null, "size_runs": [[string]]}',
-                $text, ['json_mode' => true, 'temperature' => 0.1, 'max_output_tokens' => 400]);
-            $d = json_decode(preg_replace('~^```(?:json)?|```$~m', '', trim($raw)), true) ?: [];
-        } catch (\Throwable $e) {
-            $d = [];
-        } finally {
-            AI\GeminiService::$usageContext = [];
-        }
-
-        return ['cost' => is_numeric($d['cost'] ?? null) ? round((float) $d['cost'], 2) : null, 'single_price' => is_numeric($d['single_price'] ?? null) ? round((float) $d['single_price'], 2) : null, 'size_runs' => (array) ($d['size_runs'] ?? [])];
+        return 'Draft saved: “' . $r['title'] . '”, cost $' . number_format($r['cost'], 2) . ' → price $' . number_format($r['price'] / 100, 2) . ', sizes ' . implode(' · ', array_map(fn ($run) => $run[0] . '–' . end($run), $r['runs']))
+            . '. NOT on sale. Check it and publish at /admin/quick?edit=' . $r['product_id'] . ($r['note'] ? ' — the reader was unsure: ' . $r['note'] : '');
     }
 
     // ─── Reads that belong to other services (the room's own code may not name them) ──

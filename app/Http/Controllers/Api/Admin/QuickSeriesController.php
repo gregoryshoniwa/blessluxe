@@ -19,6 +19,37 @@ class QuickSeriesController extends Controller
         return \App\Services\TelegramPosts::status(true);
     }
 
+    /** GET /api/admin/quick/telegram/drafts — whose Telegram may forward supplier posts to the bot to draft a series. */
+    public function telegramDrafts()
+    {
+        $chats = \Illuminate\Support\Facades\DB::table('telegram_staff_chats as t')->leftJoin('users as u', 'u.id', '=', 't.user_id')
+            ->orderByDesc('t.created_at')->get(['t.id', 't.first_name', 't.created_at', 't.last_draft_at', 'u.name', 'u.email']);
+
+        return [
+            'bot' => \App\Services\TelegramTell::bot(),
+            'linked' => $chats->map(fn ($c) => ['id' => $c->id, 'telegram_name' => $c->first_name, 'staff' => $c->name ?: $c->email,
+                'linked_at' => \Illuminate\Support\Carbon::parse($c->created_at)->toIso8601String(),
+                'last_draft_at' => $c->last_draft_at ? \Illuminate\Support\Carbon::parse($c->last_draft_at)->toIso8601String() : null])->values(),
+        ];
+    }
+
+    /** POST /api/admin/quick/telegram/drafts/link — a one-time link that ties the signed-in staff member's Telegram to the bot. */
+    public function telegramDraftsLink(\Illuminate\Http\Request $request)
+    {
+        $url = \App\Services\TelegramDrafts::linkFor((int) $request->user()->id);
+        if (! $url) return response()->json(['error' => 'The bot is not set up here (TELEGRAM_BOT_TOKEN), or Telegram could not be asked its name.'], 422);
+
+        return ['url' => $url];
+    }
+
+    /** DELETE /api/admin/quick/telegram/drafts/{id} */
+    public function telegramDraftsUnlink(int $id)
+    {
+        \Illuminate\Support\Facades\DB::table('telegram_staff_chats')->where('id', $id)->delete();
+
+        return $this->telegramDrafts();
+    }
+
     /** POST /api/admin/quick/series/{id}/telegram — post this one series now, or take its post down and put it up again. */
     public function telegramPost(string $id)
     {

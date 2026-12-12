@@ -45,6 +45,7 @@ export default {
             waPost: null, canShare: typeof navigator !== 'undefined' && !!navigator.share,
             board: null, boardBusy: false,       // the holders panel: who holds which size
             telegram: null, telegramBusy: false, telegramRow: null, // the shop's Telegram channel: connected? how many series are up?
+            drafts: null, draftsBusy: false,  // staff whose Telegram may forward supplier posts to the bot to draft a series
         };
     },
     computed: {
@@ -62,7 +63,9 @@ export default {
             this.headings = o.headings || []; this.origins = o.origins || [];
         } catch { /* the department and origin filters just stay empty */ }
         try { this.telegram = await api.get('/api/admin/quick/telegram'); } catch { /* the strip is simply not drawn */ }
+        if (this.telegram?.has_token) this.loadDrafts();
     },
+    beforeUnmount() { window.removeEventListener('focus', this.loadDrafts); },
     methods: {
         async load(page = 1) {
             this.loading = true;
@@ -149,6 +152,25 @@ export default {
             finally { this.telegramRow = null; }
         },
         /** How fast new series go up on the channel. */
+        async loadDrafts() {
+            try { this.drafts = await api.get('/api/admin/quick/telegram/drafts'); } catch { /* the line is simply not drawn */ }
+        },
+        /** Opens Telegram on a one-time link; pressing Start there links it. The list refreshes when this tab is back in front. */
+        async linkTelegram() {
+            const win = window.open('', '_blank');
+            this.draftsBusy = true;
+            try {
+                const r = await api.post('/api/admin/quick/telegram/drafts/link');
+                if (win) win.location.href = r.url; else window.location.href = r.url;
+                window.removeEventListener('focus', this.loadDrafts);
+                window.addEventListener('focus', this.loadDrafts);
+            } catch (e) { win?.close(); toast(e.message || 'Could not make the link.', 'error'); }
+            finally { this.draftsBusy = false; }
+        },
+        async unlinkTelegram(c) {
+            if (!(await confirmDialog({ title: 'Unlink this Telegram?', body: `Posts forwarded from ${c.telegram_name || 'this Telegram'} (${c.staff}) will no longer make drafts. Drafts already saved stay.`, confirmLabel: 'Unlink', tone: 'danger' }))) return;
+            try { this.drafts = await api.del(`/api/admin/quick/telegram/drafts/${c.id}`); } catch (e) { toast(e.message || 'Could not unlink.', 'error'); }
+        },
         async telegramSave() {
             this.telegramBusy = true;
             try { this.telegram = await api.put('/api/admin/quick/telegram', this.telegram.pace); toast('Saved. New series follow that pace; posts already up still update at once.'); }
@@ -243,6 +265,25 @@ export default {
             </form>
             <button v-if="telegram.on" @click="telegramSync" :disabled="telegramBusy" class="border border-zinc-300 px-3 py-1.5 font-medium hover:bg-zinc-50 disabled:opacity-50 inline-flex items-center gap-1.5">
                 <LoaderCircle v-if="telegramBusy" class="w-3.5 h-3.5 animate-spin" /> Post the next now
+            </button>
+        </div>
+
+        <!-- Forward a supplier's post to the bot → a draft series. Works from private channels and groups too. -->
+        <div v-if="drafts" class="mb-3 border border-zinc-200 bg-white px-3 py-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs">
+            <Send class="w-4 h-4 text-amber-600 flex-shrink-0" />
+            <p class="flex-1 min-w-[14rem] text-zinc-600">
+                <span class="font-medium text-black">Draft from Telegram:</span>
+                forward a supplier's post (photos + caption, from any channel or group) to <span class="font-medium text-black">@{{ drafts.bot || 'the bot' }}</span> and it is saved here as a draft series — never put on sale until you publish it.
+                <span v-if="drafts.linked.length" class="block mt-1">
+                    Linked:
+                    <span v-for="c in drafts.linked" :key="c.id" class="inline-flex items-center gap-1 mr-3">
+                        <span class="text-black">{{ c.telegram_name || 'Telegram' }}</span> ({{ c.staff }})<template v-if="c.last_draft_at">, last draft {{ when(c.last_draft_at) }}</template>
+                        <button @click="unlinkTelegram(c)" class="text-zinc-400 hover:text-red-600 underline underline-offset-2">unlink</button>
+                    </span>
+                </span>
+            </p>
+            <button @click="linkTelegram" :disabled="draftsBusy || !drafts.bot" class="border border-zinc-300 px-3 py-1.5 font-medium hover:bg-zinc-50 disabled:opacity-50 inline-flex items-center gap-1.5">
+                <LoaderCircle v-if="draftsBusy" class="w-3.5 h-3.5 animate-spin" /> Link my Telegram
             </button>
         </div>
 

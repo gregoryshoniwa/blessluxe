@@ -464,6 +464,26 @@ class TelegramPosts
     }
 
     /**
+     * The bytes of a file someone sent the bot (a forwarded photo), by Telegram's file id. Telegram
+     * serves it from an address that holds the token, so it is fetched here and nowhere else, never
+     * logged. Null when it can't be had (gone, over Telegram's 20 MB bot limit, or not a picture-size file).
+     */
+    public static function file(string $fileId, int $maxBytes = 10_000_000): ?string
+    {
+        $f = self::call('getFile', ['file_id' => $fileId]);
+        $path = (string) ($f['result']['file_path'] ?? '');
+        if (! $f['ok'] || $path === '' || (int) ($f['result']['file_size'] ?? 0) > $maxBytes) return null;
+        try {
+            $res = Http::timeout(20)->connectTimeout(6)->get('https://api.telegram.org/file/bot' . self::token() . '/' . $path);
+        } catch (\Throwable $e) {
+            return null;
+        }
+        $bytes = $res->successful() ? $res->body() : '';
+
+        return $bytes !== '' && strlen($bytes) <= $maxBytes ? $bytes : null;
+    }
+
+    /**
      * A message to ONE chat (someone who pressed Start on the bot): a photo with its caption when there
      * is one, else words; an optional button.
      *

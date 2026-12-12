@@ -177,6 +177,13 @@ class TelegramTell
         $first = Str::limit(trim((string) ($m['from']['first_name'] ?? '')), 80, '');
         $site = rtrim((string) config('app.url'), '/');
 
+        // Staff: a supplier's post forwarded here becomes a draft series (TelegramDrafts).
+        if (preg_match('~^/start\s+(staff[A-Za-z0-9]{20,60})~', $text, $s) && TelegramDrafts::start($chat, $s[1], $first)) return;
+        if ($staff = TelegramDrafts::staffChat($chat)) {
+            if (preg_match('~^/unlink\b~i', $text)) { TelegramDrafts::unlink($chat); return; }
+            if (! str_starts_with($text, '/')) { TelegramDrafts::receive($staff, $m); return; }
+        }
+
         if (preg_match('~^/stop\b~i', $text)) {
             DB::table('telegram_contacts')->where('chat_id', $chat)->update(['stopped_at' => now(), 'updated_at' => now()]);
             TelegramPosts::direct($chat, null, 'Done — no more series news here. You can switch it back on from any series you hold a size in.', null);
