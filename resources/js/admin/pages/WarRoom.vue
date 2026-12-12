@@ -17,7 +17,7 @@
 import { api } from '../../lib/api.js';
 import { confirmDialog, toast } from '../../lib/dialog.js';
 import WarRoomSuppliers from '../components/WarRoomSuppliers.vue';
-import { Check, Download, ImagePlus, MessageSquare, RefreshCw, Search, Send, UserMinus, UserPlus, Users, X } from 'lucide-vue-next';
+import { Check, Download, ImagePlus, MessageSquare, RefreshCw, Search, Send, ShieldCheck, UserMinus, UserPlus, Users, Wrench, X } from 'lucide-vue-next';
 
 // One colour per department (whole class names, so Tailwind keeps them).
 const TONES = {
@@ -34,7 +34,7 @@ const BLANK = { name: '', title: '', department: 'marketing', profile: '', brief
 
 export default {
     name: 'AdminWarRoom',
-    components: { WarRoomSuppliers, Check, Download, ImagePlus, MessageSquare, RefreshCw, Search, Send, UserMinus, UserPlus, Users, X },
+    components: { WarRoomSuppliers, Check, Download, ImagePlus, MessageSquare, RefreshCw, Search, Send, ShieldCheck, UserMinus, UserPlus, Users, Wrench, X },
     data() {
         return {
             loading: true, state: null, tab: 'room', analyticsSaid: '', teamView: 'chart', selected: null, record: null,
@@ -43,6 +43,8 @@ export default {
             topic: '', asking: false,
             proposals: [], pFilter: 'new', pCounts: {}, pTotal: 0, pPage: 1, pLoading: false, notes: {}, busy: {}, briefs: {}, timers: {},
             form: null, saving: false, settings: null, briefText: '', sitting: null, chatOpen: false, seats: {}, minutes: [],
+            // What members asked to change: waiting for a yes or a no, then the history.
+            actions: { pending: [], decided: [], total: 0, page: 1, per: 15 }, aLoading: false, aNotes: {}, deciding: {}, toolsOf: null, doing: {},
         };
     },
     computed: {
@@ -73,20 +75,33 @@ export default {
         payMax() { return Math.max(0.0001, ...(this.record?.pay || []).map((x) => x.cost)); },
         payroll() { return this.staff.reduce((s, m) => s + m.salary, 0); },
         on() { return !!this.state?.settings.enabled; },
+        // The member whose tools are being shown, grouped by what a tool may do.
+        toolbox() {
+            const m = this.toolsOf ? this.byId[this.toolsOf] : null;
+            if (!m) return null;
+            const of = (kind) => (m.tools || []).filter((t) => t.kind === kind);
+            return { member: m, groups: [
+                { title: 'Uses freely — only reads', note: 'Nothing in the shop changes. Never shown a customer\'s name, phone, email or address.', tools: of('read') },
+                { title: 'Their own notebook', note: 'What they keep for next time, and how they ask you for more.', tools: of('note') },
+                { title: 'Needs your approval every time', note: 'Calling one only puts a request under Approvals. Nothing happens until you press Approve.', tools: of('action') },
+            ].filter((g) => g.tools.length) };
+        },
     },
     watch: {
         tab(t) {
             if (this.$route.query.tab !== t) this.$router.replace({ query: { ...this.$route.query, tab: t } });
             if (t === 'proposals') this.loadProposals();
+            if (t === 'approvals') this.loadActions();
         },
     },
     async mounted() {
         const t = this.$route.query.tab;
-        if (['room', 'proposals', 'suppliers', 'team', 'settings'].includes(t)) this.tab = t;
+        if (['room', 'approvals', 'proposals', 'suppliers', 'team', 'settings'].includes(t)) this.tab = t;
         if (this.$route.query.analytics) { this.analyticsSaid = String(this.$route.query.analytics); this.$router.replace({ query: { tab: 'settings' } }); }
         await this.load();
         await this.openThread(null);
         if (this.tab === 'proposals') this.loadProposals();
+        if (this.tab === 'approvals') this.loadActions();
     },
     beforeUnmount() { Object.values(this.timers).forEach(clearTimeout); },
     methods: {
@@ -141,7 +156,15 @@ export default {
                 this.thinking = [...d.to_answer];
                 for (const id of d.to_answer) {
                     try {
-                        const a = await api.post('/api/admin/war-room/answer', { staff_id: id, staff: thread });
+                        // A member who goes to their tools answers in steps: each is its own request, and says what they are doing.
+                        let a = await api.post('/api/admin/war-room/answer', { staff_id: id, staff: thread });
+                        while (a.pending) {
+                            this.doing = { ...this.doing, [id]: a.doing.join(', ') };
+                            this.money(a.money); this.scrollDown();
+                            a = await api.post('/api/admin/war-room/answer', { staff_id: id, staff: thread, resume: a.pending });
+                        }
+                        delete this.doing[id];
+                        if (a.message.actions?.length) this.state.pending_actions = (this.state.pending_actions || 0) + a.message.actions.length;
                         this.money(a.money);
                         if (this.who === thread) { this.messages.push(a.message); this.scrollDown(); }
                     } catch (e) {
@@ -151,7 +174,7 @@ export default {
                     this.thinking = this.thinking.filter((x) => x !== id);
                 }
                 if (!d.to_answer.length) toast('Nobody is on the roster to answer. Hire someone on the Team tab.', { tone: 'error' });
-            } catch (e) { this.fail(e); } finally { this.sending = false; this.thinking = []; this.refreshPay(); }
+            } catch (e) { this.fail(e); } finally { this.sending = false; this.thinking = []; this.doing = {}; this.refreshPay(); }
         },
         async askProposal(id, inRoom = false) {
             const topic = this.topic.trim();
@@ -167,7 +190,38 @@ export default {
                 }
             } catch (e) { this.fail(e); } finally { this.asking = false; this.thinking = []; this.refreshPay(); }
         },
-        async refreshPay() { try { const s = await api.get('/api/admin/war-room'); this.state.staff = s.staff; this.state.money = s.money; this.state.new_proposals = s.new_proposals; } catch { /* the next load will show it */ } },
+        async refreshPay() { try { const s = await api.get('/api/admin/war-room'); this.state.staff = s.staff; this.state.money = s.money; this.state.new_proposals = s.new_proposals; this.state.pending_actions = s.pending_actions; this.state.telegram = s.telegram; } catch { /* the next load will show it */ } },
+
+        // ── Approvals: what a member asked to change ──
+        async loadActions(page = 1) {
+            this.aLoading = true;
+            try { this.actions = await api.get('/api/admin/war-room/actions?page=' + page); } catch (e) { this.fail(e); } finally { this.aLoading = false; }
+        },
+        // One decided action replaces its copy wherever it is on screen: the list and the chat.
+        putAction(a) {
+            this.actions.pending = this.actions.pending.filter((x) => x.id !== a.id);
+            if (!this.actions.decided.some((x) => x.id === a.id)) this.actions.decided.unshift(a);
+            for (const m of this.messages) { const i = (m.actions || []).findIndex((x) => x.id === a.id); if (i >= 0) m.actions.splice(i, 1, a); }
+        },
+        async approve(a) {
+            if (this.deciding[a.id]) return;
+            this.deciding[a.id] = 'yes';
+            try {
+                const d = await api.post(`/api/admin/war-room/actions/${a.id}/approve`);
+                this.putAction(d.action); this.state.pending_actions = d.pending;
+                toast(d.message, d.ok ? {} : { tone: 'error' });
+                if (a.tool === 'request_tool') this.refreshPay();
+            } catch (e) { this.fail(e); } finally { delete this.deciding[a.id]; }
+        },
+        async decline(a) {
+            if (this.deciding[a.id]) return;
+            this.deciding[a.id] = 'no';
+            try {
+                const d = await api.post(`/api/admin/war-room/actions/${a.id}/decline`, { note: this.aNotes[a.id] || '' });
+                this.putAction(d.action); this.state.pending_actions = d.pending;
+                toast('Turned down. Nothing was changed.');
+            } catch (e) { this.fail(e); } finally { delete this.deciding[a.id]; }
+        },
 
         // ── Proposals ──
         async loadProposals(page = 1) {
@@ -339,7 +393,7 @@ export default {
             <div class="min-w-0">
                 <p class="text-xs tracking-widest uppercase text-zinc-500">Headquarters</p>
                 <h1 class="text-2xl font-semibold">War Room</h1>
-                <p class="text-sm text-zinc-500 mt-1 max-w-3xl">Your AI staff. Talk to the whole room or to one of them, ask for proposals, hire and dismiss. They read the shop's real figures and <b>advise</b> — nobody here can post, message a customer or change anything in the shop. Every name is an AI role, not a real person.</p>
+                <p class="text-sm text-zinc-500 mt-1 max-w-3xl">Your AI staff. Talk to the whole room or to one of them, ask for proposals, hire and dismiss. They search the web and read the shop's records freely; anything that would <b>change</b> the shop waits under Approvals for your yes. Nobody here can move money, message a customer or post in public. Every name is an AI role, not a real person.</p>
             </div>
             <div v-if="state" class="text-sm text-right shrink-0">
                 <label class="inline-flex items-center gap-2 cursor-pointer">
@@ -356,9 +410,9 @@ export default {
             <p v-else-if="!on" class="bg-amber-50 border border-amber-200 text-amber-900 text-sm px-4 py-3 mb-4">The room is closed: nobody answers and nothing is spent. Tick <b>The room is open</b> to start. You can read everything meanwhile.</p>
 
             <nav class="scroll-strip flex gap-1 border-b border-zinc-200 mb-4 text-sm">
-                <button v-for="t in [['room', 'The room'], ['proposals', 'Proposals'], ['suppliers', 'Suppliers'], ['team', 'Team & salaries'], ['settings', 'Settings & market brief']]" :key="t[0]"
+                <button v-for="t in [['room', 'The room'], ['approvals', 'Approvals'], ['proposals', 'Proposals'], ['suppliers', 'Suppliers'], ['team', 'Team & salaries'], ['settings', 'Settings & market brief']]" :key="t[0]"
                     :class="['px-4 py-2.5 whitespace-nowrap border-b-2 -mb-px', tab === t[0] ? 'border-zinc-900 font-medium' : 'border-transparent text-zinc-500 hover:text-zinc-800']" @click="tab = t[0]">
-                    {{ t[1] }}<span v-if="t[0] === 'proposals' && state.new_proposals" class="ml-1.5 inline-block min-w-5 px-1.5 rounded-full bg-amber-500 text-white text-xs text-center">{{ state.new_proposals }}</span>
+                    {{ t[1] }}<span v-if="t[0] === 'proposals' && state.new_proposals" class="ml-1.5 inline-block min-w-5 px-1.5 rounded-full bg-amber-500 text-white text-xs text-center">{{ state.new_proposals }}</span><span v-if="t[0] === 'approvals' && state.pending_actions" class="ml-1.5 inline-block min-w-5 px-1.5 rounded-full bg-red-600 text-white text-xs text-center">{{ state.pending_actions }}</span>
                 </button>
             </nav>
 
@@ -422,6 +476,7 @@ export default {
                                             <button class="underline disabled:opacity-40" :disabled="!on" @click="openChat(m.id)">Talk</button>
                                             <button v-if="seat(m.id).state === 'raised'" class="underline" @click="tab = 'proposals'; pFilter = 'new'; loadProposals()">Read it</button>
                                             <button class="underline text-zinc-500" @click="openCard(m)">Their file</button>
+                                            <button class="ml-auto inline-flex items-center gap-1 text-zinc-600 hover:text-zinc-900 -my-2 py-2 pl-2" :aria-label="m.name + '\'s tools'" :title="m.name.split(' ')[0] + '\'s tools'" @click="toolsOf = m.id"><Wrench class="w-3.5 h-3.5" />{{ (m.tools || []).length }}</button>
                                         </div>
                                     </div>
                                 </div>
@@ -459,6 +514,7 @@ export default {
                                     <option v-for="m in g.people.filter((x) => x.status === 'active')" :key="m.id" :value="m.id">{{ m.name }}</option>
                                 </optgroup>
                             </select>
+                            <button v-if="current" class="w-11 h-11 flex items-center justify-center" :aria-label="current.name + '\'s tools'" title="Their tools" @click="toolsOf = current.id"><Wrench class="w-5 h-5" /></button>
                             <button class="w-11 h-11 flex items-center justify-center" aria-label="Close the conversation" @click="chatOpen = false"><X class="w-5 h-5" /></button>
                         </div>
                     </div>
@@ -482,10 +538,29 @@ export default {
                                     <button class="mt-2 text-xs underline" @click="tab = 'proposals'; pFilter = m.status || 'new'; loadProposals()">Open it under Proposals</button>
                                 </template>
                                 <p v-else class="whitespace-pre-wrap break-words">{{ m.body }}</p>
+                                <div v-if="m.actions && m.actions.length" class="mt-2.5 space-y-2">
+                                    <template v-for="a in m.actions" :key="a.id">
+                                    <div :class="['border p-3 text-sm', a.status === 'pending' ? 'border-amber-300 bg-amber-50' : a.status === 'done' ? 'border-emerald-200 bg-emerald-50' : a.status === 'failed' ? 'border-red-200 bg-red-50' : 'border-zinc-200 bg-zinc-50']">
+                                        <p class="text-[11px] tracking-widest uppercase text-zinc-600 flex items-center gap-1.5"><ShieldCheck class="w-3.5 h-3.5" />{{ { pending: 'Needs your approval', running: 'Being done…', done: 'Approved and done', failed: 'Approved — but it could not be done', declined: 'Turned down' }[a.status] }} · {{ a.tool_label }}</p>
+                                        <p class="font-medium mt-1 break-words">{{ a.title }}</p>
+                                        <p v-if="a.reason" class="mt-1 text-zinc-700"><span class="text-zinc-500">Why:</span> {{ a.reason }}</p>
+                                        <img v-if="a.image" :src="a.image" alt="" class="mt-2 max-h-40 w-auto border border-zinc-200" loading="lazy" referrerpolicy="no-referrer" />
+                                        <p v-if="a.summary" class="mt-2 whitespace-pre-wrap break-words text-zinc-700 bg-white/70 border border-zinc-200 px-2.5 py-2 text-[13px] max-h-72 overflow-y-auto">{{ a.summary }}</p>
+                                        <p v-if="a.result" class="mt-2 break-words"><span class="text-zinc-500">{{ a.status === 'declined' ? 'You said:' : 'Result:' }}</span> {{ a.result }}</p>
+                                        <div v-if="a.status === 'pending'" class="mt-3 flex flex-wrap gap-2">
+                                            <button class="bg-zinc-900 text-white px-4 py-2.5 inline-flex items-center gap-1.5 disabled:opacity-40" :disabled="!!deciding[a.id]" @click="approve(a)"><Check class="w-4 h-4" />{{ deciding[a.id] === 'yes' ? 'Doing it…' : 'Approve' }}</button>
+                                            <input v-model="aNotes[a.id]" class="flex-1 min-w-[9rem] border border-zinc-300 px-3 py-2 bg-white" placeholder="Why not (they will remember)" :aria-label="'Why you turn down: ' + a.title" />
+                                            <button class="border border-zinc-400 px-4 py-2.5 bg-white disabled:opacity-40" :disabled="!!deciding[a.id]" @click="decline(a)">Turn down</button>
+                                        </div>
+                                        <p v-else-if="a.decided_at" class="text-[11px] text-zinc-500 mt-1.5">{{ when(a.decided_at) }}<span v-if="a.decided_by"> · {{ a.decided_by }}</span></p>
+                                    </div>
+                                    </template>
+                                </div>
+                                <p v-if="m.tools && m.tools.length" class="text-[11px] mt-1.5 text-zinc-500 flex flex-wrap items-center gap-x-1.5"><Wrench class="w-3 h-3" />Used: {{ m.tools.join(' · ') }}</p>
                                 <p :class="['text-[11px] mt-1.5', m.author === 'owner' ? 'text-zinc-400' : 'text-zinc-400']">{{ when(m.at) }}<span v-if="m.cost"> · cost {{ usd(m.cost, 3) }}</span></p>
                             </div>
                         </div>
-                        <p v-for="id in thinking" :key="'t' + id" class="text-xs text-zinc-500 animate-pulse pl-10">{{ nameOf(id) }} is thinking…</p>
+                        <p v-for="id in thinking" :key="'t' + id" class="text-xs text-zinc-500 animate-pulse pl-10">{{ nameOf(id) }} {{ doing[id] ? 'used: ' + doing[id] + ' — and is carrying on…' : 'is thinking…' }}</p>
                     </div>
 
                     <div class="border-t border-zinc-200 p-3 space-y-2">
@@ -502,6 +577,65 @@ export default {
                     </div>
                 </section>
                 </div>
+            </div>
+
+            <!-- ── Approvals: what a member asked to change. Nothing here has happened until Approve is pressed. ── -->
+            <div v-show="tab === 'approvals'" class="max-w-4xl">
+                <div class="bg-white border border-zinc-200 p-4 mb-4 text-sm text-zinc-700">
+                    <p><b>Your team reads freely and changes nothing by itself.</b> When a member wants to change the shop — a banner, a piece's wording, an FAQ, a WhatsApp template, a menu link, a draft series from a supplier's Telegram post — it is listed here first, written from the shop's own records, and happens only when you press Approve.</p>
+                    <p class="mt-1.5 text-zinc-500">Nobody in the room can move money, message a customer, post in public, change a price or change the software — not even with approval.<span v-if="state.telegram && state.telegram.length"> Telegram channels watched each morning: {{ state.telegram.join(', ') }}.</span></p>
+                </div>
+                <p v-if="aLoading && !actions.pending.length && !actions.decided.length" class="text-sm text-zinc-500">Loading…</p>
+                <template v-else>
+                    <h2 class="text-xs tracking-widest uppercase text-zinc-500 mb-2">Waiting for you ({{ actions.pending.length }})</h2>
+                    <p v-if="!actions.pending.length" class="text-sm text-zinc-500 mb-6">Nothing is waiting. Ask someone in the room to do something — "change the home banner to…", "draft the new posts from @channel" — and it will appear here.</p>
+                    <div v-else class="space-y-3 mb-6">
+                        <div v-for="a in actions.pending" :key="a.id">
+                            <p class="text-xs text-zinc-500 mb-1"><b class="text-zinc-800">{{ nameOf(a.staff_id) }}</b> · {{ titleOf(a.staff_id) }} · {{ when(a.at) }}</p>
+                            <div :class="['border p-3 text-sm', a.status === 'pending' ? 'border-amber-300 bg-amber-50' : a.status === 'done' ? 'border-emerald-200 bg-emerald-50' : a.status === 'failed' ? 'border-red-200 bg-red-50' : 'border-zinc-200 bg-zinc-50']">
+                                <p class="text-[11px] tracking-widest uppercase text-zinc-600 flex items-center gap-1.5"><ShieldCheck class="w-3.5 h-3.5" />{{ { pending: 'Needs your approval', running: 'Being done…', done: 'Approved and done', failed: 'Approved — but it could not be done', declined: 'Turned down' }[a.status] }} · {{ a.tool_label }}</p>
+                                <p class="font-medium mt-1 break-words">{{ a.title }}</p>
+                                <p v-if="a.reason" class="mt-1 text-zinc-700"><span class="text-zinc-500">Why:</span> {{ a.reason }}</p>
+                                <img v-if="a.image" :src="a.image" alt="" class="mt-2 max-h-40 w-auto border border-zinc-200" loading="lazy" referrerpolicy="no-referrer" />
+                                <p v-if="a.summary" class="mt-2 whitespace-pre-wrap break-words text-zinc-700 bg-white/70 border border-zinc-200 px-2.5 py-2 text-[13px] max-h-72 overflow-y-auto">{{ a.summary }}</p>
+                                <p v-if="a.result" class="mt-2 break-words"><span class="text-zinc-500">{{ a.status === 'declined' ? 'You said:' : 'Result:' }}</span> {{ a.result }}</p>
+                                <div v-if="a.status === 'pending'" class="mt-3 flex flex-wrap gap-2">
+                                    <button class="bg-zinc-900 text-white px-4 py-2.5 inline-flex items-center gap-1.5 disabled:opacity-40" :disabled="!!deciding[a.id]" @click="approve(a)"><Check class="w-4 h-4" />{{ deciding[a.id] === 'yes' ? 'Doing it…' : 'Approve' }}</button>
+                                    <input v-model="aNotes[a.id]" class="flex-1 min-w-[9rem] border border-zinc-300 px-3 py-2 bg-white" placeholder="Why not (they will remember)" :aria-label="'Why you turn down: ' + a.title" />
+                                    <button class="border border-zinc-400 px-4 py-2.5 bg-white disabled:opacity-40" :disabled="!!deciding[a.id]" @click="decline(a)">Turn down</button>
+                                </div>
+                                <p v-else-if="a.decided_at" class="text-[11px] text-zinc-500 mt-1.5">{{ when(a.decided_at) }}<span v-if="a.decided_by"> · {{ a.decided_by }}</span></p>
+                            </div>
+                        </div>
+                    </div>
+                    <template v-if="actions.decided.length">
+                        <h2 class="text-xs tracking-widest uppercase text-zinc-500 mb-2">Decided</h2>
+                        <div class="space-y-3">
+                            <div v-for="a in actions.decided" :key="a.id">
+                                <p class="text-xs text-zinc-500 mb-1"><b class="text-zinc-800">{{ nameOf(a.staff_id) }}</b> · {{ when(a.at) }}</p>
+                                <div :class="['border p-3 text-sm', a.status === 'pending' ? 'border-amber-300 bg-amber-50' : a.status === 'done' ? 'border-emerald-200 bg-emerald-50' : a.status === 'failed' ? 'border-red-200 bg-red-50' : 'border-zinc-200 bg-zinc-50']">
+                                    <p class="text-[11px] tracking-widest uppercase text-zinc-600 flex items-center gap-1.5"><ShieldCheck class="w-3.5 h-3.5" />{{ { pending: 'Needs your approval', running: 'Being done…', done: 'Approved and done', failed: 'Approved — but it could not be done', declined: 'Turned down' }[a.status] }} · {{ a.tool_label }}</p>
+                                    <p class="font-medium mt-1 break-words">{{ a.title }}</p>
+                                    <p v-if="a.reason" class="mt-1 text-zinc-700"><span class="text-zinc-500">Why:</span> {{ a.reason }}</p>
+                                    <img v-if="a.image" :src="a.image" alt="" class="mt-2 max-h-40 w-auto border border-zinc-200" loading="lazy" referrerpolicy="no-referrer" />
+                                    <p v-if="a.summary" class="mt-2 whitespace-pre-wrap break-words text-zinc-700 bg-white/70 border border-zinc-200 px-2.5 py-2 text-[13px] max-h-72 overflow-y-auto">{{ a.summary }}</p>
+                                    <p v-if="a.result" class="mt-2 break-words"><span class="text-zinc-500">{{ a.status === 'declined' ? 'You said:' : 'Result:' }}</span> {{ a.result }}</p>
+                                    <div v-if="a.status === 'pending'" class="mt-3 flex flex-wrap gap-2">
+                                        <button class="bg-zinc-900 text-white px-4 py-2.5 inline-flex items-center gap-1.5 disabled:opacity-40" :disabled="!!deciding[a.id]" @click="approve(a)"><Check class="w-4 h-4" />{{ deciding[a.id] === 'yes' ? 'Doing it…' : 'Approve' }}</button>
+                                        <input v-model="aNotes[a.id]" class="flex-1 min-w-[9rem] border border-zinc-300 px-3 py-2 bg-white" placeholder="Why not (they will remember)" :aria-label="'Why you turn down: ' + a.title" />
+                                        <button class="border border-zinc-400 px-4 py-2.5 bg-white disabled:opacity-40" :disabled="!!deciding[a.id]" @click="decline(a)">Turn down</button>
+                                    </div>
+                                    <p v-else-if="a.decided_at" class="text-[11px] text-zinc-500 mt-1.5">{{ when(a.decided_at) }}<span v-if="a.decided_by"> · {{ a.decided_by }}</span></p>
+                                </div>
+                            </div>
+                        </div>
+                        <div v-if="actions.total > actions.per" class="flex items-center gap-3 mt-4 text-sm">
+                            <button class="border border-zinc-300 px-3 py-2 disabled:opacity-40" :disabled="actions.page <= 1" @click="loadActions(actions.page - 1)">Newer</button>
+                            <span class="text-zinc-500">Page {{ actions.page }} of {{ Math.ceil(actions.total / actions.per) }}</span>
+                            <button class="border border-zinc-300 px-3 py-2 disabled:opacity-40" :disabled="actions.page * actions.per >= actions.total" @click="loadActions(actions.page + 1)">Older</button>
+                        </div>
+                    </template>
+                </template>
             </div>
 
             <!-- ── Proposals ── -->
@@ -638,7 +772,7 @@ export default {
                                             <span class="block text-xs text-zinc-600 truncate">{{ m.title }}</span>
                                             <span class="flex items-center gap-2 mt-1 text-zinc-500">
                                                 <span class="flex items-end gap-px h-3" :title="m.model_name"><i v-for="n in 5" :key="n" :class="['w-1 block', n <= tier(m.model) ? 'bg-gold' : 'bg-zinc-200']" :style="{ height: (4 + n * 1.6) + 'px' }"></i></span>
-                                                <Search v-if="m.search" class="w-3 h-3" />
+                                                <span class="inline-flex items-center gap-0.5 text-[11px]" :title="(m.tools || []).length + ' tools'"><Wrench class="w-3 h-3" />{{ (m.tools || []).length }}</span>
                                                 <ImagePlus v-if="m.picture_engine" class="w-3 h-3" />
                                             </span>
                                         </span>
@@ -712,6 +846,32 @@ export default {
                 </section>
             </div>
 
+            <!-- ── One member's tools ── -->
+            <div v-if="toolbox" class="fixed inset-0 z-50 bg-black/40 flex items-end sm:items-center justify-center" tabindex="-1" @click.self="toolsOf = null" @keydown.esc="toolsOf = null">
+                <div class="bg-white w-full sm:max-w-xl max-h-[85dvh] overflow-y-auto shadow-xl" role="dialog" :aria-label="toolbox.member.name + '\'s tools'">
+                    <header class="px-5 py-4 border-b border-zinc-200 flex items-start justify-between gap-3 sticky top-0 bg-white">
+                        <div class="min-w-0">
+                            <h2 class="font-medium flex items-center gap-2"><Wrench class="w-4 h-4 shrink-0" />{{ toolbox.member.name }}'s tools</h2>
+                            <p class="text-xs text-zinc-500">{{ toolbox.member.title }} · {{ (toolbox.member.tools || []).length }} tools</p>
+                        </div>
+                        <button class="w-11 h-11 -m-2 flex items-center justify-center shrink-0" aria-label="Close" @click="toolsOf = null"><X class="w-5 h-5" /></button>
+                    </header>
+                    <div class="p-5 space-y-5 text-sm">
+                        <section v-for="g in toolbox.groups" :key="g.title">
+                            <h3 class="text-xs tracking-widest uppercase text-zinc-500">{{ g.title }}</h3>
+                            <p class="text-xs text-zinc-500 mt-0.5 mb-2">{{ g.note }}</p>
+                            <ul class="divide-y divide-zinc-100 border border-zinc-200">
+                                <li v-for="t in g.tools" :key="t.name" class="px-3 py-2.5">
+                                    <p class="font-medium">{{ t.label }}<span v-if="t.granted" class="ml-2 text-[10px] bg-emerald-100 text-emerald-800 px-1.5 py-0.5 font-normal">You gave them this</span></p>
+                                    <p class="text-zinc-600 mt-0.5">{{ t.does }}</p>
+                                </li>
+                            </ul>
+                        </section>
+                        <p class="text-xs text-zinc-500">A member who needs a tool they do not have asks you for it — the request appears under Approvals. Their own pictures and proposals are made as before.</p>
+                    </div>
+                </div>
+            </div>
+
             <!-- ── One member's file ── -->
             <div v-if="card" class="fixed inset-0 z-40 bg-black/40" tabindex="-1" @click.self="selected = null" @keydown.esc="selected = null">
                 <aside class="absolute inset-y-0 right-0 w-full sm:w-[32rem] bg-white shadow-xl overflow-y-auto" role="dialog" :aria-label="card.name">
@@ -751,6 +911,21 @@ export default {
                         <section>
                             <h3 class="text-xs tracking-widest uppercase text-zinc-500 mb-1.5">Their standing instructions</h3>
                             <p class="text-zinc-700 whitespace-pre-line bg-zinc-50 border-l-2 border-gold px-3 py-2">{{ card.brief || 'None written.' }}</p>
+                        </section>
+
+                        <section>
+                            <h3 class="text-xs tracking-widest uppercase text-zinc-500 mb-1.5">Their tools ({{ (card.tools || []).length }})</h3>
+                            <p class="flex flex-wrap gap-1.5">
+                                <span v-for="t in card.tools" :key="t.name" :class="['text-xs px-2 py-1 border', t.kind === 'action' ? 'border-amber-300 bg-amber-50' : 'border-zinc-200 bg-zinc-50']" :title="t.does">{{ t.label }}</span>
+                            </p>
+                            <button class="text-xs underline mt-2 inline-flex items-center gap-1" @click="toolsOf = card.id"><Wrench class="w-3.5 h-3.5" />What each tool does</button>
+                        </section>
+
+                        <section v-if="card.lessons && card.lessons.length">
+                            <h3 class="text-xs tracking-widest uppercase text-zinc-500 mb-1.5">Their notebook — what they have learned</h3>
+                            <ul class="space-y-1.5">
+                                <li v-for="(l, i) in card.lessons.slice(0, 8)" :key="i" class="text-zinc-700 border-l-2 border-zinc-200 pl-2.5">{{ l.t }} <span class="text-xs text-zinc-400">{{ l.at }}</span></li>
+                            </ul>
                         </section>
 
                         <section>

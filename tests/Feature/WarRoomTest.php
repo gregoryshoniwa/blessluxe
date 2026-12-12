@@ -315,7 +315,8 @@ class WarRoomTest extends TestCase
         preg_match_all("/DB::table\('([a-z_]+)'\)[^;]*?->(insert|update|delete|updateOrInsert|increment|decrement)\(/s", $code, $m, PREG_SET_ORDER);
         $written = array_values(array_unique(array_column($m, 1)));
         sort($written);
-        $this->assertSame(['settings', 'site_pictures', 'war_room_messages', 'war_room_staff'], $written);
+        // war_room_actions is where a member's request to change the shop WAITS; RoomActions (outside this folder) is what runs one, on the owner's yes.
+        $this->assertSame(['settings', 'site_pictures', 'war_room_actions', 'war_room_messages', 'war_room_staff'], $written);
 
         // And every route is the signed-in admin's.
         $routes = collect(Route::getRoutes())->filter(fn ($r) => str_contains($r->uri(), 'war-room'));

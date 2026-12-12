@@ -25,10 +25,13 @@ use Illuminate\Support\Str;
  *
  * THE RULES THAT MAKE IT SAFE TO LEAVE RUNNING:
  *
- *  - THEY ADVISE, THEY DO NOT ACT. Nobody here can post, message a customer,
- *    change a price, move an order or spend the shop's money. A proposal is
- *    words (and maybe a picture) for a person to carry out. Never give this
- *    class anything that posts, messages a customer or writes to the shop.
+ *  - THEY READ FREELY; THEY CHANGE NOTHING WITHOUT A YES. Each member is an agent
+ *    with tools (Tools): it may search the web and read the shop's records, but a
+ *    tool that would change the shop only writes a request in `war_room_actions`.
+ *    The owner approves it and App\Services\RoomActions — outside this folder —
+ *    carries it out. Nothing in THIS folder may post, message a customer, move
+ *    money or write to the shop; a test greps it.
+ *  - NO CUSTOMER'S NAME, PHONE, EMAIL OR ADDRESS is ever shown to a member.
  *  - NUMBERS COME FROM THE DESK, NEVER FROM THE MODEL. Each is told that a
  *    figure not in its facts is not known, and to ask the owner instead.
  *  - EVERY PAID CALL IS BUDGETED AND HAS AN OWNER. All spend goes to
@@ -279,6 +282,7 @@ class WarRoom
                 'desks' => json_decode((string) $m->desks, true) ?: [], 'search' => (bool) $m->search,
                 'status' => $m->status, 'hired_at' => self::iso($m->hired_at), 'fired_at' => self::iso($m->fired_at),
                 'salary' => round($p['month'], 4), 'salary_last' => round($p['last'], 4), 'calls' => $p['calls'],
+                'tools' => Tools::listFor($m), 'lessons' => array_reverse(Tools::notes($m)['lessons']),
             ];
         })->sortBy(fn ($m) => $order[$m['department']] ?? 99)->values()->all();
     }
@@ -334,10 +338,15 @@ class WarRoom
             . ($focus !== '' ? "The owner's standing goal: {$focus}\n" : '')
             . "\nRULES YOU NEVER BREAK:\n"
             . "- Every figure you state must be in the FACTS you are given. If a number is not there, say it is not on record and ask the owner for it — never estimate it as if it were known. A benchmark from another country is called that.\n"
-            . "- You cannot do anything yourself: you cannot post, message customers, change prices, move orders or spend money. You advise and propose; the owner (or their team) does it. Say which admin screen or which person does each step.\n"
+            . "- You have TOOLS. Reading is yours to do freely: search the web, read any desk, look up the shop's records — do it instead of guessing or asking the owner for something you can read. When your advice depends on what works today (an ad, a UGC video script, a hook, a WhatsApp campaign), search for current best practice FIRST and build on what you found, saying where it came from.\n"
+            . "- A tool that CHANGES the shop does not change it: it puts a request in front of the owner, who approves or turns it down. After calling one, say it is WAITING FOR APPROVAL — never that it is done. Use one when the owner asks for the thing, or when the facts clearly call for it; do not pile up requests.\n"
+            . "- What nobody in this room can do, even with approval: move money (refunds, payouts, credit, Bees), message a customer, post in public, change a price, or change the software. For those, say which admin screen or which person does it. A bug is described exactly — what happened, where, what the records show — for a developer.\n"
+            . "- If a task needs a tool you do not have, call request_tool once and carry on with what you can do.\n"
+            . "- When the owner corrects you or tells you what they prefer, or you find a practice worth keeping, call save_lesson so you remember it next time.\n"
             . "- Never propose fake urgency or countdowns, invented testimonials or reviews, bought followers, unlabelled AI pictures, AI pictures of children, or anything posted without the owner's approval.\n"
             . "- A series that does not fill comes back as BLESSLUXE credit or a voucher — never say money back, cash or to the card. Loyalty points are called Bees. Delivery is within Zimbabwe only.\n"
-            . "- Write like a capable colleague talking to the owner: plain words, short, specific to THIS shop today. No flattery, no \"great question\", no generic marketing lecture, no markdown headings. Use short bullet lines only when listing steps.\n"
+            . "- Write like a capable colleague talking to the owner: plain words, short, specific to THIS shop today. No flattery, no \"great question\", no generic marketing lecture. Plain text only: no markdown — no asterisks, no backticks, no headings. Use short lines starting with a dash only when listing steps.\n"
+            . "- Words you write for the public (a script, a caption, a banner, a template) keep the shop's rules: no price or saving that is not in your facts (never \"factory cost\", \"half price\"), nothing called free, and an AI presenter never speaks as a customer (\"I bought\", \"I found\", \"I love mine\") — a real creator may, in her own words.\n"
             . "- You are an AI playing this role. If asked, say so. Do not claim a real career, real clients or real past results.";
     }
 
@@ -474,17 +483,154 @@ class WarRoom
         return $active->pluck('id')->take(3)->all();
     }
 
-    /** One member answers the thread as it stands. One model call. */
-    public static function answer(string $staffId, string $thread): array
+    /** How many times a member may go back to their tools in one answer. */
+    public const MAX_STEPS = 5;
+
+    /** What a member has written in their notebook, as they are reminded of it before every answer. */
+    private static function notebook(object $m): string
+    {
+        $lessons = Tools::notes($m)['lessons'];
+
+        return $lessons ? "\n\nYOUR NOTEBOOK (what you have learned working here — keep to it)\n" . implode("\n", array_map(fn ($l) => '- ' . ($l['t'] ?? ''), $lessons)) : '';
+    }
+
+    /**
+     * One member answers the thread as it stands — as an agent: it may go to its tools
+     * (search, read, look up, ask for a change) up to MAX_STEPS times before it speaks.
+     *
+     * NO REQUEST HOLDS MORE THAN ONE STEP. A step is one model call and the tools it asked
+     * for (a web search is itself a model call of ten seconds or more). Measured against the
+     * real Google, search → look-up → a written script was 45 seconds end to end — past what
+     * one request should take here. So when a step used tools this answers
+     * `['pending' => token, 'doing' => [...]]`, the turn is kept in the cache, and the page
+     * asks again with the token; it shows what the member is doing meanwhile.
+     * Anything it asked to CHANGE is waiting in `war_room_actions`; one bell tells the owner.
+     *
+     * @return array a message as the page shows it, or {pending, doing}
+     */
+    public static function answer(string $staffId, string $thread, ?string $resume = null): array
     {
         $m = self::working($staffId);
-        $user = "FACTS (the shop's own records, read just now — your only source of numbers)\n" . Desk::facts($m->desks)
-            . "\n\nTHE CONVERSATION SO FAR (" . ($thread === self::ROOM ? 'the meeting room — colleagues may have answered already; add what is yours to add, do not repeat them' : 'a private word between you and the owner') . ")\n" . self::transcript($thread)
-            . "\n\nAnswer the owner now, as {$m->name}. At most 180 words unless they asked for something long.";
-        [$text, $cost] = self::ask($m, self::persona($m), $user, $m->search ? ['search' => true] : []);
-        if (trim($text) === '') throw new \RuntimeException($m->name . ' had nothing to say. Ask again.');
+        if (! self::settings()['enabled']) throw new \RuntimeException('The War Room is switched off.');
+        $g = app(GeminiService::class);
+        if (! $g->isConfigured()) throw new \RuntimeException('The Google AI key is not set.');
 
-        return self::present(self::write(['thread' => $thread, 'author' => 'staff', 'staff_id' => $m->id, 'body' => trim($text), 'cost' => $cost]));
+        $turn = $resume ? Cache::pull('war-room-turn:' . $resume) : null;
+        if ($resume && (! is_array($turn) || $turn['staff'] !== $m->id || $turn['thread'] !== $thread)) throw new \RuntimeException($m->name . ' lost their place. Ask again.');
+        if (! $turn) {
+            $user = "FACTS (the shop's own records, read just now — your first source of numbers; your tools read more)\n" . Desk::facts($m->desks)
+                . "\n\nTHE CONVERSATION SO FAR (" . ($thread === self::ROOM ? 'the meeting room — colleagues may have answered already; add what is yours to add, do not repeat them' : 'a private word between you and the owner') . ")\n" . self::transcript($thread)
+                . "\n\nAnswer the owner now, as {$m->name}. Use your tools first if the answer needs them. At most 180 words unless they asked for something long (a script, a plan, a prompt — then write it in full).";
+            $turn = ['staff' => $m->id, 'thread' => $thread, 'step' => 0, 'model' => $m->model, 'cost' => 0.0, 'used' => [], 'raised' => [],
+                'messages' => [['role' => 'system', 'content' => self::persona($m) . self::notebook($m)], ['role' => 'user', 'content' => $user]]];
+        }
+
+        self::requireBudget(self::RESERVE_TEXT);
+        // The last step gets no tools: it has to speak.
+        $offer = $turn['step'] < self::MAX_STEPS ? Tools::defsFor($m) : [];
+        Tools::$spent = 0.0;
+        try {
+            GeminiService::$usageContext = ['surface' => self::SURFACE, 'meta' => ['staff' => $m->id]];
+            GeminiService::$lastUsage = null;
+            try {
+                $r = $g->chatWithTools($turn['messages'], $offer, ['model' => $turn['model']]);
+            } catch (\RuntimeException $e) {
+                if ($turn['step'] > 0 || $turn['model'] === AiConfig::model() || ! preg_match('/\b(400|404)\b|not found|no longer available|not supported/i', $e->getMessage())) throw $e;
+                Log::warning('[war room] a member\'s model was refused; answered on the default model', ['staff' => $m->id, 'model' => $turn['model'], 'error' => $e->getMessage()]);
+                $turn['model'] = AiConfig::model();
+                $r = $g->chatWithTools($turn['messages'], $offer, ['model' => $turn['model']]);
+            }
+            $turn['cost'] += (float) (GeminiService::$lastUsage['cost'] ?? 0);
+
+            if ($r['tool_calls'] && $offer) {
+                // The model's turn goes back exactly as it came (Google signs its tool calls).
+                $turn['messages'][] = ['role' => 'assistant', 'raw_parts' => $r['raw_parts']];
+                $results = [];
+                $doing = [];
+                $searches = 0;
+                foreach ($r['tool_calls'] as $n => $call) {
+                    // Four tools a step, and one web search among them: each search is a slow paid call of its own.
+                    $tooMany = $n >= 4 || ($call['name'] === 'web_search' && ++$searches > 1);
+                    if (! $tooMany) {
+                        $turn['used'][] = $call['name'];
+                        $doing[] = Tools::TOOLS[$call['name']]['label'] ?? Str::headline($call['name']);
+                    }
+                    $results[] = ['id' => $call['id'], 'name' => $call['name'], 'result' => $tooMany ? ['error' => 'One at a time — call it again in your next step if still needed.'] : Tools::run($m, $call['name'], (array) $call['arguments'], $turn['raised'])];
+                }
+                $turn['messages'][] = ['role' => 'tool', 'tool_results' => $results];
+                $turn['cost'] += Tools::$spent;
+                $turn['step']++;
+                $token = (string) Str::ulid();
+                Cache::put('war-room-turn:' . $token, $turn, now()->addMinutes(10));
+
+                return ['pending' => $token, 'doing' => array_values(array_unique($doing))];
+            }
+        } finally {
+            GeminiService::$usageContext = [];
+        }
+
+        $text = trim($r['content']);
+        $raised = $turn['raised'];
+        if ($text === '' && $raised) $text = 'I have put ' . count($raised) . ' ' . Str::plural('thing', count($raised)) . ' in front of you for approval.';
+        if ($text === '') throw new \RuntimeException($m->name . ' had nothing to say. Ask again.');
+
+        $used = array_values(array_unique($turn['used']));
+        $msg = self::write(['thread' => $thread, 'author' => 'staff', 'staff_id' => $m->id, 'body' => $text, 'cost' => $turn['cost'], 'meta' => $used || $raised ? json_encode(['tools' => $used, 'actions' => $raised]) : null]);
+        if ($raised) {
+            DB::table('war_room_actions')->whereIn('id', $raised)->update(['message_id' => $msg->id]);
+            self::ring($m, $raised);
+        }
+
+        return self::present($msg);
+    }
+
+    /** One bell for what a member has put to the owner in one go. */
+    private static function ring(object $m, array $ids): void
+    {
+        $titles = DB::table('war_room_actions')->whereIn('id', $ids)->pluck('title');
+        Notifications::forAllAdmins('war_room_action', $m->name . ' needs your approval' . ($titles->count() > 1 ? ' (' . $titles->count() . ')' : ''), Str::limit($titles->implode(' · '), 200), '/admin/war-room?tab=approvals');
+    }
+
+    // ─── Approvals ─────────────────────────────────────────────────
+
+    public static function presentAction(object $a): array
+    {
+        $args = (array) json_decode((string) $a->args, true);
+
+        return [
+            'id' => $a->id, 'staff_id' => $a->staff_id, 'message_id' => $a->message_id, 'tool' => $a->tool, 'tool_label' => Tools::TOOLS[$a->tool]['label'] ?? Str::headline($a->tool),
+            'title' => $a->title, 'summary' => $a->summary, 'reason' => $a->reason, 'image' => $args['_image'] ?? null,
+            'status' => $a->status, 'result' => $a->result, 'decided_by' => $a->decided_by, 'at' => self::iso($a->created_at), 'decided_at' => self::iso($a->decided_at),
+        ];
+    }
+
+    /** What is waiting for the owner (all of it), then what was decided, newest first, paged. */
+    public static function actions(int $page = 1, int $per = 15): array
+    {
+        $done = DB::table('war_room_actions')->where('status', '!=', 'pending');
+
+        return [
+            'pending' => DB::table('war_room_actions')->where('status', 'pending')->orderByDesc('id')->limit(60)->get()->map(fn ($a) => self::presentAction($a))->all(),
+            'decided' => (clone $done)->orderByDesc('decided_at')->orderByDesc('id')->offset(($page - 1) * $per)->limit($per)->get()->map(fn ($a) => self::presentAction($a))->all(),
+            'total' => $done->count(), 'page' => $page, 'per' => $per,
+        ];
+    }
+
+    /** The owner says no. The reason is what the member is told next time (it goes in their notebook). */
+    public static function declineAction(string $id, ?string $note, ?string $by): array
+    {
+        $note = Str::limit(trim(strip_tags((string) $note)), 300, '');
+        $n = DB::table('war_room_actions')->where('id', $id)->where('status', 'pending')->update(['status' => 'declined', 'result' => $note ?: null, 'decided_by' => $by, 'decided_at' => now(), 'updated_at' => now()]);
+        $a = DB::table('war_room_actions')->where('id', $id)->first();
+        if (! $a) throw new \RuntimeException('That request is not there.');
+        if ($n && $note !== '' && ($m = DB::table('war_room_staff')->where('id', $a->staff_id)->first())) {
+            $notes = Tools::notes($m);
+            $notes['lessons'][] = ['t' => Str::limit('The owner turned down "' . $a->title . '": ' . $note, 300, ''), 'at' => self::today()];
+            $notes['lessons'] = array_slice($notes['lessons'], -Tools::MAX_LESSONS);
+            DB::table('war_room_staff')->where('id', $m->id)->update(['notes' => json_encode($notes), 'updated_at' => now()]);
+        }
+
+        return self::presentAction($a);
     }
 
     // ─── Proposals ─────────────────────────────────────────────────
@@ -726,6 +872,13 @@ class WarRoom
             }
         }
         if (! $briefing) $briefing = self::write(['thread' => self::ROOM, 'author' => 'system', 'kind' => 'briefing', 'body' => 'The morning sitting is done: ' . $new->count() . ' new proposal(s).', 'for_date' => $today]);
+        try {
+            if ($posts = Tools::watchTelegram()) {
+                Notifications::forAllAdmins('war_room_action', $posts . ' new ' . Str::plural('post', $posts) . ' in the Telegram channels you watch', 'Each is waiting for your yes or no to draft a series from it.', '/admin/war-room?tab=approvals');
+            }
+        } catch (\Throwable $e) {
+            Log::info('[war room] the watched Telegram channels could not be read', ['error' => $e->getMessage()]);
+        }
         if ($new->count()) {
             Notifications::forAllAdmins('war_room', 'The War Room has ' . $new->count() . ' new ' . Str::plural('proposal', $new->count()), Str::limit($new->map(fn ($r) => json_decode((string) $r->proposal, true)['title'] ?? '')->implode(' · '), 200), '/admin/war-room?tab=proposals');
         }
@@ -782,12 +935,17 @@ class WarRoom
 
     public static function present(object $r): array
     {
+        $meta = isset($r->meta) ? (array) json_decode((string) $r->meta, true) : [];
+
         return [
             'id' => $r->id, 'thread' => $r->thread, 'author' => $r->author, 'staff_id' => $r->staff_id, 'kind' => $r->kind, 'body' => $r->body,
             'proposal' => $r->proposal ? json_decode($r->proposal, true) : null,
             'image_url' => $r->image_url, 'image_status' => $r->image_status, 'image_error' => $r->image_error,
             'status' => $r->status, 'owner_note' => $r->owner_note, 'steps_done' => json_decode((string) $r->steps_done, true) ?: [],
             'cost' => round((float) $r->cost, 4), 'at' => self::iso($r->created_at), 'decided_at' => self::iso($r->decided_at),
+            // An answer's working: the tools it went to, and what it put to the owner for approval.
+            'tools' => array_map(fn ($t) => Tools::TOOLS[$t]['label'] ?? Str::headline($t), (array) ($meta['tools'] ?? [])),
+            'actions' => ! empty($meta['actions']) ? DB::table('war_room_actions')->whereIn('id', $meta['actions'])->orderBy('id')->get()->map(fn ($a) => self::presentAction($a))->all() : [],
         ];
     }
 

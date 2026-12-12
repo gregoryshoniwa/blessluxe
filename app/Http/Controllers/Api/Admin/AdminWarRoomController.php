@@ -7,6 +7,7 @@ use App\Services\Agents\OutOfBudget;
 use App\Services\AI\Fal;
 use App\Services\AI\GeminiService;
 use App\Services\Media;
+use App\Services\RoomActions;
 use App\Services\SitePictures;
 use App\Services\WarRoom\Desk;
 use App\Services\WarRoom\Roster;
@@ -120,13 +121,52 @@ class AdminWarRoomController extends Controller
         return self::guarded(fn () => WarRoom::say(WarRoom::threadOf($data['staff'] ?? null), $data['body'], Auth::guard('web')->id()));
     }
 
-    /** POST /api/admin/war-room/answer {staff_id, staff?} — one member answers; one model call. */
+    /**
+     * POST /api/admin/war-room/answer {staff_id, staff?, resume?} — one STEP of a member's answer.
+     * Answers `message` when they have spoken, or `pending` (a token) + `doing` (the tools they just
+     * used) when they went to their tools: the page asks again with `resume`, so no request holds
+     * more than one model call and its tools.
+     */
     public function answer(Request $request)
     {
-        $data = $request->validate(['staff_id' => ['required', 'string', 'max:26'], 'staff' => ['sometimes', 'nullable', 'string', 'max:26']]);
+        $data = $request->validate(['staff_id' => ['required', 'string', 'max:26'], 'staff' => ['sometimes', 'nullable', 'string', 'max:26'], 'resume' => ['sometimes', 'nullable', 'string', 'max:26']]);
         set_time_limit(120);
 
-        return self::guarded(fn () => ['message' => WarRoom::answer($data['staff_id'], WarRoom::threadOf($data['staff'] ?? null)), 'money' => self::money()]);
+        return self::guarded(function () use ($data) {
+            $r = WarRoom::answer($data['staff_id'], WarRoom::threadOf($data['staff'] ?? null), $data['resume'] ?? null);
+
+            return (isset($r['pending']) ? $r : ['message' => $r]) + ['money' => self::money()];
+        });
+    }
+
+    // ─── Approvals: what a member asked to change ──────────────────
+
+    /** GET /api/admin/war-room/actions?page= — waiting first, then what was decided. */
+    public function actions(Request $request)
+    {
+        return WarRoom::actions(max(1, (int) $request->query('page', 1)));
+    }
+
+    /**
+     * POST /api/admin/war-room/actions/{id}/approve — the ONE place a member's request becomes a change.
+     * RoomActions checks it again against the shop as it is now, and runs it once.
+     */
+    public function approve(string $id)
+    {
+        $row = DB::table('war_room_actions')->where('id', $id)->first();
+        abort_unless($row, 404);
+        set_time_limit(120);
+        $r = RoomActions::run($id, Auth::guard('web')->user()?->email);
+
+        return ['action' => WarRoom::presentAction(DB::table('war_room_actions')->where('id', $id)->first()), 'ok' => $r['ok'], 'message' => $r['result'], 'pending' => DB::table('war_room_actions')->where('status', 'pending')->count()];
+    }
+
+    /** POST /api/admin/war-room/actions/{id}/decline {note?} — the reason goes into the member's notebook. */
+    public function decline(Request $request, string $id)
+    {
+        $data = $request->validate(['note' => ['sometimes', 'nullable', 'string', 'max:300']]);
+
+        return self::guarded(fn () => ['action' => WarRoom::declineAction($id, $data['note'] ?? null, Auth::guard('web')->user()?->email), 'pending' => DB::table('war_room_actions')->where('status', 'pending')->count()]);
     }
 
     // ─── Proposals ─────────────────────────────────────────────────
@@ -280,6 +320,8 @@ class AdminWarRoomController extends Controller
             'last_daily' => WarRoom::lastDaily(),
             'sat_today' => DB::table('war_room_messages')->where('for_date', WarRoom::today())->where('kind', 'briefing')->exists(),
             'new_proposals' => DB::table('war_room_messages')->where('kind', 'proposal')->where('status', 'new')->count(),
+            'pending_actions' => DB::table('war_room_actions')->where('status', 'pending')->count(),
+            'telegram' => array_map(fn ($c) => '@' . $c, array_keys(\App\Services\TelegramChannels::watched())),
             // The floor: what each member did at today's sitting, and the latest briefing.
             'today' => DB::table('war_room_messages')->where('for_date', WarRoom::today())->whereIn('kind', ['proposal', 'pass'])->get(['id', 'staff_id', 'kind', 'proposal', 'image_url'])
                 ->mapWithKeys(fn ($r) => [$r->staff_id => $r->kind === 'proposal'

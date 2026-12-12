@@ -134,13 +134,14 @@ class GeminiService
      * @param array<int, array> $toolDefs each shaped like the AiTool::definition()
      * @return array{content: string, tool_calls: array<int, array{id: string, name: string, arguments: array}>}
      */
-    public function chatWithTools(array $messages, array $toolDefs = []): array
+    public function chatWithTools(array $messages, array $toolDefs = [], array $opts = []): array
     {
         $this->requireKey();
         $functionDeclarations = $this->toolDefsToFunctionDeclarations($toolDefs);
         $payload = $this->buildPayload($messages, $functionDeclarations);
 
-        $model = AiConfig::model();
+        // LUXE runs on the shop's default model; a caller that chooses its own (the War Room) is priced by it.
+        $model = $opts['model'] ?? AiConfig::model();
         $res = $this->http(45)->post(
             self::API_BASE . "/models/{$model}:generateContent",
             $payload,
@@ -154,9 +155,11 @@ class GeminiService
         // carries the whole prompt and every tool definition, so a flat per-call
         // guess was wrong by several times — and one reply can be several calls.
         $u = $data['usageMetadata'] ?? null;
-        $this->logUsage('text', $model, 1, $u
-            ? self::priceTokens((int) ($u['promptTokenCount'] ?? 0), (int) ($u['candidatesTokenCount'] ?? 0) + (int) ($u['thoughtsTokenCount'] ?? 0))
-            : (float) env('AI_COST_TEXT_CALL', 0.002));
+        $cost = $u
+            ? self::priceTokens((int) ($u['promptTokenCount'] ?? 0), (int) ($u['candidatesTokenCount'] ?? 0) + (int) ($u['thoughtsTokenCount'] ?? 0), $opts['model'] ?? null)
+            : (float) env('AI_COST_TEXT_CALL', 0.002);
+        self::$lastUsage = ['in' => (int) ($u['promptTokenCount'] ?? 0), 'out' => (int) ($u['candidatesTokenCount'] ?? 0), 'cost' => $cost];
+        $this->logUsage('text', $model, 1, $cost);
 
         if (! empty($data['error']['message'])) {
             throw new RuntimeException($data['error']['message']);
