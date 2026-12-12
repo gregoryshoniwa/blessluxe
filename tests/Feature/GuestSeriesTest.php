@@ -39,11 +39,13 @@ class GuestSeriesTest extends TestCase
     }
 
     #[Test]
-    public function a_guest_can_hold_a_size_and_it_lands_in_their_bag(): void
+    public function a_guest_can_hold_a_size_and_once_approved_it_lands_in_their_bag(): void
     {
         $this->series();
 
-        $this->postJson('/api/store/series/GOWN1/slots/slot_S/reserve')->assertOk();
+        // Holding asks who they are — it is the only way to tell a guest "pay now".
+        $this->postJson('/api/store/series/GOWN1/slots/slot_S/reserve')->assertStatus(422)->assertJson(['needs' => 'contact']);
+        $this->takeSize('GOWN1', 'slot_S');
 
         $slot = DB::table('pack_slots')->where('id', 'slot_S')->first();
         $this->assertSame('reserved', $slot->status);
@@ -62,11 +64,12 @@ class GuestSeriesTest extends TestCase
     public function someone_elses_hold_cannot_be_taken_or_released_by_another_visitor(): void
     {
         $this->series();
-        $this->postJson('/api/store/series/GOWN1/slots/slot_S/reserve')->assertOk();
+        $this->postJson('/api/store/series/GOWN1/slots/slot_S/reserve', self::HOLDER)->assertOk();
 
         // A different browser: no session carried over.
         $this->flushSession();
-        $this->postJson('/api/store/series/GOWN1/slots/slot_S/reserve')->assertStatus(409);
+        $this->postJson('/api/store/series/GOWN1/slots/slot_S/reserve', ['name' => 'Someone Else', 'phone' => '0779999999', 'email' => 'else@test.test'])->assertStatus(409);
+        $this->postJson('/api/store/series/GOWN1/slots/slot_S/pay')->assertStatus(403);
         $this->postJson('/api/store/series/GOWN1/slots/slot_S/release')->assertOk();
         $this->assertSame('reserved', DB::table('pack_slots')->where('id', 'slot_S')->value('status'));
 
@@ -79,7 +82,7 @@ class GuestSeriesTest extends TestCase
     public function a_guest_can_let_their_own_hold_go(): void
     {
         $this->series();
-        $this->postJson('/api/store/series/GOWN1/slots/slot_S/reserve')->assertOk();
+        $this->takeSize('GOWN1', 'slot_S');
         $this->postJson('/api/store/series/GOWN1/slots/slot_S/release')->assertOk();
 
         $slot = DB::table('pack_slots')->where('id', 'slot_S')->first();

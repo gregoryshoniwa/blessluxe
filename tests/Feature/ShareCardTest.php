@@ -40,7 +40,7 @@ class ShareCardTest extends TestCase
         $html = $this->get('/shop/series/gown1')->assertOk()->getContent();
         $this->assertStringContainsString('content="https://shop.test/storage/products/gown.jpg"', $html);
         $this->assertStringContainsString('<meta property="og:title" content="Satin Gown · Series — BLESSLUXE">', $html);
-        $this->assertStringContainsString('1 of 2 sizes claimed · $78.00 each', $html);
+        $this->assertStringContainsString('1 of 2 sizes taken · $78.00 each', $html);
         // The old spelling of the link shows the same card.
         $this->assertStringContainsString('content="https://shop.test/storage/products/gown.jpg"', $this->get('/shop/packs/GOWN1')->getContent());
     }

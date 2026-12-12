@@ -87,6 +87,7 @@ class ContextBuilder
             $points = (int) $c->loyalty_points;
             if ($bees['enabled']) $extras[] = "Bees: {$points}" . ($points && $bees['per_usd'] ? ' (worth $' . number_format($points / $bees['per_usd'], 2) . ' at checkout)' : '');
             if (\App\Services\StoreCredit::settings()['enabled']) $extras[] = 'Store credit: $' . number_format(\App\Services\StoreCredit::balance($c->id) / 100, 2);
+            if ($held = \App\Services\SeriesHolds::describeFor($c->id, null)) $extras[] = "Series sizes they hold or have paid for:\n  - " . implode("\n  - ", $held);
             $aff = DB::table('affiliates')->where('customer_id', $c->id)->first(['code', 'status']);
             if ($aff) $extras[] = $aff->status === 'active' ? "Affiliate: yes, active — share code {$aff->code}, dashboard at /affiliate/{$aff->code}/dashboard" : "Affiliate: applied, status {$aff->status}";
             $alerts = Alerts::describe($c->id, null);
@@ -147,6 +148,8 @@ class ContextBuilder
         $lines[] = $account
             ? 'They have a BLESSLUXE account (it lists this number). Nobody is signed in on WhatsApp, so don\'t read out account details — for Bees, credit or saved addresses they sign in on the site. Never suggest creating an account.'
             : 'No account lists this number: treat them as a guest (see how to mention an account, above).';
+        // Sizes held in a series with this number: "when do I pay?" has a real answer.
+        if ($held = \App\Services\SeriesHolds::describeFor($account?->id, $phone)) $lines[] = "Series sizes held or paid for with this number:\n  - " . implode("\n  - ", $held);
         $alerts = Alerts::describe(null, $phone);
         if ($alerts) $lines[] = 'Alerts already set for this number: ' . implode('; ', $alerts);
         $lines[] = 'When they tell you something worth keeping — their name, sizes, a colour or style they like, an event they are shopping for, their budget — CALL remember_customer in that same turn (saying you noted it does nothing; only the tool call keeps it). Never store payment details, passwords or anything sensitive.';

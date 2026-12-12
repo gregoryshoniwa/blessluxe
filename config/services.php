@@ -133,6 +133,16 @@ return [
         'luxe'         => (bool) env('MESSENGER_LUXE', true),
     ],
 
+    // The shop's Telegram channel (App\Services\TelegramPosts): a bot from @BotFather, an admin of the channel,
+    // posts each open series and edits the post as sizes are taken. No token = nothing happens.
+    'telegram' => [
+        'bot_token' => env('TELEGRAM_BOT_TOKEN'),
+        'channel'   => env('TELEGRAM_CHANNEL'),            // @name, or its t.me link
+        'posts'     => (bool) env('TELEGRAM_POSTS', true),
+        // A department's own channel, when it has one; otherwise its series go to the main channel.
+        'channels'  => ['women' => env('TELEGRAM_CHANNEL_WOMEN'), 'men' => env('TELEGRAM_CHANNEL_MEN'), 'kids' => env('TELEGRAM_CHANNEL_KIDS')],
+    ],
+
     'whatsapp' => [
         'token'           => env('WHATSAPP_TOKEN'),
         'phone_number_id' => env('WHATSAPP_PHONE_NUMBER_ID'),
@@ -150,6 +160,8 @@ return [
         'templates'       => [
             'order_paid'    => env('WHATSAPP_TEMPLATE_ORDER_PAID', 'order_confirmed'),
             'series_filled' => env('WHATSAPP_TEMPLATE_SERIES_FILLED', 'series_filled'),
+            // {{1}} first name · {{2}} series · {{3}} size(s) · {{4}} pay by · {{5}} link
+            'series_ready'  => env('WHATSAPP_TEMPLATE_SERIES_READY', 'series_ready'),
             // LUXE's alerts (new arrivals, back in stock, price drops, reminders) outside the 24-hour window.
             // One blank — {{1}} is the whole message. Empty = no approved template yet, so alerts go by email only.
             'alert'         => env('WHATSAPP_TEMPLATE_ALERT'),

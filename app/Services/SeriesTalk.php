@@ -69,7 +69,8 @@ class SeriesTalk
         $joins = DB::table('pack_slots as s')
             ->join('customers as c', 'c.id', '=', 's.customer_id')
             ->where('s.pack_campaign_id', $campaignId)
-            ->where('s.status', 'paid')
+            // Holding a size is joining: nobody pays until the series is complete and confirmed.
+            ->whereIn('s.status', ['reserved', 'paid'])
             ->whereNull('s.deleted_at')
             ->when($cut, fn ($q) => $q->where('s.updated_at', '>', $cut))
             ->orderByDesc('s.updated_at')
@@ -141,7 +142,7 @@ class SeriesTalk
     }
 
     /**
-     * The members row: one entry per PERSON who has paid, with every size they
+     * The members row: one entry per PERSON holding or paid, with every size they
      * took, in the order they joined. Initials only — buying is not a decision
      * to be named. Grouped by customer, not initials, so two "GS" stay two.
      *
@@ -151,7 +152,7 @@ class SeriesTalk
     {
         return DB::table('pack_slots as s')
             ->join('customers as c', 'c.id', '=', 's.customer_id')
-            ->where('s.pack_campaign_id', $campaignId)->where('s.status', 'paid')->whereNull('s.deleted_at')
+            ->where('s.pack_campaign_id', $campaignId)->whereIn('s.status', ['reserved', 'paid'])->whereNull('s.deleted_at')
             ->orderBy('s.updated_at')
             ->get(['s.customer_id', 's.size_label', 's.updated_at', 'c.first_name', 'c.last_name'])
             ->groupBy('customer_id')
@@ -164,11 +165,11 @@ class SeriesTalk
             ->sortBy('joined_at')->values()->all();
     }
 
-    /** Who has actually paid for a size — the people who are "in". */
+    /** Who holds or has paid for a size — the people who are "in". */
     public static function buyers(string $campaignId): array
     {
         return DB::table('pack_slots')->where('pack_campaign_id', $campaignId)
-            ->where('status', 'paid')->whereNull('deleted_at')->whereNotNull('customer_id')
+            ->whereIn('status', ['reserved', 'paid'])->whereNull('deleted_at')->whereNotNull('customer_id')
             ->distinct()->pluck('customer_id')->all();
     }
 

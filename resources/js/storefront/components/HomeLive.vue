@@ -97,7 +97,7 @@ export default {
                             </template>
                             <template v-else-if="i.kind === 'filling'">
                                 <span class="block truncate">{{ i.title }}</span>
-                                <span class="block text-xs truncate"><b :class="i.needs === 1 ? 'text-gold-light' : 'text-white/80'">{{ i.needs === 1 ? 'One more size and it ships' : i.needs + ' sizes still open' }}</b><span class="text-white/55"> · {{ i.paid }} of {{ i.total }} paid</span></span>
+                                <span class="block text-xs truncate"><b :class="i.needs === 1 ? 'text-gold-light' : 'text-white/80'">{{ i.needs === 1 ? 'One more size to go' : i.needs + ' sizes still open' }}</b><span class="text-white/55"> · {{ i.paid }} of {{ i.total }} taken</span></span>
                             </template>
                             <template v-else-if="i.kind === 'review'">
                                 <span class="block line-clamp-2">“{{ i.said }}”</span>

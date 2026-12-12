@@ -301,7 +301,7 @@ class QuickSeriesTest extends TestCase
         $page = $this->getJson('/api/store/series/' . $navy->public_code)->json('campaign');
         $this->assertSame([$photos[1], 'Navy Blue', []], [$page['product']['images'][0], $page['colour'], $page['colours']]);
         $slot = DB::table('pack_slots')->where('pack_campaign_id', $navy->id)->where('size_label', '48')->value('id');
-        $this->postJson("/api/store/series/{$navy->public_code}/slots/{$slot}/reserve")->assertOk();
+        $this->takeSize($navy->public_code, $slot);
         $this->assertSame('48 / Navy Blue', DB::table('cart_line_items as l')->join('product_variants as v', 'v.id', '=', 'l.variant_id')->value('v.title'));
     }
 
@@ -321,16 +321,16 @@ class QuickSeriesTest extends TestCase
         // No colour, or one that isn't offered: refused, and the size stays open.
         $url = "/api/store/series/{$r['codes'][0]}/slots/{$slot['id']}/reserve";
         $this->postJson($url)->assertStatus(422)->assertJson(['needs' => 'colour']);
-        $this->postJson($url, ['colour' => 'Pink'])->assertStatus(422);
+        $this->postJson($url, ['colour' => 'Pink'] + self::HOLDER)->assertStatus(422);
         $this->assertSame('available', DB::table('pack_slots')->where('id', $slot['id'])->value('status'));
 
-        $this->postJson($url, ['colour' => 'Navy Blue'])->assertOk();
+        $this->takeSize($r['codes'][0], $slot['id'], ['colour' => 'Navy Blue']);
         $line = fn () => DB::table('cart_line_items as l')->join('product_variants as v', 'v.id', '=', 'l.variant_id')->where('l.metadata->pack_slot_id', $slot['id'])->value('v.title');
         $this->assertSame('48 / Navy Blue', $line());
         $mine = collect($this->getJson('/api/store/series/' . $r['codes'][0])->json('slots'))->firstWhere('id', $slot['id']);
         $this->assertSame(['reserved', 'Navy Blue', true], [$mine['status'], $mine['colour'], $mine['is_mine']]);
         // Changed their mind before paying: the same hold, the other colour, still one line in the bag.
-        $this->postJson($url, ['colour' => 'Black'])->assertOk();
+        $this->postJson($url, ['colour' => 'Black'] + self::HOLDER)->assertOk();
         $this->assertSame('48 / Black', $line());
         $this->assertSame(1, DB::table('cart_line_items')->count());
 
@@ -425,7 +425,7 @@ class QuickSeriesTest extends TestCase
 
         // Someone is already holding a size when the colours are added.
         $slots = DB::table('pack_slots as s')->join('pack_campaigns as c', 'c.id', '=', 's.pack_campaign_id')->where('c.public_code', $r['codes'][0])->orderBy('s.size_label')->get(['s.id', 's.size_label']);
-        $this->postJson("/api/store/series/{$r['codes'][0]}/slots/{$slots[0]->id}/reserve")->assertOk();
+        $this->postJson("/api/store/series/{$r['codes'][0]}/slots/{$slots[0]->id}/reserve", self::HOLDER)->assertOk();
 
         $this->post("/api/admin/quick/edit/{$r['product_id']}", $this->editPayload($r['product_id'], [
             'title' => 'Three-Piece Suit', 'cost' => '62', 'margin' => '0', 'fixed' => '5',
@@ -443,7 +443,7 @@ class QuickSeriesTest extends TestCase
         // The size that was being held is untouched; an open one can now be taken in Navy.
         $this->assertSame('reserved', DB::table('pack_slots')->where('id', $slots[0]->id)->value('status'));
         $this->postJson("/api/store/series/{$r['codes'][0]}/slots/{$slots[1]->id}/reserve")->assertStatus(422)->assertJson(['needs' => 'colour']);
-        $this->postJson("/api/store/series/{$r['codes'][0]}/slots/{$slots[1]->id}/reserve", ['colour' => 'Navy'])->assertOk();
+        $this->postJson("/api/store/series/{$r['codes'][0]}/slots/{$slots[1]->id}/reserve", ['colour' => 'Navy'] + self::HOLDER)->assertOk();
         $this->assertSame("{$slots[1]->size_label} / Navy", DB::table('product_variants')->where('id', DB::table('pack_slots')->where('id', $slots[1]->id)->value('variant_id'))->value('title'));
 
         // A colour someone is on can't be taken off; one nobody chose can.

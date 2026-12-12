@@ -55,6 +55,10 @@ class PaymentController extends Controller
         $lines = $cart ? $cart->lineItems()->with('variant.product')->get() : collect();
         if ($lines->isEmpty()) return response()->json(['error' => 'Your cart is empty.'], 422);
 
+        // A series size is paid for only once its series is complete and approved, and only
+        // while it is still held — checked here, before any money moves.
+        if ($why = \App\Services\SeriesHolds::bagProblem($lines)) return response()->json(['error' => $why, 'needs' => 'series'], 422);
+
         $customer = Auth::guard('customer')->user();
         $data = $request->validate([
             'option'            => ['nullable', 'string', 'max:60'],

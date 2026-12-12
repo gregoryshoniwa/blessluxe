@@ -46,7 +46,9 @@ class ShopKnowledge
     {
         return "### Two ways to buy\n"
             . "- A SINGLE PIECE: add to bag, checkout, pay. Its page is /shop/{handle}.\n"
-            . "- A SERIES (group buy): claim ONE size on the series' page /shop/series/{code} and pay; when every size is paid the run is ordered together at the lower series price. No account is needed, and no address is asked for — only a name, email and phone.\n"
+            . "- A SERIES (group buy) is HOLD FIRST, PAY LAST. On the series' page /shop/series/{code} a shopper HOLDS a size (as many sizes as they like): it costs nothing and asks only a name, a phone and an email — no account, no address, no payment. When EVERY size is held, the team confirms with the supplier that the run is still available. Only then is each holder written to (by email, their account's bell, and WhatsApp if they asked) with their link to pay, and they have " . \App\Services\SeriesHolds::PAY_HOURS . " hours. A size not paid for in that time is offered to someone else, who can pay at once. When every size is paid the run is ordered together at the lower series price.\n"
+            . "- A series has ONE of each size, like a rail in a shop. If the size someone wants is already taken, they are NOT turned away: on the series page they tap the taken size and hold it in the NEXT RUN of the same series — same piece, same price — which opens by itself. Each run is confirmed with the supplier and paid for on its own, so a later run can take longer to fill. Never say a size is \"sold out\" in a series that is open — say it is taken in this run and can be held in the next.\n"
+            . "- If the supplier no longer has the run, the series is closed and nobody has paid anything. NEVER tell anyone to pay for a series size before they have been told it is confirmed, never say how long the supplier's answer takes, and never promise a series will be confirmed. A search or view result's `stage` says where a series is: still taking holds, being confirmed, or confirmed and being paid.\n"
             . "- Some pieces are offered both ways: singly now at a higher price, or in a series for less. Say so when the search shows both.\n"
             . '- Prices are in US dollars and are the full price of the piece — nothing is added for tax at checkout.';
     }
@@ -62,7 +64,7 @@ class ShopKnowledge
             . "- Every piece says which kind it is. \"{$local['label']}\": {$local['note']}\n"
             . "- \"{$import['label']}\" ({$import['eta']}): {$import['note']}\n"
             . "- SHIPPING for an imported piece or a series size is NOT in the price shown. Each piece says which of two things applies (`shipping` in a search or view result, and on its page): a set amount ADDED AT CHECKOUT, paid with the order (in a series it is that buyer's equal share of bringing the run in) — or, for a piece listed without a weight, PAID ON COLLECTION. When you give a price, say the shipping that will be added if the piece has one (\"$63, plus $24 shipping at checkout\"). Never work out an amount yourself and never call shipping \"free\". A piece already in Zimbabwe has no shipping to pay.\n"
-            . "- A series is ordered only once every size is paid; from then it travels like any import. Everyone in it is told the moment it fills.\n"
+            . "- A series is ordered only once every size is paid — which is after it was complete and confirmed with the supplier; from then it travels like any import. Everyone in it is told the moment the last size is paid.\n"
             . '- GETTING IT ONCE IT IS READY (chosen at checkout): ' . implode('; ', array_map(fn ($o) => "{$o['label']} — {$o['fee_label']}", \App\Services\Delivery::options())) . '. Delivery in Harare is by motorbike and is paid with the order. For any other town nothing is charged at checkout: the team calls to arrange it and agree the cost of the courier — never quote a price for another town.';
     }
 
@@ -90,8 +92,8 @@ class ShopKnowledge
 
         return "### Returns and refunds\n"
             . "- An ordinary order can be returned within {$days} days of being paid, unworn and with its tags. They start it themselves from their account → Returns (/account?tab=returns); the team reviews it and they are told the outcome. A full refund marks the order refunded.\n"
-            . "- A SERIES that doesn't fill by its deadline, or is cancelled, pays everyone back by itself: into BLESSLUXE store credit for an account holder, or as a voucher code sent by email to a buyer with no account. It does NOT go back to the card or wallet — never promise that.\n"
-            . "- Before a series is full, a buyer can give a paid size back from the series page, on the same terms (credit or a voucher). Once it is full it can no longer be given back that way.\n"
+            . "- A SERIES that closes before it was confirmed (not every size taken by its deadline, or the supplier no longer has it) owes nobody anything: people were only HOLDING sizes and had paid nothing — they are told it is closed. Money comes back only in the rare case that a series already confirmed and partly paid is cancelled or passes its deadline; it then pays everyone back by itself: into BLESSLUXE store credit for an account holder, or as a voucher code sent by email to a buyer with no account. It does NOT go back to the card or wallet — never promise that.\n"
+            . "- A size someone is only holding can be let go from the series page at any time — nothing was paid. After paying and before every size is paid, a buyer can give a paid size back from the series page, on the same terms (credit or a voucher). Once it is full it can no longer be given back that way.\n"
             . '- Bees, credit or a voucher that were used on an order go back the way they came when it is refunded.';
     }
 
@@ -167,7 +169,7 @@ class ShopKnowledge
         $wa = Alerts::whatsappReady();
 
         return "### What we send people, and alerts you can set\n"
-            . "- Sent automatically: an email receipt when an order is paid; a message to everyone in a series the moment it fills; a refund notice (with the voucher code, for a buyer without an account); updates when a return is decided" . (WhatsApp::configured() ? '; and, for people who ticked "updates on WhatsApp" at checkout or sent START, the same order and series news on WhatsApp' : '') . ".\n"
+            . "- Sent automatically: an email receipt when an order is paid; a message to everyone holding a size the moment the series is confirmed and ready to pay for (with their link and the time they have); a message to everyone in a series the moment every size is paid; a refund notice (with the voucher code, for a buyer without an account); updates when a return is decided" . (WhatsApp::configured() ? '; and, for people who ticked "updates on WhatsApp" at checkout or sent START, the same order and series news on WhatsApp' : '') . ".\n"
             . "- With set_reminder you can really set: new arrivals (the whole shop, a department or a category — new single pieces AND new series), a piece coming back in stock, a price drop on a piece, or a reminder at a time they choose. They are checked every hour.\n"
             . '- Alerts go by EMAIL to an account. ' . ($wa
                 ? 'They can also go on WhatsApp to someone who opted in, including a WhatsApp number with no account.'
@@ -179,7 +181,7 @@ class ShopKnowledge
     {
         return "### Accounts — and how to mention one to a guest\n"
             . "- A free account (/account/signup, or sign in at /account/login) gives: Bees on every order, one place for all orders and tracking, saved addresses and a wishlist, returns started in two taps, series refunds straight into store credit, alerts by email, and you remembering their sizes and taste.\n"
-            . "- Nothing REQUIRES an account: a guest can buy a single piece or join a series.\n"
+            . "- Nothing REQUIRES an account: a guest can buy a single piece, or hold a size in a series and pay for it when it is confirmed.\n"
             . "- TO A GUEST: mention the account ONCE, lightly, when it would genuinely help with what they just asked (they want to be alerted, to track several orders, to earn Bees, to be remembered). Give the one benefit that fits, with the link. If they don't take it up, do not bring it up again in this conversation, and never make help conditional on signing up.";
     }
 

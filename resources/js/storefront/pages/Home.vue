@@ -248,7 +248,7 @@ export default {
 
             return `${Math.floor(hrs / 24)}d ago`;
         },
-        fillPct(p) { return p.slots_total ? Math.round((p.slots_paid / p.slots_total) * 100) : 0; },
+        fillPct(p) { return p.slots_total ? Math.round(((p.slots_taken ?? p.slots_paid) / p.slots_total) * 100) : 0; },
         ring(p) { return { background: `conic-gradient(var(--color-gold) ${this.fillPct(p)}%, rgba(0,0,0,.08) 0)` }; },
         closesIn(p) {
             if (!p.expires_at) return null;
@@ -321,7 +321,7 @@ export default {
                 <div>
                     <p class="font-script text-3xl text-gold leading-none">Buy it together</p>
                     <h2 class="font-display text-2xl md:text-3xl tracking-widest uppercase mt-1">Filling now</h2>
-                    <p class="text-sm text-black/55 mt-2 max-w-md">Claim your size in a limited run. When every size is taken it ships — if it never fills, what you paid comes back as BLESSLUXE credit or a voucher.</p>
+                    <p class="text-sm text-black/55 mt-2 max-w-md">Hold your size in a limited run — nothing to pay yet. When every size is taken we confirm it with the supplier, and only then does anyone pay.</p>
                 </div>
                 <router-link to="/shop/series" class="inline-flex items-center gap-2 border border-gold text-gold-dark px-6 py-3 text-[10px] font-semibold tracking-[0.25em] uppercase hover:bg-gold hover:text-white transition-colors press">
                     All series <ArrowRight class="w-3.5 h-3.5" />
@@ -333,7 +333,7 @@ export default {
                     :key="p.public_code"
                     :to="`/shop/series/${p.public_code}`"
                     class="flex-shrink-0 w-28 sm:w-32 text-center group"
-                    :title="`${p.title} — ${p.slots_paid} of ${p.slots_total} claimed`"
+                    :title="`${p.title} — ${p.slots_taken ?? p.slots_paid} of ${p.slots_total} taken`"
                 >
                     <span :class="['block w-28 h-28 sm:w-32 sm:h-32 rounded-full p-[3px] transition-transform duration-300 group-hover:scale-105', p.needs === 1 && 'glow-gold']" :style="ring(p)">
                         <span class="block w-full h-full rounded-full bg-cream p-[3px]">

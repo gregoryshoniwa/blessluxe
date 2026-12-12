@@ -17,6 +17,8 @@ class PackCampaign extends Model
     protected $guarded = [];
     protected $casts = [
         'expires_at' => 'datetime',
+        'ready_at'    => 'datetime',
+        'approved_at' => 'datetime',
         'colours'    => 'array',      // [{name, cover}] when buyers pick a colour as they take a size
     ];
 

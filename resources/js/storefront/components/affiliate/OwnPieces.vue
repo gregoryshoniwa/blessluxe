@@ -109,7 +109,7 @@ export default {
                 <button @click="start('series')" class="text-left border border-black/15 p-5 hover:border-gold hover:bg-gold/5 transition-colors">
                     <Users class="w-6 h-6 text-gold" />
                     <span class="block font-display tracking-widest uppercase mt-3">A series</span>
-                    <span class="block text-sm text-black/60 mt-1">A group buy: your supplier sells a whole size run, each buyer takes one size, and you order when every size is paid.</span>
+                    <span class="block text-sm text-black/60 mt-1">A group buy: your supplier sells a whole size run, each buyer holds one size, pays once every size is taken and the series is approved, and you order when every size is paid.</span>
                 </button>
             </div>
             <p class="text-xs text-black/55 mt-5 inline-flex items-start gap-2"><Sparkles class="w-4 h-4 text-gold shrink-0" />

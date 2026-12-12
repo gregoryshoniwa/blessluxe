@@ -81,7 +81,7 @@ class SeriesRefunds
             ->update(['status' => 'closed', 'refunds_started_at' => now(), 'updated_at' => now()]);
         if (! $claimed) return false;
 
-        self::releaseHolds($campaign->id);
+        self::releaseHolds($campaign->id, 'expired');
         self::settle($campaign->id, 'expired');
 
         return true;
@@ -91,7 +91,7 @@ class SeriesRefunds
     public static function cancel(PackCampaign $campaign): int
     {
         PackCampaign::where('id', $campaign->id)->whereNull('refunds_started_at')->update(['refunds_started_at' => now()]);
-        self::releaseHolds($campaign->id);
+        self::releaseHolds($campaign->id, 'cancelled');
 
         return self::settle($campaign->id, 'cancelled');
     }
@@ -223,11 +223,16 @@ class SeriesRefunds
         }
     }
 
-    /** Nobody may start paying for a size in a series that is being wound up. */
-    private static function releaseHolds(string $campaignId): void
+    /**
+     * Nobody may start paying for a size in a series that is being wound up. The
+     * people only HOLDING one paid nothing: they are told so, then let go.
+     */
+    private static function releaseHolds(string $campaignId, string $why = 'cancelled'): void
     {
-        DB::table('pack_slots')->where('pack_campaign_id', $campaignId)->where('status', 'reserved')
-            ->update(['status' => 'available', 'customer_id' => null, 'holder_token' => null, 'reserved_until' => null, 'updated_at' => now()]);
+        SeriesHolds::tellClosed($campaignId, $why);
+        foreach (DB::table('pack_slots')->where('pack_campaign_id', $campaignId)->where('status', 'reserved')->pluck('id') as $id) {
+            SeriesHolds::free($id);
+        }
     }
 
     private static function title(PackCampaign $campaign): string

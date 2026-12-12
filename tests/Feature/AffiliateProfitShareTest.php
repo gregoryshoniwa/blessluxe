@@ -111,7 +111,7 @@ class AffiliateProfitShareTest extends TestCase
         DB::table('affiliate_products')->insert(['id' => 'ap_1', 'affiliate_id' => 'aff_1', 'product_id' => 'prod_1', 'is_active' => true, 'created_at' => now(), 'updated_at' => now()]);
         $this->getJson('/api/store/series')->assertOk()->assertJsonCount(1, 'packs');
 
-        $this->postJson('/api/store/series/GOWN1/slots/slot_M/reserve')->assertOk();
+        $this->takeSize('GOWN1', 'slot_M');
         $meta = json_decode(DB::table('cart_line_items')->value('metadata'), true);
         $this->assertSame(['JANE10', 9000], [$meta['affiliate_code'], $meta['base_price']]);
         $this->pay('c');
@@ -122,7 +122,7 @@ class AffiliateProfitShareTest extends TestCase
 
         // Taken outside any affiliate's shop, a size is nobody's.
         $this->postJson('/api/store/affiliate/clear')->assertOk();
-        $this->postJson('/api/store/series/GOWN1/slots/slot_L/reserve')->assertOk();
+        $this->takeSize('GOWN1', 'slot_L');
         $this->assertArrayNotHasKey('affiliate_code', json_decode(DB::table('cart_line_items')->where('metadata->pack_slot_id', 'slot_L')->value('metadata'), true));
     }
 }

@@ -120,7 +120,7 @@ class MetaCatalog
                 'title'        => self::line($title . $run . ' (series)', 150),
                 // The rule, as the series page states it. No count of sizes taken: Meta fetches on a schedule and a count would be stale.
                 'description'  => self::words([
-                    'A series is a group buy: each buyer takes one size, and it ships when every size is paid. If it doesn\'t fill, what you paid comes back as BLESSLUXE credit or a voucher.',
+                    'A series is a group buy: each buyer holds one size and pays nothing until every size is taken and we have confirmed the run with the supplier. It is then paid for and ordered together.',
                     self::plain($c->definition?->description) ?: self::plain($product->description),
                     $colours ? 'Colours: ' . implode(', ', $colours) . '.' : ($c->colour ? 'Colour: ' . $c->colour . '.' : null),
                     $open ? 'Sizes open: ' . implode(', ', $open) . '.' : null,

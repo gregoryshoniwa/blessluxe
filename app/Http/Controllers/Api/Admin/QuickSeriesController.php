@@ -13,6 +13,21 @@ use Illuminate\Validation\Rule;
 /** Admin → Quick process → Series: a supplier's post to a live series in one form. */
 class QuickSeriesController extends Controller
 {
+    /** GET /api/admin/quick/telegram — is the channel connected, how many series are up, what went wrong last. */
+    public function telegram()
+    {
+        return \App\Services\TelegramPosts::status(true);
+    }
+
+    /** POST /api/admin/quick/telegram/sync — the sweep, on a press: a few new posts, and every changed one edited. */
+    public function telegramSync()
+    {
+        $r = \App\Services\TelegramPosts::sweep();
+        \Illuminate\Support\Facades\Cache::forget('telegram:check');
+
+        return $r + ['status' => \App\Services\TelegramPosts::status(true)];
+    }
+
     /** GET /api/admin/quick/series/options */
     public function options()
     {
@@ -62,9 +77,10 @@ class QuickSeriesController extends Controller
             ->when($heading, fn ($w) => self::inHeading($w, 'p.id', $heading))
             ->when($origin, fn ($w) => $w->where('p.origin_country', $origin))
             ->orderByDesc('c.created_at')->orderByDesc('c.id')
-            ->select('c.id', 'c.public_code', 'c.title', 'c.status', 'c.expires_at', 'c.created_at', 'p.id as product_id', 'p.thumbnail', 'p.origin_country', 's.name as supplier')
+            ->select('c.id', 'c.public_code', 'c.title', 'c.status', 'c.expires_at', 'c.created_at', 'c.ready_at', 'c.approved_at', 'c.run_no', 'p.id as product_id', 'p.thumbnail', 'p.origin_country', 's.name as supplier')
             ->selectSub(fn ($x) => $x->from('pack_slots')->whereColumn('pack_campaign_id', 'c.id')->whereNull('deleted_at')->selectRaw('count(*)'), 'slots')
             ->selectSub(fn ($x) => $x->from('pack_slots')->whereColumn('pack_campaign_id', 'c.id')->whereNull('deleted_at')->where('status', 'paid')->selectRaw('count(*)'), 'paid')
+            ->selectSub(fn ($x) => $x->from('pack_slots')->whereColumn('pack_campaign_id', 'c.id')->whereNull('deleted_at')->where('status', 'reserved')->selectRaw('count(*)'), 'held')
             ->selectSub(fn ($x) => $x->from('pack_slots as ps')->join('product_variants as v', 'v.id', '=', 'ps.variant_id')->whereColumn('ps.pack_campaign_id', 'c.id')->selectRaw('min(v.cost_price)'), 'cost')
             ->selectSub(fn ($x) => $x->from('pack_slots as ps')->join('variant_prices as vp', 'vp.variant_id', '=', 'ps.variant_id')->whereColumn('ps.pack_campaign_id', 'c.id')->where('vp.currency_code', 'usd')->selectRaw('min(vp.amount)'), 'price')
             ->paginate($per);
@@ -81,6 +97,12 @@ class QuickSeriesController extends Controller
                 'origin'    => $r->origin_country,
                 'slots'     => (int) $r->slots,
                 'paid'      => (int) $r->paid,
+                'held'      => (int) $r->held,
+                // 2, 3, …: a run the series opened by itself because someone wanted a size that was taken.
+                'run_no'    => (int) $r->run_no,
+                // collecting · checking (every size held: ask the supplier, then approve) · paying · filled · closed
+                'phase'     => \App\Services\SeriesHolds::phase($r, (int) $r->slots - (int) $r->paid - (int) $r->held),
+                'approved_at' => $r->approved_at ? \Illuminate\Support\Carbon::parse($r->approved_at)->toIso8601String() : null,
                 'cost'      => $r->cost !== null ? (int) $r->cost : null,
                 'price'     => $r->price !== null ? (int) $r->price : null,
                 'expires_at' => $r->expires_at ? \Illuminate\Support\Carbon::parse($r->expires_at)->toIso8601String() : null,

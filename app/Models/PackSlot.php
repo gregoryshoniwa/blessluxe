@@ -14,8 +14,12 @@ class PackSlot extends Model
     protected $keyType = 'string';
     public $incrementing = false;
     protected $guarded = [];
+    // Who holds a size is for staff only — never in a storefront payload.
+    protected $hidden = ['holder_token', 'holder_name', 'holder_phone', 'holder_email', 'pay_token', 'affiliate_code', 'customer_id'];
     protected $casts = [
         'reserved_until' => 'datetime',
+        'held_at'        => 'datetime',
+        'pay_told_at'    => 'datetime',
     ];
 
     public function campaign(): BelongsTo

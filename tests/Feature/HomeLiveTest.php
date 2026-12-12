@@ -57,10 +57,10 @@ class HomeLiveTest extends TestCase
         $items = collect($this->getJson('/api/store/home/live')->assertOk()->json('items'));
         $kind = fn (string $k) => $items->where('kind', $k)->values();
 
-        // A PAID size shows two initials; a held one is nobody's business.
-        $this->assertSame([['RM', '38', '/shop/series/SUIT1']], $kind('joined')->map(fn ($i) => [$i['who'], $i['size'], $i['to']])->all());
-        // The series says what is true: one of three paid, two still open.
-        $this->assertSame([1, 3, 2], [$kind('filling')[0]['paid'], $kind('filling')[0]['total'], $kind('filling')[0]['needs']]);
+        // A size someone holds or has paid for shows two initials — a hold is how everyone joins now; an open one shows nothing.
+        $this->assertEqualsCanonicalizing([['RM', '38', '/shop/series/SUIT1'], ['TN', '40', '/shop/series/SUIT1']], $kind('joined')->map(fn ($i) => [$i['who'], $i['size'], $i['to']])->all());
+        // The series says what is true: two of three taken, one still open.
+        $this->assertSame([2, 3, 1], [$kind('filling')[0]['paid'], $kind('filling')[0]['total'], $kind('filling')[0]['needs']]);
         // A review is shown as its own page shows it; a hidden one is not shown.
         $this->assertSame([['Rudo M.', 4, '/shop/silk-gown']], $kind('review')->map(fn ($i) => [$i['who'], $i['stars'], $i['to']])->all());
         // Top buyers: initials and a count — and a refunded order counts for nothing.

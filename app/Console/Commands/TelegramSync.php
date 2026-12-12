@@ -1,0 +1,37 @@
+<?php
+
+namespace App\Console\Commands;
+
+use App\Services\TelegramPosts;
+use Illuminate\Console\Command;
+
+/**
+ * Keeps the shop's Telegram channel true: posts series that have no post yet
+ * (a few a run) and edits the posts whose series changed. Every five minutes
+ * (routes/console.php), also a button on Quick process → Series. `--check`
+ * only asks Telegram whether the bot may post in the channel.
+ */
+class TelegramSync extends Command
+{
+    protected $signature = 'telegram:sync {--check : Only prove the bot and the channel}';
+    protected $description = 'Post open series to the Telegram channel and keep their posts up to date';
+
+    public function handle(): int
+    {
+        if (! TelegramPosts::on()) {
+            $this->warn('Telegram posting is off: set TELEGRAM_BOT_TOKEN and TELEGRAM_CHANNEL.');
+
+            return self::SUCCESS;
+        }
+        if ($this->option('check')) {
+            $c = TelegramPosts::check();
+            $c['ok'] ? $this->info("{$c['bot']} may post in {$c['channel']}.") : $this->error((string) $c['problem']);
+
+            return $c['ok'] ? self::SUCCESS : self::FAILURE;
+        }
+        $r = TelegramPosts::sweep();
+        $this->info("Posted {$r['posted']}, edited {$r['edited']}, failed {$r['failed']}; {$r['waiting']} still to post." . ($r['error'] ? " Last problem: {$r['error']}" : ''));
+
+        return self::SUCCESS;
+    }
+}

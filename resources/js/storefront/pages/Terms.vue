@@ -21,6 +21,7 @@ export default {
     },
     computed: {
         days() { return this.policy?.return_window_days ?? 30; },
+        payHours() { return this.policy?.series_pay_hours ?? 48; },
         beesPerUsd() { return this.policy?.bees_per_usd ?? 100; },
         maxBees() { return this.policy?.max_bees_percent ?? 50; },
         company() { return this.info.company_name || 'BLESSLUXE'; },
@@ -82,9 +83,9 @@ export default {
 
             <section>
                 <h2 class="font-display text-lg tracking-widest uppercase text-black mb-3">6. Series (group buys)</h2>
-                <p>A series is a run of one piece, split into sizes. You claim a size and pay for it; the run is ordered once every size is claimed, and everyone's pieces arrive together.</p>
-                <p class="mt-3">This means your money is paid before the goods are ordered, which is the nature of buying this way. If a series is cancelled, or does not fill by its deadline, it is closed and nothing is ordered. Everything you paid for your size is then returned to you at once, in full, as BLESSLUXE store credit on your account — or, if you bought without an account or store credit is not available, as a voucher code sent to the email on your order. It is not returned to the card or wallet you paid with. Credit and vouchers do not expire and can be spent on anything in the shop; a voucher is typed at checkout and needs no account. Until a series is full you may give back a size you have paid for, on the same terms. Once a series is full it has been ordered and a size can no longer be given back. We will not hold a claim indefinitely without telling you where it stands.</p>
-                <p class="mt-3">A claim holds a size for a short period before payment; if it isn't paid in that window the size goes back to whoever wants it next.</p>
+                <p>A series is a run of one piece, split into sizes. You first <strong>hold</strong> a size, which costs nothing: we ask for your name, a phone number and an email address so that we can reach you. Holding a size is not a purchase and no contract of sale is made by it; you may let a held size go at any time.</p>
+                <p class="mt-3">When every size in a series is held, we confirm with the supplier that the run is still available. If it is, we approve the series and write to everyone holding a size; from then you have {{ payHours }} hours to pay for yours. A size that is not paid for in that time is offered to someone else. If the supplier can no longer provide the run, or a series does not fill by its deadline, the series is closed and — nobody having been asked to pay — nothing is owed either way. We do not promise that a series will be confirmed, or how long the supplier takes to answer.</p>
+                <p class="mt-3">The run is ordered once every size is paid for, and everyone's pieces arrive together. Between your payment and the order there can still be a short wait while the others pay. If a series is cancelled, or passes its deadline, after you have paid, nothing is ordered and everything you paid for your size is returned to you at once, in full, as BLESSLUXE store credit on your account — or, if you bought without an account or store credit is not available, as a voucher code sent to the email on your order. It is not returned to the card or wallet you paid with. Credit and vouchers do not expire and can be spent on anything in the shop; a voucher is typed at checkout and needs no account. Until every size is paid you may give back a size you have paid for, on the same terms. Once every size is paid the run has been ordered and a size can no longer be given back. We will not hold a payment indefinitely without telling you where it stands.</p>
             </section>
 
             <section>

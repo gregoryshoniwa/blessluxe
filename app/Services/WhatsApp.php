@@ -577,7 +577,7 @@ class WhatsApp
     {
         $base = self::link('');
         $sell = \App\Services\SiteLinks::shows('affiliate');
-        $what = 'BLESSLUXE sells fashion online in Zimbabwe — single pieces, and series (group buys: one size each, at the group\'s price)'
+        $what = 'BLESSLUXE sells fashion online in Zimbabwe — single pieces, and series (group buys: one size each at the group\'s price — a size is HELD without paying, and paid for only once every size is taken and we have confirmed the run with the supplier)'
             . ($sell ? '; and anyone who wants to sell can apply for their own BLESSLUXE shop as an affiliate' : '');
         $invite = "a free account at {$base}/account/signup if they are here to shop"
             . ($sell ? ", or the affiliate application at {$base}/affiliate/apply if they want to sell" : '');
@@ -825,7 +825,7 @@ class WhatsApp
         return rtrim((string) config('app.url'), '/') . $path;
     }
 
-    private static function firstName(string $name): string
+    public static function firstName(string $name): string
     {
         return Str::limit(\App\Services\AI\Colours::givenName($name), 40, '') ?: 'there';
     }

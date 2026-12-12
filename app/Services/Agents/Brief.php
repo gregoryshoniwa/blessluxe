@@ -59,7 +59,7 @@ class Brief
 
         foreach (self::openSeries() as $c) {
             if (isset($rested['series:' . $c['id']])) continue;
-            $s = [$c['claimed'] . ' of ' . $c['total'] . ' sizes claimed'];
+            $s = [$c['claimed'] . ' of ' . $c['total'] . ' sizes taken'];
             if ($c['total'] - $c['claimed'] === 1) $s[] = 'ONE size left';
             if ($c['closes_in_hours'] !== null && $c['closes_in_hours'] <= 48) $s[] = 'closes in ' . $c['closes_in_hours'] . ' hours';
             $out[] = ['type' => 'series', 'id' => $c['id'], 'product_id' => $c['product_id'], 'title' => $c['title'], 'signals' => $s, 'price' => $c['price_label']];
@@ -118,10 +118,10 @@ class Brief
             'price'       => $c['price_label'],
             'price_cents' => $c['price'],
             'shipping_cents' => $c['shipping_cents'] ?? null,
-            'claimed'     => $c['claimed'] . ' of ' . $c['total'] . ' sizes are claimed and paid',
+            'claimed'     => $c['claimed'] . ' of ' . $c['total'] . ' sizes are taken (held or paid)',
             'sizes'       => $c['open_sizes'],
             'closes'      => $c['closes_at'],
-            'how'         => 'A series is a group buy: each buyer claims and pays for one size; when every size is paid the whole run is imported together at the series price. If it does not fill, what each buyer paid comes back in full as BLESSLUXE store credit, or a voucher for a buyer without an account. No account needed.',
+            'how'         => 'A series is a group buy, hold first and pay last: each buyer HOLDS one size, which costs nothing; when every size is held BLESSLUXE confirms the run with the supplier, and only then is everyone asked to pay (' . \App\Services\SeriesHolds::PAY_HOURS . ' hours to do it). When every size is paid the whole run is imported together at the series price. If it does not fill, or the supplier no longer has it, it closes and nobody has paid anything. No account needed.',
             // Said by the piece itself: in the price (their share of bringing the run in), or paid on collection. Never "free".
             'shipping'    => $c['shipping'] ?? 'Shipping will be paid on collection — never say delivery is free or included.',
             'department'  => $c['department'],
@@ -163,7 +163,7 @@ class Brief
                 'id' => (string) $c->id, 'code' => (string) $c->public_code, 'product_id' => $c->product_id ? (string) $c->product_id : null,
                 'title' => (string) ($c->title ?: $c->definition_title ?: $product?->title ?: 'Series'),
                 'price' => (int) $price, 'price_label' => '$' . number_format($price / 100, 2),
-                'total' => $mine->count(), 'claimed' => $mine->where('status', 'paid')->count(),
+                'total' => $mine->count(), 'claimed' => $mine->whereIn('status', ['reserved', 'paid'])->count(),
                 'open_sizes' => self::sizes($mine->where('status', 'available')->pluck('size_label')),
                 'closes_at' => $c->expires_at ? \Illuminate\Support\Carbon::parse($c->expires_at)->format('l j F, H:i') : null,
                 'closes_in_hours' => $c->expires_at ? max(0, (int) now()->diffInHours($c->expires_at, false)) : null,

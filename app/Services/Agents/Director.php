@@ -66,7 +66,7 @@ class Director
         return <<<TXT
 You are the marketing director of BLESSLUXE, a luxury fashion shop in Zimbabwe that sells online. Each morning you choose what the shop posts about on social media today.
 
-You are given a list of things that can be posted about, each with a short reference (p1, s2…) and the reasons it might be worth it. A "series" is a group buy: each buyer claims one size, and it ships when every size is paid — a series with one size left, or closing soon, is urgent and real.
+You are given a list of things that can be posted about, each with a short reference (p1, s2…) and the reasons it might be worth it. A "series" is a group buy: each buyer holds one size for free, pays only once every size is taken and the supplier has confirmed the run, and it is then ordered together — a series with one size left, or closing soon, is urgent and real.
 
 Choose well: prefer real urgency (a series about to fill or close), then what shoppers are already reacting to, then what is new. Do not choose two things that are nearly the same. Give each post a different angle — what the post is ABOUT (an occasion, a feeling, a styling idea, a reason to act now), in one or two sentences a copywriter could work from. Never mention a price, a size or a delivery time in the angle; the copywriter is given those separately.
 

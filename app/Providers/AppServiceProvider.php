@@ -40,6 +40,8 @@ class AppServiceProvider extends ServiceProvider
             'product-engage' => 20, 'product-tap' => 120, 'product-read' => 180,
             // The series chat: a page polls every 8s, a person posts far less often.
             'series-talk' => 30, 'series-read' => 240,
+            // Holding a size is free, so it is paced; a pay-link key can't be guessed at speed.
+            'series-hold' => 30, 'series-claim' => 10,
             // Starting a top-up or a voucher payment; and trying a voucher code —
             // few a minute, so codes can't be guessed at speed.
             'credit-pay' => 10, 'credit-redeem' => 6,

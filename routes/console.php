@@ -41,3 +41,7 @@ Schedule::command('sourcing:run')->hourly()->withoutOverlapping();
 
 // Payments nobody finished: ask the gateways, and close what is still open a day later so what it held goes back.
 Schedule::command('payments:reconcile')->everyFifteenMinutes()->withoutOverlapping();
+
+// The Telegram channel: series with no post yet go up (a few a run) and posts whose series changed are edited.
+// Does nothing without TELEGRAM_BOT_TOKEN. Also a button on Quick process → Series.
+Schedule::command('telegram:sync')->everyFiveMinutes()->withoutOverlapping();

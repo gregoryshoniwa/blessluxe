@@ -209,7 +209,7 @@ export default {
         leaveShop() { affiliateStore.clear(); },
 
         // ── Per card ────────────────────────────────────────────────────
-        fillPct(p) { return p.slots_total ? Math.round((p.slots_paid / p.slots_total) * 100) : 0; },
+        fillPct(p) { return p.slots_total ? Math.round(((p.slots_taken ?? p.slots_paid) / p.slots_total) * 100) : 0; },
         isFull(p) { return p.slots_total > 0 && p.needs === 0; },
         closesIn(p) {
             if (!p.expires_at) return null;
@@ -254,7 +254,7 @@ export default {
         whatsapp(p) {
             const url = `${window.location.origin}/shop/series/${p.public_code}`;
             const price = p.reputation?.price_label ? ` ${p.reputation.price_label} each.` : '';
-            const text = `${p.title} — a BLESSLUXE series. ${p.slots_paid} of ${p.slots_total} sizes claimed, ${p.needs} more needed.${price} Claim yours: ${url}`;
+            const text = `${p.title} — a BLESSLUXE series. ${p.slots_taken} of ${p.slots_total} sizes taken, ${p.needs} more needed.${price} Hold your size now — nothing to pay until every size is taken and the supplier has confirmed it: ${url}`;
 
             return `https://wa.me/?text=${encodeURIComponent(text)}`;
         },
@@ -309,7 +309,7 @@ export default {
                     :key="'ring-' + p.public_code"
                     :to="`/shop/series/${p.public_code}`"
                     class="flex-shrink-0 w-[4.75rem] text-center group"
-                    :title="`${p.title} — ${p.slots_paid} of ${p.slots_total} claimed`"
+                    :title="`${p.title} — ${p.slots_taken} of ${p.slots_total} taken`"
                 >
                     <span class="block w-[4.75rem] h-[4.75rem] rounded-full p-[3px] transition-transform group-hover:scale-105" :style="ring(p)">
                         <span class="block w-full h-full rounded-full bg-cream p-[2px]">
@@ -394,7 +394,7 @@ export default {
                     <div class="relative aspect-[4/5] sm:aspect-[16/9] lg:aspect-auto lg:col-span-5 bg-cream-dark overflow-hidden">
                         <img v-if="featured.thumbnail" :src="featured.thumbnail" :alt="featured.title" class="absolute inset-0 w-full h-full object-cover object-top" />
                         <span class="absolute top-4 left-4 bg-gold text-white text-[10px] font-semibold tracking-[0.2em] uppercase px-3 py-1.5">
-                            {{ featured.needs === 1 ? 'One more and it ships' : `Needs ${featured.needs} more` }}
+                            {{ featured.needs === 1 ? 'One more size to go' : `Needs ${featured.needs} more` }}
                         </span>
                     </div>
                     <div class="lg:col-span-7 p-6 lg:p-10 flex flex-col justify-center">
@@ -404,7 +404,7 @@ export default {
 
                         <div class="mt-5">
                             <div class="flex items-end justify-between gap-3 mb-2">
-                                <p><span class="font-display text-4xl leading-none">{{ featured.slots_paid }}</span><span class="text-sm text-black/55"> of {{ featured.slots_total }} sizes claimed</span></p>
+                                <p><span class="font-display text-4xl leading-none">{{ featured.slots_taken }}</span><span class="text-sm text-black/55"> of {{ featured.slots_total }} sizes taken</span></p>
                                 <p v-if="closesIn(featured)" :class="['inline-flex items-center gap-1.5 text-[10px] font-semibold tracking-[0.2em] uppercase tabular-nums', urgent(featured) ? 'text-red-600' : 'text-black/55']">
                                     <Clock class="w-3.5 h-3.5" /> {{ closesIn(featured) }} left
                                 </p>
@@ -422,7 +422,7 @@ export default {
                             </div>
                         </div>
 
-                        <p class="text-xs text-black/50 mt-4">Pay BLESSLUXE for your size; it ships when every size is taken — and if it never fills, what you paid comes straight back as BLESSLUXE credit or a voucher.</p>
+                        <p class="text-xs text-black/50 mt-4">Hold your size for free. You pay BLESSLUXE only when every size is taken and we've confirmed the run with the supplier — so nobody pays for something that never comes.</p>
                         <div class="flex flex-wrap items-center gap-3 mt-5">
                             <span class="inline-flex items-center gap-2 bg-gold text-white px-6 py-3 text-[10px] font-semibold tracking-[0.3em] uppercase">Take a size <ArrowRight class="w-4 h-4" /></span>
                             <a :href="whatsapp(featured)" target="_blank" rel="noopener" @click.stop class="inline-flex items-center gap-2 min-h-11 border border-emerald-600 text-emerald-700 px-5 py-3 text-[10px] font-semibold tracking-[0.2em] uppercase hover:bg-emerald-600 hover:text-white transition-colors">
@@ -465,7 +465,7 @@ export default {
                             <span v-if="p.video" class="absolute bottom-2 right-2 z-10 w-6 h-6 rounded-full bg-black/55 backdrop-blur flex items-center justify-center" title="This piece has a video"><Play class="w-3 h-3 text-white fill-white" /></span>
 
                             <!-- How close it is, on the picture: the thing a feed is scanned for. -->
-                            <span v-if="isFull(p)" class="absolute bottom-2 left-2 z-10 bg-emerald-600 text-white text-[9px] font-semibold tracking-[0.15em] uppercase px-2 py-1">Full</span>
+                            <span v-if="isFull(p)" class="absolute bottom-2 left-2 z-10 bg-emerald-600 text-white text-[9px] font-semibold tracking-[0.15em] uppercase px-2 py-1">{{ p.phase === 'paying' ? 'Confirmed' : 'All sizes held' }}</span>
                             <span v-else :class="['absolute bottom-2 left-2 z-10 text-white text-[9px] font-semibold tracking-[0.15em] uppercase px-2 py-1', p.needs === 1 ? 'bg-gold needs-one' : 'bg-black/70 backdrop-blur-sm']">
                                 {{ p.needs === 1 ? 'One more' : `Needs ${p.needs}` }}
                             </span>
@@ -492,7 +492,7 @@ export default {
                                     <span v-if="p.people.length > 3" class="w-6 h-6 rounded-full bg-black/10 text-black/60 text-[9px] font-semibold inline-flex items-center justify-center ring-2 ring-white">+{{ p.people.length - 3 }}</span>
                                     <span v-if="!p.people.length" class="text-[11px] text-black/45 pl-0.5">Be the first in</span>
                                 </div>
-                                <span class="text-[11px] text-black/55 inline-flex items-center gap-1 tabular-nums" :title="`${p.slots_paid} of ${p.slots_total} sizes claimed`"><Users class="w-3 h-3 text-gold" /> {{ p.slots_paid }}/{{ p.slots_total }}</span>
+                                <span class="text-[11px] text-black/55 inline-flex items-center gap-1 tabular-nums" :title="`${p.slots_taken} of ${p.slots_total} sizes taken`"><Users class="w-3 h-3 text-gold" /> {{ p.slots_taken }}/{{ p.slots_total }}</span>
                             </div>
                             <div class="bg-cream-dark/60 h-1 overflow-hidden mt-2">
                                 <div class="bar h-full bg-gold" :style="{ width: (revealed[p.public_code] ? fillPct(p) : 0) + '%' }"></div>

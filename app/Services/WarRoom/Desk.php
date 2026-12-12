@@ -175,10 +175,10 @@ class Desk
             'Closed unfilled or cancelled in the last 30 days: ' . DB::table('pack_campaigns')->whereIn('status', ['closed', 'cancelled'])->where('updated_at', '>=', now()->subDays(30))->count(),
         ];
         $near = DB::table('pack_campaigns as c')->join('pack_slots as s', 's.pack_campaign_id', '=', 'c.id')->where('c.status', 'open')->whereNull('c.deleted_at')->whereNull('s.deleted_at')
-            ->selectRaw("c.title, c.public_code, SUM(CASE WHEN s.status = 'paid' THEN 1 ELSE 0 END) paid, COUNT(*) total")->groupBy('c.id', 'c.title', 'c.public_code')
-            ->orderByDesc('paid')->limit(8)->get()->filter(fn ($r) => $r->paid > 0);
-        $lines[] = 'Nearest to filling: ' . ($near->isEmpty() ? 'no series has a paid size yet' : $near->map(fn ($r) => "{$r->title} — {$r->paid} of {$r->total} paid (/shop/series/{$r->public_code})")->implode('; '));
-        $lines[] = 'Rule: a series that does not fill comes back to its buyers as BLESSLUXE credit or a voucher — never to the card.';
+            ->selectRaw("c.title, c.public_code, SUM(CASE WHEN s.status = 'paid' THEN 1 ELSE 0 END) paid, SUM(CASE WHEN s.status = 'reserved' THEN 1 ELSE 0 END) held, COUNT(*) total, MAX(c.approved_at) approved")->groupBy('c.id', 'c.title', 'c.public_code')
+            ->orderByRaw('(paid + held) desc')->limit(8)->get()->filter(fn ($r) => $r->paid + $r->held > 0);
+        $lines[] = 'Nearest to filling: ' . ($near->isEmpty() ? 'no series has a size taken yet' : $near->map(fn ($r) => "{$r->title} — {$r->held} held, {$r->paid} paid of {$r->total}" . ($r->approved ? ', confirmed with the supplier' : ((int) $r->held + (int) $r->paid === (int) $r->total ? ', EVERY SIZE HELD — waiting for the owner to confirm with the supplier and approve' : '')) . " (/shop/series/{$r->public_code})")->implode('; '));
+        $lines[] = 'Rule: a series is hold first, pay last — holding a size is free; nobody pays until every size is held AND the owner has confirmed the run with the supplier and approved it (Quick process → Series); holders then have ' . \App\Services\SeriesHolds::PAY_HOURS . ' hours to pay. A series that closes before that owes nobody anything. Money already paid into a series that then closes comes back as BLESSLUXE credit or a voucher — never to the card.';
 
         return implode("\n", $lines);
     }
@@ -317,7 +317,7 @@ class Desk
         $stale = (int) DB::table('cart_line_items')->where('created_at', '<', now()->subDay())->where('created_at', '>=', $month)->distinct()->count('cart_id');
         $lines[] = "Bags older than a day and still holding pieces (30 days): {$stale}. A bag belongs to a browser, not a person — the shop cannot write to whoever left it.";
         $held = self::n('pack_slots', fn ($q) => $q->where('status', 'reserved'));
-        $lines[] = "Series sizes held right now but not paid: {$held} (a hold lasts 10 minutes).";
+        $lines[] = "Series sizes held right now but not paid: {$held}. A hold is free and lasts until the series is complete and approved; from then the holder has " . \App\Services\SeriesHolds::PAY_HOURS . ' hours to pay or the size reopens.';
 
         $lines[] = 'Accounts: ' . self::n('customers') . ' in all, ' . self::n('customers', fn ($q) => $q->where('created_at', '>=', $month)) . ' new in 30 days, '
             . self::n('customers', fn ($q) => $q->whereNull('email_verified_at')) . ' never confirmed their email, '
@@ -398,6 +398,7 @@ class Desk
         $lines[] = 'Store credit and gift vouchers: ' . $on((bool) $try(fn () => StoreCredit::settings()['enabled'])) . ' (' . self::n('gift_vouchers') . ' vouchers ever). It cannot be transferred or cashed out — that is the law\'s line, not a missing feature.';
         $lines[] = 'Bees (loyalty points), ratings, hearts and reviews: built. ' . self::n('product_comments') . ' reviews, ' . self::n('wishlist_items') . ' wishlist saves.';
         $lines[] = 'Series (group buys) with a group chat, share-to-WhatsApp message and automatic credit when one does not fill: built and ON. Group-chat posts in 30 days: ' . self::n('pack_campaign_posts', fn ($q) => $q->where('created_at', '>=', $month)) . '.';
+        $lines[] = 'Telegram channel (each open series is one post, edited by itself as sizes are held and paid; the button leads to the series page): ' . (config('services.telegram.bot_token') && config('services.telegram.channel') ? 'connected' : 'not connected') . '. Series posted there: ' . self::n('telegram_posts', fn ($q) => $q->whereIn('state', ['posted', 'closed'])) . '. Its subscriber count is not on record.';
         $lines[] = 'LUXE (the AI assistant): website chat and voice, WhatsApp, Messenger. Alerts she has taken: ' . self::n('luxe_alerts', fn ($q) => $q->where('active', true)) . ' active.';
         $lines[] = 'Affiliates: shops with their own design, profit share. Their own pieces: ' . $on((bool) $try(fn () => \App\Services\AffiliateOwn::settings()['enabled'])) . '.';
         $lines[] = 'Marketing agents (drafts a person approves): ' . $on((bool) $try(fn () => \App\Services\Agents\Agents::settings()['enabled'])) . '.';

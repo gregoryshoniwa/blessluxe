@@ -4,7 +4,7 @@ import { confirmDialog, toast } from '../../lib/dialog.js';
 import IconButton from './IconButton.vue';
 import QuickSeriesForm from './QuickSeriesForm.vue';
 import QuickPager from './QuickPager.vue';
-import { Plus, Copy, CopyPlus, Check, ExternalLink, Pencil, Ban, ArrowLeft, Search, MessageCircle } from 'lucide-vue-next';
+import { Plus, Copy, CopyPlus, Check, ExternalLink, Pencil, Ban, ArrowLeft, Search, MessageCircle, Users, X, Phone, LoaderCircle, Send } from 'lucide-vue-next';
 
 const STATUS = {
     open:      ['Open',      'bg-emerald-50 text-emerald-700 border-emerald-200'],
@@ -13,20 +13,34 @@ const STATUS = {
     cancelled: ['Cancelled', 'bg-red-50 text-red-700 border-red-200'],
 };
 
+// Where an OPEN series is on the hold → approve → pay road (App\Services\SeriesHolds).
+const PHASE = {
+    collecting: ['Taking holds',     'bg-emerald-50 text-emerald-700 border-emerald-200'],
+    checking:   ['Ask the supplier', 'bg-amber-100 text-amber-900 border-amber-300'],
+    paying:     ['Being paid',       'bg-sky-50 text-sky-800 border-sky-200'],
+};
+
 /**
  * Quick process → Series: every series in a compact table, newest first, and
  * "Add series" top right. The form opens in place; after publishing you land
  * back here with the new rows marked.
+ *
+ * HOLD FIRST, PAY LAST: buyers hold sizes without paying. When every size is
+ * held the row says "Ask the supplier" — staff open the holders panel, check the
+ * run is still there, and Approve (everyone is then asked to pay) or cancel
+ * (nobody paid, so there is nothing to give back).
  */
 export default {
     name: 'QuickSeriesList',
-    components: { IconButton, QuickSeriesForm, QuickPager, Plus, Copy, CopyPlus, Check, ExternalLink, Pencil, Ban, ArrowLeft, Search, MessageCircle },
+    components: { IconButton, QuickSeriesForm, QuickPager, Plus, Copy, CopyPlus, Check, ExternalLink, Pencil, Ban, ArrowLeft, Search, MessageCircle, Users, X, Phone, LoaderCircle, Send },
     data() {
         return {
             rows: [], page: 1, lastPage: 1, total: 0, from: null, to: null, per: 10,
             q: '', status: '', heading: '', origin: '',
             headings: [], origins: [],
-            loading: true, fresh: [], copied: '', searchTimer: null, statuses: STATUS,
+            loading: true, fresh: [], copied: '', searchTimer: null, statuses: STATUS, phases: PHASE,
+            board: null, boardBusy: false,       // the holders panel: who holds which size
+            telegram: null, telegramBusy: false, // the shop's Telegram channel: connected? how many series are up?
         };
     },
     computed: {
@@ -36,11 +50,14 @@ export default {
         adding() { return this.$route.query.new === '1' || !!this.editId || !!this.copyId; },
     },
     async mounted() {
+        // The bell's "every size is held" link arrives as ?q=CODE.
+        if (this.$route.query.q) this.q = String(this.$route.query.q);
         this.load();
         try {
             const o = await api.get('/api/admin/quick/series/options');
             this.headings = o.headings || []; this.origins = o.origins || [];
         } catch { /* the department and origin filters just stay empty */ }
+        try { this.telegram = await api.get('/api/admin/quick/telegram'); } catch { /* the strip is simply not drawn */ }
     },
     methods: {
         async load(page = 1) {
@@ -73,13 +90,49 @@ export default {
         },
         /** The message a group chat needs: what it is, the price, the sizes left, the link. */
         whatsapp(r) {
-            const text = `${r.title}\n${this.money(r.price)} a piece · ${r.paid} of ${r.slots} sizes taken\nClaim your size: ${r.link}`;
+            const text = `${r.title}\n${this.money(r.price)} a piece · ${r.paid + r.held} of ${r.slots} sizes taken\nHold your size — nothing to pay until every size is taken and the supplier has confirmed it: ${r.link}`;
             window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, '_blank', 'noopener');
         },
         async cancel(r) {
-            if (!(await confirmDialog({ title: `Cancel "${r.title}"?`, body: r.paid ? `${r.paid} ${r.paid === 1 ? 'buyer has' : 'buyers have'} paid — they will need refunds.` : 'Nobody has paid yet. It comes off the shop.', confirmLabel: 'Cancel series', tone: 'danger' }))) return;
-            try { await api.post(`/api/admin/series/campaigns/${r.id}/cancel`); toast('Series cancelled'); this.load(this.page); }
+            if (!(await confirmDialog({ title: `Cancel "${r.title}"?`, body: r.paid ? `${r.paid} ${r.paid === 1 ? 'buyer has' : 'buyers have'} paid — they get it back at once as BLESSLUXE credit or a voucher.${r.held ? ` The ${r.held} only holding a size are told it is not going ahead.` : ''}` : (r.held ? `Nobody has paid. The ${r.held} ${r.held === 1 ? 'person' : 'people'} holding a size ${r.held === 1 ? 'is' : 'are'} told it is not going ahead. It comes off the shop.` : 'Nobody has paid yet. It comes off the shop.'), confirmLabel: 'Cancel series', tone: 'danger' }))) return;
+            try { await api.post(`/api/admin/series/campaigns/${r.id}/cancel`); toast('Series cancelled'); this.board = null; this.load(this.page); }
             catch { toast('Could not cancel that.', { tone: 'error' }); }
+        },
+        badge(r) { return (r.status === 'open' && this.phases[r.phase]) || this.statuses[r.status] || [r.status, '']; },
+        /** Post the series that are not on the channel yet (a few a press) and bring every post up to date. */
+        async telegramSync() {
+            this.telegramBusy = true;
+            try {
+                const r = await api.post('/api/admin/quick/telegram/sync');
+                this.telegram = r.status;
+                toast(r.error && !r.posted && !r.edited ? r.error : `Telegram: ${r.posted} posted, ${r.edited} updated${r.waiting ? `, ${r.waiting} still to post` : ''}.`, r.failed ? { tone: 'error' } : undefined);
+            } catch (e) { toast(e.payload?.error || 'Could not reach Telegram.', { tone: 'error' }); }
+            finally { this.telegramBusy = false; }
+        },
+        async holders(r) {
+            this.board = { row: r, loading: true, slots: [], campaign: null, supplier: null };
+            try { Object.assign(this.board, await api.get(`/api/admin/series/campaigns/${r.id}/holds`), { loading: false }); }
+            catch { toast('Could not load who holds the sizes.', { tone: 'error' }); this.board = null; }
+        },
+        when(iso) { return iso ? new Date(iso).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : ''; },
+        wa(phone) { const d = String(phone || '').replace(/\D+/g, '').replace(/^0/, '263'); return d ? `https://wa.me/${d}` : null; },
+        /** The supplier said yes: everyone holding a size is asked to pay. */
+        async approve() {
+            const b = this.board;
+            if (!(await confirmDialog({ title: 'The supplier still has this run?', body: `Approving asks everyone holding a size to pay — by email, their bell, and WhatsApp where they asked. They have ${b.campaign.pay_hours} hours; a size not paid for by then opens again. This can't be undone.`, confirmLabel: 'Yes — ask them to pay' }))) return;
+            this.boardBusy = true;
+            try {
+                const r = await api.post(`/api/admin/series/campaigns/${b.row.id}/approve`);
+                toast(`Approved. ${r.told} ${r.told === 1 ? 'person was' : 'people were'} asked to pay.`);
+                await this.holders(b.row); this.load(this.page);
+            } catch (e) { toast(e.payload?.error || 'Could not approve that.', { tone: 'error' }); }
+            finally { this.boardBusy = false; }
+        },
+        /** Let go of one person's hold: they can't be reached, or asked to be taken off. */
+        async freeHold(slot) {
+            if (!(await confirmDialog({ title: `Free size ${slot.size}?`, body: `${slot.name || 'This person'} loses the size and it opens for someone else. They are not told — message them first if they should know.`, confirmLabel: 'Free the size', tone: 'danger' }))) return;
+            try { await api.post(`/api/admin/series/campaigns/${this.board.row.id}/slots/${slot.id}/release`); await this.holders(this.board.row); this.load(this.page); }
+            catch (e) { toast(e.payload?.error || 'Could not free that size.', { tone: 'error' }); }
         },
     },
 };
@@ -121,6 +174,24 @@ export default {
             </button>
         </div>
 
+        <!-- The shop's Telegram channel: each open series is one post there, edited as sizes are taken. -->
+        <div v-if="telegram && telegram.has_token" class="mb-3 border border-zinc-200 bg-white px-3 py-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs">
+            <Send class="w-4 h-4 text-sky-600 flex-shrink-0" />
+            <p class="flex-1 min-w-[14rem] text-zinc-600">
+                <template v-if="!telegram.on">Telegram has a bot token but no channel: set <code>TELEGRAM_CHANNEL</code> to the channel's @name.</template>
+                <template v-else-if="telegram.check && !telegram.check.ok"><span class="text-red-700">{{ telegram.check.problem }}</span></template>
+                <template v-else>
+                    <span class="font-medium text-black">{{ telegram.check?.channel || telegram.channel }}</span> on Telegram:
+                    {{ telegram.posted }} series posted<template v-if="telegram.waiting">, {{ telegram.waiting }} waiting to go up (a few every five minutes)</template>.
+                    A post follows its series by itself.
+                    <span v-if="telegram.error" class="block text-red-700">Last problem: {{ telegram.error }}</span>
+                </template>
+            </p>
+            <button v-if="telegram.on" @click="telegramSync" :disabled="telegramBusy" class="border border-zinc-300 px-3 py-1.5 font-medium hover:bg-zinc-50 disabled:opacity-50 inline-flex items-center gap-1.5">
+                <LoaderCircle v-if="telegramBusy" class="w-3.5 h-3.5 animate-spin" /> Post and update now
+            </button>
+        </div>
+
         <div class="bg-white border border-zinc-200">
             <table class="w-full text-sm">
                 <thead class="text-[10px] tracking-widest uppercase text-zinc-500 border-b border-zinc-200">
@@ -154,6 +225,7 @@ export default {
                                 </div>
                                 <div class="min-w-0">
                                     <p class="font-medium truncate max-w-[16rem]" :title="r.title">{{ r.title }}
+                                        <span v-if="r.run_no > 1" class="ml-1 text-[9px] tracking-widest uppercase border border-zinc-300 text-zinc-600 px-1.5 py-0.5 align-middle" title="Opened by itself: someone wanted a size that was taken in the run before">Run {{ r.run_no }}</span>
                                         <span v-if="fresh.includes(r.code)" class="ml-1 text-[9px] tracking-widest uppercase bg-gold text-white px-1.5 py-0.5 align-middle">New</span>
                                     </p>
                                     <p class="font-mono text-[11px] text-zinc-500">{{ r.code }}</p>
@@ -165,12 +237,16 @@ export default {
                         <td class="px-3 py-2 text-right tabular-nums font-medium">{{ money(r.price) }}</td>
                         <td class="px-3 py-2 text-right tabular-nums text-zinc-600">{{ margin(r) }}</td>
                         <td class="px-3 py-2">
-                            <span class="tabular-nums text-zinc-600" :title="`${r.paid} of ${r.slots} sizes paid`">{{ r.paid }}/{{ r.slots }}</span>
+                            <span class="tabular-nums text-zinc-600 whitespace-nowrap" :title="`${r.held} held (not paid yet) · ${r.paid} paid · of ${r.slots} sizes`">{{ r.held + r.paid }}/{{ r.slots }}<span v-if="r.paid" class="text-emerald-700"> · {{ r.paid }} paid</span></span>
                         </td>
                         <td class="px-3 py-2 text-xs text-zinc-600 whitespace-nowrap">{{ closes(r) }}</td>
-                        <td class="px-3 py-2"><span :class="['text-[10px] tracking-widest uppercase border px-1.5 py-0.5 whitespace-nowrap', statuses[r.status]?.[1]]">{{ statuses[r.status]?.[0] || r.status }}</span></td>
+                        <td class="px-3 py-2">
+                            <button v-if="r.status === 'open' && r.phase === 'checking'" @click="holders(r)" :class="['text-[10px] tracking-widest uppercase border px-1.5 py-0.5 whitespace-nowrap font-semibold', badge(r)[1]]" title="Every size is held — ask the supplier, then approve">{{ badge(r)[0] }}</button>
+                            <span v-else :class="['text-[10px] tracking-widest uppercase border px-1.5 py-0.5 whitespace-nowrap', badge(r)[1]]">{{ badge(r)[0] }}</span>
+                        </td>
                         <td class="px-2 py-2">
                             <div class="flex items-center justify-end">
+                                <IconButton label="Who holds the sizes — and approve once the supplier confirms" :tone="r.phase === 'checking' ? 'positive' : undefined" @click="holders(r)"><Users class="w-4 h-4" /></IconButton>
                                 <IconButton :label="copied === r.id ? 'Copied' : 'Copy link'" @click="copy(r)"><Check v-if="copied === r.id" class="w-4 h-4 text-emerald-600" /><Copy v-else class="w-4 h-4" /></IconButton>
                                 <IconButton label="Share on WhatsApp" tone="positive" :disabled="r.status !== 'open'" @click="whatsapp(r)"><MessageCircle class="w-4 h-4" /></IconButton>
                                 <a :href="r.link" target="_blank" rel="noopener" title="Open the series page" aria-label="Open the series page" class="inline-flex items-center justify-center w-8 h-8 rounded text-zinc-500 hover:text-gold hover:bg-gold/10"><ExternalLink class="w-4 h-4" /></a>
@@ -183,6 +259,55 @@ export default {
                 </tbody>
             </table>
             <QuickPager :page="page" :last-page="lastPage" :total="total" :from="from" :to="to" :per="per" @page="load" @per="setPer" />
+        </div>
+
+        <!-- Who holds which size — and the supplier's yes or no. -->
+        <div v-if="board" class="fixed inset-0 z-50 flex justify-end bg-black/40" @click.self="board = null">
+            <aside class="w-full sm:max-w-lg h-dvh bg-white flex flex-col" role="dialog" aria-modal="true" aria-label="Who holds the sizes">
+                <header class="flex items-start gap-3 px-4 py-3 border-b border-zinc-200">
+                    <div class="min-w-0 flex-1">
+                        <p class="font-semibold truncate">{{ board.row.title }}</p>
+                        <p class="font-mono text-[11px] text-zinc-500">{{ board.row.code }}</p>
+                    </div>
+                    <IconButton label="Close" @click="board = null"><X class="w-4 h-4" /></IconButton>
+                </header>
+                <div v-if="board.loading" class="p-6 text-sm text-zinc-500 flex items-center gap-2"><LoaderCircle class="w-4 h-4 animate-spin" /> Loading…</div>
+                <div v-else class="flex-1 overflow-y-auto p-4 space-y-4">
+                    <div v-if="board.campaign.status === 'open' && board.campaign.phase === 'checking'" class="border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
+                        <p class="font-semibold">Every size is held. Nobody has paid.</p>
+                        <p class="mt-1">Ask the supplier whether this run is still available<template v-if="board.supplier"> — <strong>{{ board.supplier.name }}</strong><template v-if="board.supplier.phone"> · <a :href="wa(board.supplier.phone)" target="_blank" rel="noopener" class="underline">{{ board.supplier.phone }}</a></template></template>. If yes, approve it and everyone is asked to pay. If it is gone, cancel the series.</p>
+                        <div class="flex flex-wrap gap-2 mt-3">
+                            <button @click="approve" :disabled="boardBusy" class="bg-gold text-white px-4 py-2 text-xs font-semibold tracking-[0.2em] uppercase hover:bg-gold-dark disabled:opacity-60 inline-flex items-center gap-1.5"><Check class="w-4 h-4" /> Supplier confirmed — ask them to pay</button>
+                            <button @click="cancel(board.row)" :disabled="boardBusy" class="border border-red-300 text-red-700 px-4 py-2 text-xs font-semibold tracking-[0.2em] uppercase hover:bg-red-50 inline-flex items-center gap-1.5"><Ban class="w-4 h-4" /> No longer available</button>
+                        </div>
+                    </div>
+                    <p v-else-if="board.campaign.status === 'open' && board.campaign.phase === 'collecting'" class="border border-zinc-200 bg-zinc-50 p-3 text-sm text-zinc-700">Still taking holds. It can be approved once every size is held — you are rung when that happens.</p>
+                    <p v-else-if="board.campaign.status === 'open'" class="border border-sky-200 bg-sky-50 p-3 text-sm text-sky-900">Approved {{ when(board.campaign.approved_at) }}. Holders have {{ board.campaign.pay_hours }} hours from being asked; a size not paid for by its time opens again by itself.</p>
+
+                    <ul class="divide-y divide-zinc-100 border border-zinc-200">
+                        <li v-for="s in board.slots" :key="s.id" class="flex items-start gap-3 px-3 py-2.5 text-sm">
+                            <span class="w-12 flex-shrink-0 font-semibold tabular-nums">{{ s.size }}</span>
+                            <div class="min-w-0 flex-1">
+                                <template v-if="s.status === 'available'"><span class="text-zinc-400">Open</span></template>
+                                <template v-else>
+                                    <p class="truncate">{{ s.name || '—' }}<span v-if="s.colour" class="text-zinc-500"> · {{ s.colour }}</span><span v-if="!s.account" class="text-zinc-400"> · guest</span></p>
+                                    <p class="text-xs text-zinc-500 break-all">
+                                        <a v-if="s.phone" :href="wa(s.phone)" target="_blank" rel="noopener" class="underline inline-flex items-center gap-1"><Phone class="w-3 h-3" />{{ s.phone }}</a>
+                                        <template v-if="s.email"> · {{ s.email }}</template>
+                                    </p>
+                                    <p v-if="s.status === 'reserved'" class="text-xs text-zinc-500">Held {{ when(s.held_at) }}<template v-if="s.pay_by"> · to pay by {{ when(s.pay_by) }}</template><template v-if="s.told"> · asked</template></p>
+                                </template>
+                            </div>
+                            <span v-if="s.status === 'paid'" class="text-[10px] tracking-widest uppercase border border-emerald-200 bg-emerald-50 text-emerald-700 px-1.5 py-0.5">Paid</span>
+                            <template v-else-if="s.status === 'reserved'">
+                                <span class="text-[10px] tracking-widest uppercase border border-amber-200 bg-amber-50 text-amber-800 px-1.5 py-0.5">Held</span>
+                                <IconButton label="Free this size" tone="danger" @click="freeHold(s)"><X class="w-4 h-4" /></IconButton>
+                            </template>
+                        </li>
+                    </ul>
+                    <p class="text-xs text-zinc-500">These details are for reaching the people in this series only.</p>
+                </div>
+            </aside>
         </div>
 
     </div>

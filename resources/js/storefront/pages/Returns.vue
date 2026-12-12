@@ -95,7 +95,7 @@ export default {
 
             <div>
                 <h2 class="font-display text-lg tracking-widest uppercase text-black mb-3">Series</h2>
-                <p>A series is ordered once every size is claimed, so a piece from one can be returned like any other — but only after it reaches you, not while the series is still filling. If a series is cancelled or doesn't fill by its deadline, nothing is ordered and everything you paid comes back at once as BLESSLUXE store credit — or a voucher by email if you have no account — to spend on anything in the shop. That is different from a return, which goes back to the way you paid.</p>
+                <p>A series is ordered once every size is claimed, so a piece from one can be returned like any other — but only after it reaches you, not while the series is still filling. You only hold your size at first: nobody pays until every size is taken and we have confirmed the run with the supplier, so a series that doesn't fill, or that the supplier can no longer provide, closes with nothing paid. If a series that was already being paid for is cancelled or passes its deadline, nothing is ordered and everything you paid comes back at once as BLESSLUXE store credit — or a voucher by email if you have no account — to spend on anything in the shop. That is different from a return, which goes back to the way you paid.</p>
             </div>
 
             <div class="border-t border-gold/15 pt-6 flex items-start gap-3">

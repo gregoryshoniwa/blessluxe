@@ -16,17 +16,18 @@ use Illuminate\Support\Str;
  * Public pack endpoints — the customer-facing group-buy flow.
  *
  *   GET   /store/packs/{code}                — view a campaign + its slots
- *   POST  /store/packs/{code}/slots/{id}/reserve  — 10-minute hold
+ *   POST  /store/packs/{code}/slots/{id}/reserve  — HOLD a size: no money
+ *   POST  /store/packs/{code}/slots/{id}/pay      — approved: into the bag, to pay
  *   POST  /store/packs/{code}/slots/{id}/release  — drop the hold
+ *   POST  /store/packs/{code}/claim               — open a hold from its emailed link
  *
- * Reservation creates a cart_line_item for the matching variant tagged
- * with the slot_id in metadata so the checkout flow can flip the slot to
- * `paid` once the order materialises.
+ * A size is held first and paid for only once the series is complete and the
+ * shop has confirmed it with the supplier — the rules are App\Services\SeriesHolds.
+ * Paying puts a cart_line_item tagged with the slot_id in the bag, so the
+ * checkout can flip the slot to `paid` once the order materialises.
  */
 class PackController extends Controller
 {
-    public const RESERVATION_MINUTES = 10;
-
     /**
      * Rating, hearts and sales of the piece a series is for — the same numbers
      * its product card shows, never a separate tally.
@@ -58,7 +59,10 @@ class PackController extends Controller
     /** @return list<array{code: string, sizes: ?string, needs: int}> */
     private static function otherRuns(PackCampaign $campaign): array
     {
+        // Other SIZE runs only — a repeat of this same run ("run 2") is listed as a sibling, not as other sizes.
+        $rootId = $campaign->run_of ?: $campaign->id;
         $others = PackCampaign::where('pack_definition_id', $campaign->pack_definition_id)->where('id', '!=', $campaign->id)
+            ->where('id', '!=', $rootId)->whereNull('run_of')
             ->where('status', 'open')->whereNull('deleted_at')
             ->where(fn ($q) => $q->whereNull('expires_at')->orWhere('expires_at', '>', now()))
             ->when($campaign->colour, fn ($q) => $q->where('colour', $campaign->colour), fn ($q) => $q->whereNull('colour'))
@@ -69,14 +73,14 @@ class PackController extends Controller
         return $others->map(fn ($c) => [
             'code'  => $c->public_code,
             'sizes' => self::sizeRange($slots->get($c->id, collect())),
-            'needs' => $slots->get($c->id, collect())->where('status', '!=', 'paid')->count(),
+            'needs' => $slots->get($c->id, collect())->where('status', 'available')->count(),
         ])->sortBy('sizes')->values()->all();
     }
 
     /** "RM" for Rudo Moyo. The most a public page ever says about a buyer. */
     /**
-     * Two initials for a PAID size: the account's name, or — for someone who
-     * bought without one — the initials kept from the name they checked out with.
+     * Two initials for a size someone HOLDS or has PAID for: the account's name,
+     * or — for someone without one — the initials kept from the name they gave.
      */
     public static function slotInitials(PackSlot $slot): ?string
     {
@@ -110,16 +114,36 @@ class PackController extends Controller
         return [optional(Auth::guard('customer')->user())->id, $token];
     }
 
-    private static function holds(PackSlot|\stdClass $slot, ?string $customerId, ?string $token): bool
+    /**
+     * Every holder token this browser answers to: its own, and those of holds it
+     * opened from an emailed link (a size held on a laptop, paid for on a phone).
+     *
+     * @return list<string>
+     */
+    private static function tokens(?Request $request = null): array
     {
-        return ($customerId && $slot->customer_id === $customerId)
-            || ($token && $slot->holder_token && hash_equals((string) $slot->holder_token, $token));
+        $request ??= request();
+        if (! $request->hasSession()) return [];
+
+        return array_values(array_filter(array_merge([(string) $request->session()->get('series_holder')], (array) $request->session()->get('series_claims', []))));
     }
 
-    /** One person, however many sizes: their account, else the order they paid on. */
+    /** @param  string|list<string>|null  $tokens */
+    private static function holds(PackSlot|\stdClass $slot, ?string $customerId, string|array|null $tokens): bool
+    {
+        if ($customerId && $slot->customer_id === $customerId) return true;
+        if (! $slot->holder_token) return false;
+        foreach ((array) $tokens as $t) {
+            if ($t && hash_equals((string) $slot->holder_token, (string) $t)) return true;
+        }
+
+        return false;
+    }
+
+    /** One person, however many sizes: their account, else the browser that took them. */
     private static function buyerKey(PackSlot $slot): string
     {
-        return $slot->customer_id ?: ('o:' . ($slot->order_id ?: $slot->id));
+        return $slot->customer_id ?: ($slot->holder_token ?: ('o:' . ($slot->order_id ?: $slot->id)));
     }
 
     public static function initials($customer): ?string
@@ -132,23 +156,10 @@ class PackController extends Controller
         return $out !== '' ? $out : null;
     }
 
-    /**
-     * Sweeps expired reservations back to `available`. Runs on every read so
-     * we don't need a cron — the storefront page itself heals the campaign.
-     */
+    /** Sizes whose time to pay ran out are open again. Runs on every read — the page heals the series. */
     private function reapExpired(string $campaignId): void
     {
-        PackSlot::where('pack_campaign_id', $campaignId)
-            ->where('status', 'reserved')
-            ->whereNotNull('reserved_until')
-            ->where('reserved_until', '<', now())
-            ->update([
-                'status'        => 'available',
-                'customer_id'   => null,
-                'holder_token'  => null,
-                'reserved_until' => null,
-                'updated_at'    => now(),
-            ]);
+        \App\Services\SeriesHolds::reap($campaignId);
     }
 
     /**
@@ -197,6 +208,8 @@ class PackController extends Controller
                 'slots',
                 'slots as slots_available' => fn ($s) => $s->where('status', 'available'),
                 'slots as slots_paid'      => fn ($s) => $s->where('status', 'paid'),
+                // Held or paid: a size nobody else can take.
+                'slots as slots_taken'     => fn ($s) => $s->whereIn('status', ['reserved', 'paid']),
             ]);
 
         $viaProduct = fn ($cb) => $query->whereHas('slots', fn ($s) => $s->whereNull('deleted_at')->whereHas('variant.product', $cb));
@@ -227,7 +240,8 @@ class PackController extends Controller
             $groups = (clone $query)->get(['id', 'pack_definition_id', 'colour'])->groupBy(fn ($c) => $c->pack_definition_id . '|' . $c->colour);
             $keep = [];
             foreach ($groups as $group) {
-                $best = $group->sortBy(fn ($c) => [-(int) $c->slots_paid, crc32($c->id . $seed)])->first();
+                // The fullest one that still has a size to take; a run with every size held only when there is no other.
+                $best = $group->sortBy(fn ($c) => [(int) $c->slots_available === 0 ? 1 : 0, -(int) $c->slots_taken, crc32($c->id . $seed)])->first();
                 $keep[] = $best->id;
                 $runsOf[$best->id] = $group->count();
             }
@@ -241,7 +255,7 @@ class PackController extends Controller
         $shuffle = fn ($query) => $query->orderByRaw('SUBSTR(id, ' . (6 + $seed % 10) . ', 5)');
         match ($sort) {
             // Nearly there first: the series two sizes short is the one worth joining.
-            'closest' => $shuffle($query->orderByRaw('(slots_count - slots_paid) asc')),
+            'closest' => $shuffle($query->orderByRaw('slots_available asc')),
             // A deadline first, soonest at the top; the undated after them.
             'ending'  => $shuffle($query->orderByRaw('CASE WHEN expires_at IS NULL THEN 1 ELSE 0 END')->orderBy('expires_at')),
             default   => $query->latest(),
@@ -279,7 +293,7 @@ class PackController extends Controller
         $heroes = PackSlot::whereIn('pack_campaign_id', $ids)->whereNull('deleted_at')
             ->with(['variant.product:id,thumbnail,sourcing,rating_count,rating_sum,likes_count,purchases_count', 'variant.product.media', 'variant.prices' => fn ($q) => $q->where('currency_code', 'usd')])
             ->orderBy('size_label')->get()->groupBy('pack_campaign_id');
-        $people = PackSlot::whereIn('pack_campaign_id', $ids)->where('status', 'paid')
+        $people = PackSlot::whereIn('pack_campaign_id', $ids)->whereIn('status', ['reserved', 'paid'])
             ->with('customer:id,first_name,last_name')->get()->groupBy('pack_campaign_id')
             ->map(fn ($rows) => $rows->unique(fn ($r) => self::buyerKey($r))->map(fn ($r) => self::slotInitials($r))->filter()->values()->all());
 
@@ -324,7 +338,11 @@ class PackController extends Controller
                     'slots_total'     => $c->slots_count,
                     'slots_available' => $c->slots_available,
                     'slots_paid'      => $c->slots_paid,
-                    'needs'           => max(0, $c->slots_count - $c->slots_paid),
+                    'slots_taken'     => $c->slots_taken,
+                    // Sizes nobody has taken yet — what stands between this and being confirmed.
+                    'needs'           => (int) $c->slots_available,
+                    // collecting · checking (with the supplier) · paying
+                    'phase'           => \App\Services\SeriesHolds::phase($c, (int) $c->slots_available),
                     'headings'        => array_values(array_unique(array_column($placed, 'heading'))),
                     'catalogues'      => array_values(array_unique(array_column($placed, 'catalogue'))),
                 ];
@@ -339,7 +357,8 @@ class PackController extends Controller
 
         return [
             'open'          => $ids->count(),
-            'people'        => (int) PackSlot::whereIn('pack_campaign_id', $ids)->where('status', 'paid')->whereNotNull('customer_id')->distinct()->count('customer_id'),
+            'people'        => (int) PackSlot::whereIn('pack_campaign_id', $ids)->whereIn('status', ['reserved', 'paid'])
+                ->selectRaw('COUNT(DISTINCT COALESCE(customer_id, holder_token, id)) as n')->value('n'),
             'closing_today' => (int) $open()->whereNotNull('expires_at')->where('expires_at', '<=', now()->endOfDay())->count(),
         ];
     }
@@ -353,11 +372,13 @@ class PackController extends Controller
     {
         $ids = $open()->pluck('id');
 
-        $joins = PackSlot::whereIn('pack_campaign_id', $ids)->where('status', 'paid')->whereNull('deleted_at')
+        $joins = PackSlot::whereIn('pack_campaign_id', $ids)->whereIn('status', ['reserved', 'paid'])->whereNull('deleted_at')
             ->with(['customer:id,first_name,last_name', 'campaign:id,public_code,title,pack_definition_id', 'campaign.definition:id,title'])
             ->orderByDesc('updated_at')->limit($limit)->get()
             ->map(fn ($s) => [
                 'kind'     => 'joined',
+                // Held (no money yet) or paid — the ticker says which.
+                'paid'     => $s->status === 'paid',
                 'initials' => self::slotInitials($s),
                 'size'     => $s->size_label,
                 'series'   => $s->campaign?->title ?: $s->campaign?->definition?->title,
@@ -458,7 +479,10 @@ class PackController extends Controller
 
         $customerId = optional(Auth::guard('customer')->user())->id;
         // Read only — a visitor who has never held a size gets no token here.
-        $token = request()->hasSession() ? request()->session()->get('series_holder') : null;
+        $token = self::tokens();
+
+        // Where each size's line stands across every run of this series (counts only).
+        $line = \App\Services\SeriesHolds::line($campaign);
 
         $slots = PackSlot::query()
             ->where('pack_campaign_id', $campaign->id)
@@ -466,13 +490,12 @@ class PackController extends Controller
                 'variant.product:id,title,handle,thumbnail,description,sourcing,rating_count,rating_sum,likes_count,purchases_count',
                 'variant.product.images' => fn ($q) => $q->orderBy('rank'),
                 'variant.prices' => fn ($q) => $q->where('currency_code', 'usd'),
-                // Only to draw two initials beside a PAID size. Never a name, never
-                // for a hold — a hold is a promise, a payment is a fact.
+                // Only to draw two initials beside a size that is held or paid. Never a name.
                 'customer:id,first_name,last_name',
             ])
             ->orderBy('size_label')
             ->get()
-            ->map(function (PackSlot $s) use ($customerId, $token) {
+            ->map(function (PackSlot $s) use ($customerId, $token, $line) {
                 $price = optional($s->variant?->prices->first())->amount;
                 return [
                     'id'            => $s->id,
@@ -481,8 +504,11 @@ class PackController extends Controller
                     'size_label'    => $s->size_label,
                     // In a pick-your-colour series: what whoever holds or bought this size chose.
                     'colour'        => $s->status !== 'available' ? (($s->variant?->metadata ?? [])['colour'] ?? null) : null,
-                    'reserved_until'=> $s->reserved_until?->toIso8601String(),
-                    'buyer'         => $s->status === 'paid' ? self::slotInitials($s) : null,
+                    // When the holder must have paid by — told to the holder alone.
+                    'pay_by'        => $s->status === 'reserved' && self::holds($s, $customerId, $token) ? $s->reserved_until?->toIso8601String() : null,
+                    'buyer'         => $s->status !== 'available' ? self::slotInitials($s) : null,
+                    // The line for this size across the series' runs: this holder's place, how many tapped in behind, and the number a newcomer would be.
+                    'line'          => $s->status !== 'available' ? ($line[(string) $s->size_label] ?? null) : null,
                     'product' => [
                         'id'        => $s->variant?->product?->id,
                         'title'     => $s->variant?->product?->title,
@@ -504,8 +530,10 @@ class PackController extends Controller
             'reserved'   => $slots->where('status', 'reserved')->count(),
             'paid'       => $slots->where('status', 'paid')->count(),
         ];
-        $totals['needs'] = max(0, $totals['total'] - $totals['paid']);           // what stands between this and shipping
-        $totals['fill_percent'] = $totals['total'] ? (int) round($totals['paid'] / $totals['total'] * 100) : 0;
+        $totals['taken'] = $totals['reserved'] + $totals['paid'];
+        $totals['needs'] = $totals['available'];                                  // sizes nobody has taken yet
+        $totals['to_pay'] = $totals['reserved'];                                  // once approved: held but not yet paid
+        $totals['fill_percent'] = $totals['total'] ? (int) round($totals['taken'] / $totals['total'] * 100) : 0;
 
         // The piece the series is for, in full: the gallery, the words, the price.
         // Every slot is normally the same product; the first says it for all.
@@ -542,10 +570,10 @@ class PackController extends Controller
                 // The same piece's other size runs that are still open — the listing shows
                 // one card per piece, so this is how the rest are reached.
                 'other_runs'  => self::otherRuns($campaign),
-                // Who is already in: two initials each, paid sizes only, no names.
+                // Who is already in: two initials each — holding a size or paid — no names.
                 // It's the thing a stranger looks for before joining — "is anyone
                 // actually in this?" — and it gives nothing away.
-                'people'      => PackSlot::where('pack_campaign_id', $campaign->id)->where('status', 'paid')
+                'people'      => PackSlot::where('pack_campaign_id', $campaign->id)->whereIn('status', ['reserved', 'paid'])
                     ->with('customer:id,first_name,last_name')->get()->unique(fn ($s) => self::buyerKey($s))
                     ->map(fn ($s) => self::slotInitials($s))->filter()->values()->all(),
                 // Inherited from the piece, so the series page says what the
@@ -560,116 +588,123 @@ class PackController extends Controller
                     'description' => $campaign->definition->description,
                     'pack_kind'   => $campaign->definition->pack_kind,
                 ] : null,
-                'reservation_minutes' => self::RESERVATION_MINUTES,
+                // Hold first, pay last: where this series is on that road.
+                'phase'       => \App\Services\SeriesHolds::phase($campaign, $totals['available']),
+                'approved_at' => $campaign->approved_at?->toIso8601String(),
+                'pay_hours'   => \App\Services\SeriesHolds::PAY_HOURS,
+                // A series repeats itself: a taken size can be held in the next run, opened on request.
+                'run_no'      => (int) ($campaign->run_no ?: 1),
+                'sibling_runs' => in_array($campaign->status, ['open', 'filled'], true) ? \App\Services\SeriesHolds::siblings($campaign) : [],
+                'next_run'    => in_array($campaign->status, ['open', 'filled'], true),
             ],
+            // What the hold form can fill in for someone signed in.
+            'me' => ($me = Auth::guard('customer')->user()) ? ['name' => trim($me->first_name . ' ' . $me->last_name), 'phone' => (string) ($me->phone ?? ''), 'email' => (string) $me->email] : null,
             'totals' => $totals,
             'slots'  => $slots,
         ];
     }
 
     /**
-     * Claim a slot for the next 10 minutes — with or without an account. A
-     * guest holds it by a token kept in their session; a signed-in customer by
-     * both, so signing in mid-way doesn't lose the size.
-     * Atomic: takes a row lock on the slot so two simultaneous reserves
-     * for the same slot don't both succeed. Adds the variant to the cart
-     * with `metadata.pack_slot_id` so checkout knows to flip it to paid.
+     * HOLD a size — with or without an account, and without paying. It asks for
+     * a name, a phone and an email (an account's own are used), because that is
+     * the only way to tell a guest "the series is confirmed, pay now".
+     * Atomic: a row lock on the slot, so two people can't both take one size.
      */
     public function reserve(Request $request, string $code, string $slotId)
     {
         [$customerId, $token] = self::holder($request);
-        $seller = \App\Services\AffiliatePricing::viewing($request);
+        $tokens = self::tokens($request);
 
         $campaign = PackCampaign::where('public_code', strtoupper($code))->whereNull('deleted_at')->first();
         if (! $campaign) return response()->json(['error' => 'Pack not found.'], 404);
-        if ($campaign->status !== 'open') {
-            return response()->json(['error' => 'Pack is no longer accepting reservations.'], 422);
-        }
-
         $this->reapExpired($campaign->id);
 
-        // abort(response()->json(...)) inside the transaction throws
-        // HttpResponseException — DB::transaction rolls back, Laravel's
-        // exception handler renders the JSON response. No try/catch needed.
-        $result = DB::transaction(function () use ($slotId, $campaign, $customerId, $token, $request, $seller) {
-            $slot = PackSlot::query()
-                ->where('id', $slotId)
-                ->where('pack_campaign_id', $campaign->id)
-                ->lockForUpdate()
-                ->first();
-            if (! $slot) {
-                abort(response()->json(['error' => 'Slot not found.'], 404));
-            }
-            $isMine = $slot->status === 'reserved' && self::holds($slot, $customerId, $token);
-            if ($slot->status !== 'available' && ! $isMine) {
-                abort(response()->json(['error' => 'Sorry — someone else just claimed that slot.'], 409));
-            }
+        $r = \App\Services\SeriesHolds::hold($request, $campaign, $slotId, [$customerId, $token], Auth::guard('customer')->user(),
+            fn ($slot) => self::holds($slot, $customerId, $tokens));
+        if (isset($r['error'])) return response()->json(array_diff_key($r, ['status' => 1]), $r['status']);
 
-            // A series whose sizes come in any colour: the buyer says which, and the size
-            // becomes that colour's variant — so the colour is on the order, not in a note.
-            $variantId = $slot->variant_id;
-            $choices = array_column((array) $campaign->colours, 'name');
-            if ($choices) {
-                $colour = (string) $request->input('colour', '');
-                if (! in_array($colour, $choices, true)) {
-                    abort(response()->json(['error' => 'Choose a colour first.', 'needs' => 'colour'], 422));
-                }
-                $productId = ProductVariant::where('id', $slot->variant_id)->value('product_id');
-                $variantId = ProductVariant::where('product_id', $productId)->where('title', \App\Services\QuickSeries::variantKey((string) $slot->size_label, $colour))->value('id') ?: $variantId;
-            }
-
-            $slot->update([
-                'status'         => 'reserved',
-                'variant_id'     => $variantId,
-                'customer_id'    => $customerId,
-                'holder_token'   => $token,
-                'reserved_until' => now()->addMinutes(self::RESERVATION_MINUTES),
-            ]);
-
-            // Add (or upsert) a cart line for this slot so checkout sees it.
-            $cartId = $request->session()->get('cart_id');
-            if (! $cartId) {
-                $cartId = 'cart_' . Str::random(20);
-                DB::table('carts')->insert(['id' => $cartId, 'created_at' => now(), 'updated_at' => now()]);
-                $request->session()->put('cart_id', $cartId);
-            }
-
-            $variant = ProductVariant::with(['prices' => fn ($q) => $q->where('currency_code', 'usd')])
-                ->find($slot->variant_id);
-            $unitPrice = (int) (optional($variant?->prices->first())->amount ?? 0);
-
-            // One cart line per slot — keyed by slot_id, not just variant_id.
-            $existing = DB::table('cart_line_items')
-                ->where('cart_id', $cartId)
-                ->where('metadata->pack_slot_id', $slot->id)
-                ->first();
-            // Held already and the colour changed: the bag line follows.
-            if ($existing && $existing->variant_id !== $slot->variant_id) {
-                DB::table('cart_line_items')->where('id', $existing->id)->update(['variant_id' => $slot->variant_id, 'unit_price' => $unitPrice, 'updated_at' => now()]);
-            }
-            if (! $existing) {
-                CartLineItem::create([
-                    'id'         => 'cli_' . Str::random(20),
-                    'cart_id'    => $cartId,
-                    'variant_id' => $slot->variant_id,
-                    'quantity'   => 1,
-                    'unit_price' => $unitPrice,
-                    'metadata'   => [
-                        'pack_slot_id'     => $slot->id,
-                        'pack_campaign_id' => $campaign->id,
-                        'pack_public_code' => $campaign->public_code,
-                    // Taken inside an affiliate's shop: the size is theirs to earn on (a share of its
-                    // profit, like a single piece). A series has no markup — its price is the group's.
-                    ] + ($seller ? ['affiliate_code' => $seller->code, 'base_price' => $unitPrice] : []),
-                ]);
-            }
-            return ['slot' => $slot->fresh()];
-        });
-
-        return ['slot' => $result['slot'], 'reservation_minutes' => self::RESERVATION_MINUTES];
+        return ['slot' => ['id' => $r['slot']->id, 'status' => $r['slot']->status, 'size_label' => $r['slot']->size_label],
+            'phase' => $r['phase'], 'pay_hours' => \App\Services\SeriesHolds::PAY_HOURS];
     }
 
-    /** Release a slot the customer is currently holding. */
+    /**
+     * POST …/slots/{slotId}/next — the size is TAKEN here: hold the same size in the
+     * series' next run instead. The earliest run with that size free is used; when
+     * there is none, the series opens its next run on the spot (SeriesHolds::nextRun).
+     * Nothing is opened until the request is one that can really hold (colour and
+     * contact are checked first), so an empty run is never left behind.
+     */
+    public function next(Request $request, string $code, string $slotId)
+    {
+        [$customerId, $token] = self::holder($request);
+        $tokens = self::tokens($request);
+        $customer = Auth::guard('customer')->user();
+
+        $campaign = PackCampaign::where('public_code', strtoupper($code))->whereNull('deleted_at')->first();
+        $slot = $campaign ? PackSlot::where('id', $slotId)->where('pack_campaign_id', $campaign->id)->first() : null;
+        if (! $slot) return response()->json(['error' => 'That size is not in this series.'], 404);
+        $this->reapExpired($campaign->id);
+        if ($slot->fresh()->status === 'available' && $campaign->status === 'open') {
+            return response()->json(['error' => 'That size is open in this run — take it here.', 'needs' => 'here'], 409);
+        }
+
+        $choices = array_column((array) $campaign->colours, 'name');
+        if ($choices && ! in_array((string) $request->input('colour', ''), $choices, true)) return response()->json(['error' => 'Choose a colour first.', 'needs' => 'colour'], 422);
+        $contact = \App\Services\SeriesHolds::contact($request, $customer);
+        if (isset($contact['error'])) return response()->json(['error' => $contact['error'], 'needs' => 'contact'], 422);
+
+        $run = \App\Services\SeriesHolds::nextRun($campaign, $slot);
+        if (isset($run['error'])) return response()->json(['error' => $run['error']], $run['status']);
+
+        $r = \App\Services\SeriesHolds::hold($request, $run['campaign'], $run['slot']->id, [$customerId, $token], $customer, fn ($s) => self::holds($s, $customerId, $tokens));
+        if (isset($r['error'])) return response()->json(array_diff_key($r, ['status' => 1]), $r['status']);
+
+        return ['code' => $run['campaign']->public_code, 'run_no' => (int) $run['campaign']->run_no, 'phase' => $r['phase'],
+            // Their number in the line for this size.
+            'place' => \App\Services\SeriesHolds::line($run['campaign'])[(string) $r['slot']->size_label]['place'] ?? null,
+            'slot' => ['id' => $r['slot']->id, 'size_label' => $r['slot']->size_label]];
+    }
+
+    /**
+     * POST …/slots/{slotId}/pay — the series is approved: this holder's size goes
+     * into the bag and the page sends them to the checkout.
+     */
+    public function pay(Request $request, string $code, string $slotId)
+    {
+        [$customerId] = self::holder($request);
+        $campaign = PackCampaign::where('public_code', strtoupper($code))->whereNull('deleted_at')->first();
+        if (! $campaign) return response()->json(['error' => 'Pack not found.'], 404);
+        $this->reapExpired($campaign->id);
+
+        $slot = PackSlot::where('id', $slotId)->where('pack_campaign_id', $campaign->id)->first();
+        if (! $slot || ($slot->status !== 'available' && ! self::holds($slot, $customerId, self::tokens($request)))) {
+            return response()->json(['error' => 'That size isn\'t one you are holding from this device. Open the link we sent you, or sign in.'], 403);
+        }
+        $r = \App\Services\SeriesHolds::toBag($request, $campaign, $slot);
+
+        return isset($r['error']) ? response()->json(['error' => $r['error']], $r['status']) : ['ok' => true, 'checkout' => '/checkout'];
+    }
+
+    /**
+     * POST …/claim {hold} — the key from a "pay for your size" link. The browser
+     * that opens it answers for that hold from then on (a guest who held on one
+     * device and pays on another). A wrong key says nothing.
+     */
+    public function claim(Request $request, string $code)
+    {
+        $key = (string) $request->input('hold', '');
+        $campaign = PackCampaign::where('public_code', strtoupper($code))->whereNull('deleted_at')->first();
+        $slot = ($campaign && strlen($key) >= 20)
+            ? PackSlot::where('pack_campaign_id', $campaign->id)->where('pay_token', $key)->where('status', 'reserved')->first() : null;
+        if ($slot && $slot->holder_token) {
+            $claims = (array) $request->session()->get('series_claims', []);
+            if (! in_array($slot->holder_token, $claims, true)) $claims[] = $slot->holder_token;
+            $request->session()->put('series_claims', array_slice($claims, -10));
+        }
+
+        return ['ok' => (bool) $slot];
+    }
+
     /**
      * POST /api/store/series/{code}/slots/{slotId}/leave — give back a size that
      * is already PAID, while the series is still filling. The whole order for it
@@ -679,10 +714,10 @@ class PackController extends Controller
      */
     public function leave(Request $request, string $code, string $slotId)
     {
-        [$customerId, $token] = self::holder($request);
+        [$customerId] = self::holder($request);
         $campaign = PackCampaign::where('public_code', strtoupper($code))->whereNull('deleted_at')->first();
         $slot = $campaign ? PackSlot::where('id', $slotId)->where('pack_campaign_id', $campaign->id)->where('status', 'paid')->first() : null;
-        if (! $slot || ! self::holds($slot, $customerId, $token)) {
+        if (! $slot || ! self::holds($slot, $customerId, self::tokens($request))) {
             return response()->json(['error' => 'That size isn\'t one you have paid for from this device. Message us and we\'ll help.'], 403);
         }
 
@@ -691,36 +726,16 @@ class PackController extends Controller
         return $r['ok'] ? ['left' => true, 'refund' => $r['refund']] : response()->json(['error' => $r['error']], 422);
     }
 
+    /** Let go of a size you are holding. Nothing was paid, so nothing comes back. */
     public function release(Request $request, string $code, string $slotId)
     {
-        [$customerId, $token] = self::holder($request);
+        [$customerId] = self::holder($request);
 
         $campaign = PackCampaign::where('public_code', strtoupper($code))->whereNull('deleted_at')->first();
         if (! $campaign) return response()->json(['error' => 'Pack not found.'], 404);
 
-        DB::transaction(function () use ($slotId, $campaign, $customerId, $token, $request) {
-            $slot = PackSlot::query()
-                ->where('id', $slotId)
-                ->where('pack_campaign_id', $campaign->id)
-                ->where('status', 'reserved')
-                ->lockForUpdate()
-                ->first();
-            if (! $slot || ! self::holds($slot, $customerId, $token)) return;
-            $slot->update([
-                'status'         => 'available',
-                'customer_id'    => null,
-                'holder_token'   => null,
-                'reserved_until' => null,
-            ]);
-            // Drop the matching cart line.
-            $cartId = $request->session()->get('cart_id');
-            if ($cartId) {
-                DB::table('cart_line_items')
-                    ->where('cart_id', $cartId)
-                    ->where('metadata->pack_slot_id', $slot->id)
-                    ->delete();
-            }
-        });
+        $slot = PackSlot::where('id', $slotId)->where('pack_campaign_id', $campaign->id)->where('status', 'reserved')->first();
+        if ($slot && self::holds($slot, $customerId, self::tokens($request))) \App\Services\SeriesHolds::free($slot->id);
 
         return ['ok' => true];
     }
@@ -793,6 +808,7 @@ class PackController extends Controller
                     ->update(['status' => 'filled', 'updated_at' => now()]);
                 if ($flipped) { self::tellEveryoneItFilled($campaignId); \App\Services\AffiliateOwn::seriesFilled($campaignId); }
             }
+            \App\Services\TelegramPosts::later($campaignId);
         }
 
         // A slot going paid — and a campaign filling — both change what the buyer's

@@ -59,10 +59,10 @@ class HomeLive
         return $productIds ? DB::table('products')->whereIn('id', array_unique($productIds))->pluck('thumbnail', 'id')->all() : [];
     }
 
-    /** Sizes PAID for in the shop's own series — initials, the size, the series. */
+    /** Sizes TAKEN in the shop's own series (held, or paid) — initials, the size, the series. */
     private static function joined(): array
     {
-        $slots = PackSlot::where('pack_slots.status', 'paid')->whereNull('pack_slots.deleted_at')->where('pack_slots.updated_at', '>=', now()->subDays(self::DAYS))
+        $slots = PackSlot::whereIn('pack_slots.status', ['reserved', 'paid'])->whereNull('pack_slots.deleted_at')->where('pack_slots.updated_at', '>=', now()->subDays(self::DAYS))
             ->whereHas('campaign', fn ($c) => $c->whereIn('status', ['open', 'filled'])->whereNull('owner_affiliate_id'))
             ->with(['customer:id,first_name,last_name', 'campaign:id,public_code,title,status,pack_definition_id', 'campaign.definition:id,title,product_id'])
             ->orderByDesc('pack_slots.updated_at')->limit(14)->get();
@@ -76,7 +76,7 @@ class HomeLive
         ])->filter(fn ($i) => $i['title'])->values()->all();
     }
 
-    /** Open series nearest to shipping: how many sizes are paid, how many are still open. */
+    /** Open series nearest to complete: how many sizes are taken (held or paid), how many are still open. */
     private static function filling(): array
     {
         $rows = DB::table('pack_campaigns as c')->join('pack_definitions as d', 'd.id', '=', 'c.pack_definition_id')
@@ -84,9 +84,9 @@ class HomeLive
             ->where('c.status', 'open')->whereNull('c.deleted_at')->whereNull('c.owner_affiliate_id')
             ->where(fn ($w) => $w->whereNull('c.expires_at')->orWhere('c.expires_at', '>', now()))
             ->groupBy('c.id', 'c.public_code', 'c.title', 'd.title', 'd.product_id', 'c.cover_url')
-            ->selectRaw("c.id, c.public_code, c.title, d.title as piece, d.product_id, c.cover_url, COUNT(*) as total, SUM(CASE WHEN s.status = 'paid' THEN 1 ELSE 0 END) as paid")
-            ->havingRaw("SUM(CASE WHEN s.status = 'paid' THEN 1 ELSE 0 END) > 0")
-            ->orderByRaw("COUNT(*) - SUM(CASE WHEN s.status = 'paid' THEN 1 ELSE 0 END)")->limit(6)->get();
+            ->selectRaw("c.id, c.public_code, c.title, d.title as piece, d.product_id, c.cover_url, COUNT(*) as total, SUM(CASE WHEN s.status IN ('reserved', 'paid') THEN 1 ELSE 0 END) as paid")
+            ->havingRaw("SUM(CASE WHEN s.status IN ('reserved', 'paid') THEN 1 ELSE 0 END) > 0")
+            ->orderByRaw("COUNT(*) - SUM(CASE WHEN s.status IN ('reserved', 'paid') THEN 1 ELSE 0 END)")->limit(6)->get();
         $thumbs = self::thumbs($rows->pluck('product_id')->all());
 
         return $rows->map(fn ($r) => [

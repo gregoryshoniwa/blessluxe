@@ -121,7 +121,8 @@ class SearchProductsTool extends AiTool
         foreach ($q->orderByDesc('id')->limit(120)->get() as $c) {
             $key = $c->pack_definition_id . '|' . $c->colour;
             $slots = $c->slots;
-            $paid = $slots->where('status', 'paid')->count();
+            // Held or paid: a size nobody else can take. Nobody pays until the series is complete and confirmed.
+            $paid = $slots->whereIn('status', ['reserved', 'paid'])->count();
             if (isset($out[$key]) && $out[$key]['_paid'] >= $paid) continue;
             $price = $slots->map(fn ($s) => optional($s->variant?->prices->first())->amount)->filter()->min();
             $out[$key] = [
@@ -131,7 +132,8 @@ class SearchProductsTool extends AiTool
                 'path'        => '/shop/series/' . $c->public_code,
                 'price_label' => $price ? '$' . number_format($price / 100, 2) : null,
                 'sizes_open'  => $slots->where('status', 'available')->pluck('size_label')->filter()->unique()->values()->all(),
-                'claimed'     => $paid . ' of ' . $slots->count(),
+                'claimed'     => $paid . ' of ' . $slots->count(),                       // sizes held or paid, of all
+                'stage'       => ['collecting' => 'taking holds — holding a size is free, nobody pays yet', 'checking' => 'every size is held — being confirmed with the supplier, nobody pays yet', 'paying' => 'confirmed with the supplier — holders are paying; an open size can be held and paid for now'][\App\Services\SeriesHolds::phase($c, $slots->where('status', 'available')->count())] ?? null,
                 'shipping'    => self::shippingWords($slots->first()?->variant?->product),
                 'closes'      => $c->expires_at?->toFormattedDateString(),
             ] + \App\Services\AI\Colours::fields($colours = \App\Services\AI\Colours::ofSeries($c, $slots->map(fn ($s) => (string) $s->variant?->title)))

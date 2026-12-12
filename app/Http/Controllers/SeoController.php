@@ -201,10 +201,10 @@ class SeoController extends Controller
                     ->where('s.pack_campaign_id', $c->id)->get(['s.status', 'p.thumbnail', 'vp.amount']);
                 $abs = fn (?string $u) => $u ? (Str::startsWith($u, '/') ? $base . $u : $u) : null;
                 $price = $slots->pluck('amount')->filter()->min();
-                $paid = $slots->where('status', 'paid')->count();
+                $paid = $slots->whereIn('status', ['reserved', 'paid'])->count();       // held or paid: taken
                 $title = (string) ($c->title ?: $c->definition_title ?: 'Series');
                 $state = $c->status === 'open'
-                    ? "{$paid} of {$slots->count()} sizes claimed" . ($price ? ' · $' . number_format($price / 100, 2) . ' each' : '') . '. Claim your size before it fills.'
+                    ? "{$paid} of {$slots->count()} sizes taken" . ($price ? ' · $' . number_format($price / 100, 2) . ' each' : '') . '. Hold your size — nothing to pay until every size is taken and confirmed.'
                     : 'This series has ' . ($c->status === 'filled' ? 'filled' : 'closed') . ' — see what is filling now.';
 
                 return [

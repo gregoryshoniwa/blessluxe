@@ -180,17 +180,52 @@ class AdminPackController extends Controller
     {
         $campaign = PackCampaign::findOrFail($id);
         $campaign->update(['status' => 'cancelled']);
-        // Everyone who had paid is paid back at once, as store credit or a voucher.
+        // Everyone who had paid is paid back at once, as store credit or a voucher;
+        // everyone only HOLDING a size is told it isn't going ahead and that nothing was taken.
         $refunded = \App\Services\SeriesRefunds::cancel($campaign);
-        // Release any live reservations so customers don't see frozen carts.
-        PackSlot::where('pack_campaign_id', $id)
-            ->where('status', 'reserved')
-            ->update([
-                'status'        => 'available',
-                'customer_id'   => null,
-                'reserved_until' => null,
-                'updated_at'    => now(),
-            ]);
+
+        return ['ok' => true];
+    }
+
+    /** GET …/campaigns/{id}/holds — who holds which size and how to reach them. Staff only. */
+    public function holds(string $id)
+    {
+        $campaign = PackCampaign::with('definition')->findOrFail($id);
+        \App\Services\SeriesHolds::reap($campaign->id);
+        $supplier = DB::table('pack_definitions as d')->join('products as p', 'p.id', '=', 'd.product_id')->leftJoin('suppliers as s', 's.id', '=', 'p.supplier_id')
+            ->where('d.id', $campaign->pack_definition_id)->first(['s.name', 's.phone', 's.link']);
+
+        return [
+            'campaign' => [
+                'id' => $campaign->id, 'code' => $campaign->public_code, 'title' => \App\Services\SeriesHolds::title($campaign),
+                'status' => $campaign->status, 'phase' => \App\Services\SeriesHolds::phase($campaign),
+                'ready_at' => $campaign->ready_at?->toIso8601String(), 'approved_at' => $campaign->approved_at?->toIso8601String(),
+                'pay_hours' => \App\Services\SeriesHolds::PAY_HOURS,
+            ],
+            'supplier' => $supplier && $supplier->name ? ['name' => $supplier->name, 'phone' => $supplier->phone, 'link' => $supplier->link] : null,
+            'slots'    => \App\Services\SeriesHolds::board($campaign),
+        ];
+    }
+
+    /**
+     * POST …/campaigns/{id}/approve — staff have asked the supplier and the run is
+     * still there. Every holder is given the time to pay and told, with their link.
+     */
+    public function approve(Request $request, string $id)
+    {
+        $campaign = PackCampaign::with('definition')->findOrFail($id);
+        $r = \App\Services\SeriesHolds::approve($campaign, (string) optional($request->user())->id);
+
+        return isset($r['error']) ? response()->json(['error' => $r['error']], 422) : $r;
+    }
+
+    /** POST …/campaigns/{id}/slots/{slotId}/release — staff let go of a hold (the person can't be reached, or asked). */
+    public function releaseHold(string $id, string $slotId)
+    {
+        $slot = PackSlot::where('id', $slotId)->where('pack_campaign_id', $id)->where('status', 'reserved')->first();
+        if (! $slot) return response()->json(['error' => 'That size is not being held.'], 422);
+        \App\Services\SeriesHolds::free($slot->id);
+
         return ['ok' => true];
     }
 

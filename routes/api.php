@@ -171,7 +171,13 @@ Route::prefix('store')->group(function () {
         foreach (['series', 'packs'] as $word) {
             Route::get  ("/{$word}",                                [PackController::class, 'index']);
             Route::get  ("/{$word}/{code}",                         [PackController::class, 'show']);
-            Route::post ("/{$word}/{code}/slots/{slotId}/reserve",  [PackController::class, 'reserve']);
+            // Hold first, pay last (App\Services\SeriesHolds): `reserve` holds a size and takes no money;
+            // `pay` puts an approved series' held size in the bag; `claim` opens a hold from its emailed link.
+            Route::post ("/{$word}/{code}/slots/{slotId}/reserve",  [PackController::class, 'reserve'])->middleware('throttle:series-hold');
+            // The size is taken: hold it in the series' next run, which opens by itself when there isn't one.
+            Route::post ("/{$word}/{code}/slots/{slotId}/next",     [PackController::class, 'next'])->middleware('throttle:series-hold');
+            Route::post ("/{$word}/{code}/slots/{slotId}/pay",      [PackController::class, 'pay'])->middleware('throttle:series-hold');
+            Route::post ("/{$word}/{code}/claim",                   [PackController::class, 'claim'])->middleware('throttle:series-claim');
             Route::post ("/{$word}/{code}/slots/{slotId}/release",  [PackController::class, 'release']);
             // A PAID size given back before the series fills: the money returns as credit or a voucher.
             Route::post ("/{$word}/{code}/slots/{slotId}/leave",    [PackController::class, 'leave'])->middleware('throttle:10,1');
@@ -475,6 +481,8 @@ Route::middleware('web')->prefix('admin')->group(function () {
         Route::get ('/quick/products',       [\App\Http\Controllers\Api\Admin\QuickProductController::class, 'index']);
         Route::post('/quick/products',       [\App\Http\Controllers\Api\Admin\QuickProductController::class, 'store']);
         Route::get ('/quick/series',         [\App\Http\Controllers\Api\Admin\QuickSeriesController::class, 'index']);
+        Route::get ('/quick/telegram',       [\App\Http\Controllers\Api\Admin\QuickSeriesController::class, 'telegram']);
+        Route::post('/quick/telegram/sync',  [\App\Http\Controllers\Api\Admin\QuickSeriesController::class, 'telegramSync'])->middleware('throttle:10,1');
         Route::get ('/quick/series/options', [\App\Http\Controllers\Api\Admin\QuickSeriesController::class, 'options']);
         Route::post('/quick/series/read',    [\App\Http\Controllers\Api\Admin\QuickSeriesController::class, 'read'])->middleware('throttle:20,1');
         Route::get ('/quick/prices',            [\App\Http\Controllers\Api\Admin\QuickPricesController::class, 'index']);
@@ -718,6 +726,10 @@ Route::middleware('web')->prefix('admin')->group(function () {
             Route::get   ("/{$word}/campaigns",         [AdminPackController::class, 'indexCampaigns']);
             Route::post  ("/{$word}/campaigns",         [AdminPackController::class, 'launchCampaign']);
             Route::post  ("/{$word}/campaigns/{id}/cancel", [AdminPackController::class, 'cancelCampaign']);
+            // Every size is held: who holds what, and the supplier's yes (everyone is then asked to pay).
+            Route::get   ("/{$word}/campaigns/{id}/holds",   [AdminPackController::class, 'holds']);
+            Route::post  ("/{$word}/campaigns/{id}/approve", [AdminPackController::class, 'approve']);
+            Route::post  ("/{$word}/campaigns/{id}/slots/{slotId}/release", [AdminPackController::class, 'releaseHold']);
         }
 
         // Announcements (hero slides + top bar).

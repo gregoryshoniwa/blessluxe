@@ -48,6 +48,7 @@ export default {
                 <ul class="list-disc pl-5 space-y-2">
                     <li><strong class="text-black">Your account.</strong> Name, email address, phone number, a password (stored only in scrambled form — we cannot read it) and the addresses you save. If you sign in with Google we receive your name and email from Google, nothing else.</li>
                     <li><strong class="text-black">Your orders.</strong> What you bought, what you paid, where it went, and any return you ask for. If you buy without an account we keep the name, email and phone number you give at checkout, because it is the only way to reach you about that order.</li>
+                    <li><strong class="text-black">A size you hold in a series.</strong> The name, phone number and email you give when you hold a size — before anything is paid — so that we can tell you when the series is confirmed and ready to pay for. Our staff see them; other shoppers see two initials. They are removed from the size when you let it go, when your time to pay runs out, or when the series closes.</li>
                     <li><strong class="text-black">Payments.</strong> You pay on a licensed payment provider's system. We receive whether the payment succeeded, the amount, a reference and the method used. We never see or store your card number, PIN or wallet password.</li>
                     <li><strong class="text-black">Store credit, vouchers and Bees.</strong> The balance and every movement on it, so it can be shown to you and corrected if something goes wrong.</li>
                     <li><strong class="text-black">Messages.</strong> What you write to us and what we answer — on WhatsApp, on Facebook Messenger, in the affiliate inbox and in a series' group chat — including photos you send.</li>
@@ -61,7 +62,7 @@ export default {
 
             <section>
                 <h2 class="font-display text-lg tracking-widest uppercase text-black mb-3">3. What we use it for</h2>
-                <p>To take and deliver your order and tell you how it is going; to run your account, your Bees and any credit you hold; to answer you; to run a series and tell everyone in it when it fills or closes; to show you the community you chose to join; to prevent fraud and abuse; and to keep the records the law asks a business to keep.</p>
+                <p>To take and deliver your order and tell you how it is going; to run your account, your Bees and any credit you hold; to answer you; to run a series — including writing to you, at the name, phone and email you gave when you held a size, when it is confirmed and ready to pay for, and when it fills or closes; to show you the community you chose to join; to prevent fraud and abuse; and to keep the records the law asks a business to keep.</p>
                 <p class="mt-3">We send marketing messages only where you agreed — the WhatsApp tick box at checkout is unticked until you tick it. Sending STOP on WhatsApp ends those messages at once, and you can ask us at any time to stop any other marketing message. Messages about an order you placed are not marketing and are always sent.</p>
             </section>
 
@@ -83,7 +84,7 @@ export default {
 
             <section>
                 <h2 class="font-display text-lg tracking-widest uppercase text-black mb-3">5. What other people can see</h2>
-                <p>Most of what we hold is seen only by you and our staff. What is public is what you choose to publish: your Hive page and what you post there, and a review, which shows a short form of your name ("Rudo M."). When you take a size in a series, others see two initials — never your name. Measurements stay private unless you open them up, and how many hearts a look received is shown only to its author.</p>
+                <p>Most of what we hold is seen only by you and our staff. What is public is what you choose to publish: your Hive page and what you post there, and a review, which shows a short form of your name ("Rudo M."). When you take a size in a series, others see two initials — never your name. The same two initials appear beside that size on our Telegram channel, where each series is posted; nothing else about you is sent there. Measurements stay private unless you open them up, and how many hearts a look received is shown only to its author.</p>
             </section>
 
             <section>

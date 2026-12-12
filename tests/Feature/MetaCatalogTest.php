@@ -119,7 +119,7 @@ class MetaCatalogTest extends TestCase
         $this->assertSame('https://shop.test/shop/series/SUIT1', (string) $suit->link);
         $this->assertSame('60.00 USD', (string) $suit->price);
         $this->assertStringContainsString('(series)', (string) $suit->title);
-        $this->assertStringContainsString('credit or a voucher', (string) $suit->description);
+        $this->assertStringContainsString('pays nothing until every size is taken', (string) $suit->description);
         $this->assertStringContainsString('Sizes open: 40.', (string) $suit->description);
         $this->assertStringContainsString('Shipping ($24.00) is added at checkout.', (string) $suit->description);
         $this->assertStringNotContainsStringIgnoringCase('free', $res->getContent());

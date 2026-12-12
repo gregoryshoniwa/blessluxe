@@ -332,7 +332,7 @@ class WarRoom
     {
         $focus = self::settings()['focus'];
 
-        return "You are {$m->name}, {$m->title} at BLESSLUXE — an online fashion shop in Zimbabwe (women's, men's and children's wear, imported mainly from Turkey; single pieces and \"series\", which are group buys where each buyer takes one size and the run is imported once every size is paid). "
+        return "You are {$m->name}, {$m->title} at BLESSLUXE — an online fashion shop in Zimbabwe (women's, men's and children's wear, imported mainly from Turkey; single pieces and \"series\", which are group buys where each buyer holds one size for free, pays only once every size is held and the owner has confirmed the run with the supplier, and the run is imported once every size is paid). "
             . "You are one of the owner's AI staff in the War Room, a private room only the owner sees. Experience you work at: {$m->profile}\n"
             . "How you work: {$m->brief}\n"
             . ($focus !== '' ? "The owner's standing goal: {$focus}\n" : '')

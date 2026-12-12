@@ -18,7 +18,9 @@ class SeriesSettle extends Command
     public function handle(): int
     {
         $r = SeriesRefunds::sweep();
-        $this->info("Closed {$r['expired']} series; paid back {$r['refunded']} order(s).");
+        // Approved series: a size nobody paid for in time is open again.
+        $lapsed = \App\Services\SeriesHolds::reap();
+        $this->info("Closed {$r['expired']} series; paid back {$r['refunded']} order(s); {$lapsed} unpaid size(s) reopened.");
 
         return self::SUCCESS;
     }

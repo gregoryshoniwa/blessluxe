@@ -50,7 +50,7 @@ class SeriesRefundsTest extends TestCase
         static $n = 0; $n++;
         Auth::forgetGuards();
         if ($customerId) $this->actingAs(Customer::find($customerId), 'customer');
-        $this->postJson("/api/store/series/GOWN1/slots/slot_$size/reserve")->assertOk();
+        $this->takeSize('GOWN1', "slot_$size");
         $line = DB::table('cart_line_items')->where('metadata->pack_slot_id', "slot_$size")->first();
 
         $session = PaymentSession::create(['id' => "payses_sr_$n", 'reference' => "BL-SR-$n", 'provider' => 'paynow', 'kind' => 'order', 'status' => 'pending',
@@ -127,7 +127,7 @@ class SeriesRefundsTest extends TestCase
         DB::table('pack_campaigns')->insert(['id' => 'camp_2', 'pack_definition_id' => 'def_1', 'public_code' => 'GOWN2', 'status' => 'open', 'created_at' => now(), 'updated_at' => now()]);
         DB::table('pack_slots')->insert(['id' => 'slot_X', 'pack_campaign_id' => 'camp_2', 'variant_id' => 'var_1', 'size_label' => 'X', 'status' => 'available', 'created_at' => now(), 'updated_at' => now()]);
         $this->flushSession();
-        $this->postJson('/api/store/series/GOWN2/slots/slot_X/reserve')->assertOk();
+        $this->takeSize('GOWN2', 'slot_X');
         $line = DB::table('cart_line_items')->where('metadata->pack_slot_id', 'slot_X')->first();
         $s = PaymentSession::create(['id' => 'payses_c2', 'reference' => 'BL-C2', 'provider' => 'paynow', 'kind' => 'order', 'status' => 'pending', 'amount' => 9000, 'currency_code' => 'usd', 'email' => 'two@test.test',
             'cart_snapshot' => ['cart_id' => $line->cart_id, 'subtotal' => 9000, 'total' => 9000, 'contact' => ['name' => 'Chipo D'], 'items' => [['variant_id' => 'var_1', 'quantity' => 1, 'unit_price' => 9000, 'metadata' => json_decode($line->metadata, true)]]]]);

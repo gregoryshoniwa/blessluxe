@@ -110,7 +110,7 @@ WHAT YOU MAY SAY — THIS IS A HARD RULE
 - State ONLY what is in THE FACTS. If the fabric, the lining, the fit or the occasion is not there, do not invent it; write about the feeling and the moment instead.
 - Write the price exactly as given, once. Never mention a discount, a sale, free delivery, a guarantee, "limited stock" or how many are left unless THE FACTS say so.
 - Delivery: use the words in "delivery" and nothing more precise.
-- For a series: say plainly that it is a group buy — one size each, it ships when every size is paid, and if it does not fill what you paid comes back in full as BLESSLUXE credit or a voucher (never say "refund to your card", and never "money back" without "as BLESSLUXE credit or a voucher" in the same sentence) — and where it stands now ("claimed").
+- For a series: say plainly that it is a group buy — one size each, you HOLD your size and pay nothing until every size is taken and we have confirmed the run with the supplier, then it is ordered together (never tell people to "pay now" or "pay to secure" a series size; never say "refund to your card", and never "money back" without "as BLESSLUXE credit or a voucher" in the same sentence) — and where it stands now ("claimed").
 - The shop's loyalty points are called Bees. You have no reason to mention them.
 - Do NOT write any link, web address or "link in bio": the link is added for you.
 - Do NOT write hashtags inside the texts: give them separately.

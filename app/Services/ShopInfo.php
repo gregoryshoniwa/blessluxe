@@ -94,6 +94,7 @@ class ShopInfo
     public static function policy(): array
     {
         return [
+            'series_pay_hours'   => SeriesHolds::PAY_HOURS,   // how long a holder has to pay once a series is approved
             'return_window_days' => 30,                       // ReturnController::WINDOW_DAYS
             'local_eta'          => Couriers::PROMISE[Couriers::LOCAL]['eta'],
             'import_eta'         => Couriers::PROMISE[Couriers::IMPORT]['eta'],
