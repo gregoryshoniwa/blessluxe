@@ -427,4 +427,32 @@ class SeriesHoldFirstTest extends TestCase
         $this->assertSame('series_progress', $sent[1]['template']['name']);
         $this->assertCount(1, $sent[1]['template']['components']);
     }
+
+    #[Test]
+    public function the_wishlist_lists_the_sizes_a_person_holds_and_nobody_elses(): void
+    {
+        Mail::fake();
+        $this->getJson('/api/store/series/mine')->assertOk()->assertJsonPath('count', 0);
+
+        // A guest holds S: it is on their list, with where it stands and nothing about who they are.
+        $this->hold('S')->assertOk();
+        $mine = $this->getJson('/api/store/series/mine')->assertOk()->assertJsonPath('count', 1);
+        $this->assertSame(['GOWN1', 'S', 'holding', 1, 2], [$mine->json('sizes.0.code'), $mine->json('sizes.0.size'), $mine->json('sizes.0.state'), $mine->json('sizes.0.taken'), $mine->json('sizes.0.total')]);
+        $this->assertNull($mine->json('sizes.0.pay_by'));
+        foreach (['Rudo', '0772', 'guest.test', 'pay_token', 'holder_'] as $private) $this->assertStringNotContainsString($private, $mine->getContent());
+        $this->getJson('/api/store/series/mine?count=1')->assertOk()->assertExactJson(['count' => 1]);
+
+        // Another person sees only their own.
+        Auth::forgetGuards();
+        $this->flushSession();
+        $this->getJson('/api/store/series/mine')->assertOk()->assertJsonPath('count', 0);
+        $this->actingAs(Customer::find('cust_1'), 'customer')->postJson('/api/store/series/GOWN1/slots/slot_M/reserve')->assertOk();
+        $this->getJson('/api/store/series/mine')->assertOk()->assertJsonPath('count', 1)->assertJsonPath('sizes.0.size', 'M')->assertJsonPath('sizes.0.state', 'checking');
+
+        // Approved: it says pay, and by when.
+        $this->staff()->postJson('/api/admin/series/campaigns/camp_1/approve')->assertOk();
+        Auth::forgetGuards();
+        $paying = $this->actingAs(Customer::find('cust_1'), 'customer')->getJson('/api/store/series/mine')->assertOk()->assertJsonPath('sizes.0.state', 'pay');
+        $this->assertNotNull($paying->json('sizes.0.pay_by'));
+    }
 }

@@ -6,6 +6,7 @@ import { siteLinks } from '../site-links.js';
 import { cart, state as bagState } from '../cart-store.js';
 import MobileNavDrawer from './MobileNavDrawer.vue';
 import NotificationsBell from './NotificationsBell.vue';
+import { api } from '../../lib/api.js';
 
 export default {
     name: 'StoreHeader',
@@ -19,6 +20,8 @@ export default {
             bagBump: false,       // the count pops when it goes up
             nav: siteLinks.state, // which fixed entries staff have switched on
             wishCount: 0,
+            // Sizes held in series: shown with the saved pieces on /wishlist.
+            heldCount: 0,
             // Shared, so the menu, Home and the Series page all agree on whose
             // shop this is (see affiliate-store.js).
             shop: affiliateStore.state,
@@ -80,6 +83,7 @@ export default {
         this.fetchCartCount();
         this.fetchAffiliate();
         this.syncWishCount();
+        this.syncHeldCount();
     },
     beforeUnmount() {
         window.removeEventListener('scroll', this.handleScroll);
@@ -91,7 +95,9 @@ export default {
     watch: {
         // Something went into the bag: the count pops so the eye goes to it.
         'bag.itemCount'(n, was) { if (n > was) { this.bagBump = false; this.$nextTick(() => { this.bagBump = true; }); } },
-        '$route'() {
+        '$route'(to, from) {
+            // Leaving a series page is when a size was most likely just held or let go: the heart's count follows.
+            if ((from?.path || '').startsWith('/shop/series/') || to.path === '/wishlist') this.syncHeldCount();
             // Close any open drawers when navigating.
             this.mobileNavOpen = false;
             this.searchOpen = false;
@@ -133,6 +139,10 @@ export default {
         async onAffiliateChanged() {
             await affiliateStore.refresh();
             this.fetchHeadings();
+        },
+        // Sizes held in series are on the Wishlist page too, so they count on its heart.
+        async syncHeldCount() {
+            try { this.heldCount = (await api.get('/api/store/series/mine?count=1')).count || 0; } catch { /* the heart still works */ }
         },
         syncWishCount() {
             // Lazy require so we don't pull the store before boot.
@@ -311,15 +321,15 @@ export default {
                             <path stroke-linecap="round" stroke-linejoin="round" d="M15.75 6a3.75 3.75 0 1 1-7.5 0 3.75 3.75 0 0 1 7.5 0ZM4.501 20.118a7.5 7.5 0 0 1 14.998 0A17.933 17.933 0 0 1 12 21.75c-2.676 0-5.216-.584-7.499-1.632Z" />
                         </svg>
                     </router-link>
-                    <router-link to="/wishlist" class="p-2 min-w-10 min-h-11 hidden min-[360px]:inline-flex items-center justify-center hover:text-gold transition-colors relative" aria-label="Wishlist">
+                    <router-link to="/wishlist" class="p-2 min-w-10 min-h-11 hidden min-[360px]:inline-flex items-center justify-center hover:text-gold transition-colors relative" aria-label="Wishlist and the sizes you are holding">
                         <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24">
                             <path stroke-linecap="round" stroke-linejoin="round" d="M21 8.25c0-2.485-2.099-4.5-4.688-4.5-1.935 0-3.597 1.126-4.312 2.733-.715-1.607-2.377-2.733-4.313-2.733C5.1 3.75 3 5.765 3 8.25c0 7.22 9 12 9 12s9-4.78 9-12Z" />
                         </svg>
                         <span
-                            v-if="wishCount > 0"
+                            v-if="wishCount + heldCount > 0"
                             class="absolute -top-0.5 -right-0.5 min-w-[18px] h-[18px] px-1 bg-black text-white text-[10px] font-semibold rounded-full flex items-center justify-center"
                         >
-                            {{ wishCount > 99 ? '99+' : wishCount }}
+                            {{ wishCount + heldCount > 99 ? '99+' : wishCount + heldCount }}
                         </span>
                     </router-link>
                     <button @click="openBag" class="p-2 min-w-10 min-h-11 inline-flex items-center justify-center hover:text-gold transition-colors relative" aria-label="Cart">

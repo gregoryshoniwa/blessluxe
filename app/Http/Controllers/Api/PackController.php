@@ -115,6 +115,67 @@ class PackController extends Controller
     }
 
     /**
+     * GET /api/store/series/mine — every size this person holds or has paid for, in series still running:
+     * the list on the Wishlist page. Theirs = their account's, or (a guest) this browser's holds and the ones
+     * it opened from an emailed link. `?count=1` answers with the number alone, for the header.
+     */
+    public function mine(Request $request)
+    {
+        $customerId = Auth::guard('customer')->id();
+        $tokens = self::tokens($request);
+        if (! $customerId && ! $tokens) return ['count' => 0, 'sizes' => []];
+
+        $slots = PackSlot::whereIn('status', ['reserved', 'paid'])
+            ->where(fn ($w) => $w->when($customerId, fn ($q) => $q->orWhere('customer_id', $customerId))->when($tokens, fn ($q) => $q->orWhereIn('holder_token', $tokens)))
+            ->whereHas('campaign', fn ($c) => $c->whereIn('status', ['open', 'filled'])->whereNull('deleted_at'))
+            ->with(['campaign.definition', 'variant.prices', 'variant.product'])->latest('updated_at')->limit(60)->get();
+        if ($request->boolean('count')) return ['count' => $slots->count()];
+
+        $counts = DB::table('pack_slots')->whereIn('pack_campaign_id', $slots->pluck('pack_campaign_id')->unique()->all())->whereNull('deleted_at')
+            ->selectRaw("pack_campaign_id, COUNT(*) as total, SUM(status != 'available') as taken")->groupBy('pack_campaign_id')->get()->keyBy('pack_campaign_id');
+
+        $sizes = $slots->map(function (PackSlot $s) use ($counts) {
+            $c = $s->campaign;
+            $n = $counts[$c->id] ?? null;
+            $total = (int) ($n->total ?? 0);
+            $taken = (int) ($n->taken ?? 0);
+            $phase = \App\Services\SeriesHolds::phase($c, $total - $taken);
+            $paid = $s->status === 'paid';
+            // One word for where it stands, and one sentence for what happens next.
+            [$state, $next] = match (true) {
+                $c->status === 'filled' => ['ordered', 'Every size is paid. The series is being ordered.'],
+                $paid => ['paid', 'Paid. It is ordered once every size in the series is paid.'],
+                $phase === 'paying' => ['pay', 'The series is confirmed. Pay for your size to keep it.'],
+                $phase === 'checking' => ['checking', 'Every size is taken. We are confirming the run with the supplier — nothing to pay yet.'],
+                default => ['holding', ($total - $taken) . ' of ' . $total . ' sizes still open. Nothing to pay until every size is taken.'],
+            };
+            $price = optional($s->variant?->prices->first())->amount;
+            $colour = (($s->variant?->metadata ?? [])['colour'] ?? null) ?: $c->colour;
+            $picture = $colour ? (collect((array) $c->colours)->firstWhere('name', $colour)['cover'] ?? null) : null;
+
+            return [
+                'slot_id' => $s->id,
+                'code' => $c->public_code,
+                'title' => \App\Services\SeriesHolds::title($c),
+                'run' => (int) ($c->run_no ?: 1),
+                'size' => $s->size_label,
+                'colour' => $colour,
+                'thumbnail' => $picture ?: ($c->cover_url ?: $s->variant?->product?->thumbnail),
+                'price_label' => $price ? '$' . number_format($price / 100, 2) : null,
+                'state' => $state,
+                'next' => $next,
+                'pay_by' => $state === 'pay' ? $s->reserved_until?->toIso8601String() : null,
+                'taken' => $taken, 'total' => $total,
+                'closes_at' => $c->status === 'open' && ! $c->approved_at ? $c->expires_at?->toIso8601String() : null,
+            ];
+        })
+            // What needs them first: sizes to pay for (soonest deadline), then the rest as they were last touched.
+            ->sortBy(fn ($x) => $x['state'] === 'pay' ? '0' . ($x['pay_by'] ?? '') : '1')->values();
+
+        return ['count' => $sizes->count(), 'sizes' => $sizes->all()];
+    }
+
+    /**
      * Every holder token this browser answers to: its own, and those of holds it
      * opened from an emailed link (a size held on a laptop, paid for on a phone).
      *

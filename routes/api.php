@@ -173,6 +173,8 @@ Route::prefix('store')->group(function () {
         // them are out in the world.
         foreach (['series', 'packs'] as $word) {
             Route::get  ("/{$word}",                                [PackController::class, 'index']);
+            // The sizes this person holds — before `{code}`, or "mine" would be read as a series' code.
+            Route::get  ("/{$word}/mine",                           [PackController::class, 'mine'])->middleware('throttle:series-read');
             Route::get  ("/{$word}/{code}",                         [PackController::class, 'show']);
             // Hold first, pay last (App\Services\SeriesHolds): `reserve` holds a size and takes no money;
             // `pay` puts an approved series' held size in the bag; `claim` opens a hold from its emailed link.
