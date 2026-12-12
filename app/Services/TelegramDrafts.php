@@ -22,15 +22,17 @@ use Illuminate\Support\Str;
  * on the admin page (`linkFor`), never by anything the chat itself says. Anyone else's photos are
  * ignored, as before.
  *
- * Albums: Telegram sends each photo of an album as its own message with one `media_group_id` (the
- * caption rides on one of them). Each part is added to the group in the cache; the part that is
- * still the last after a short quiet drafts the whole album, once.
+ * A post comes in pieces: each photo of an album is its own message, and the caption is often a
+ * separate message after them. Everything a staff chat sends is gathered (`receive`) and drafted as
+ * one post once it has photos AND words.
  */
 class TelegramDrafts
 {
     public const MAX_PHOTOS = 6;
-    /** Seconds an album's parts are waited for after the last one arrived (tests set 0). */
-    public static int $albumQuiet = 4;
+    /** Seconds waited after a forwarded message for the rest of its post — the album's other photos, the caption (tests set 0). */
+    public static int $quiet = 6;
+    /** Minutes before photos nobody sent words for are drafted from the photos alone. */
+    public const GIVE_UP = 3;
     public const PER_HOUR = 20;
 
     /** The address that links THIS staff member's Telegram: pressing Start there is the proof. */
@@ -59,7 +61,7 @@ class TelegramDrafts
         DB::table('telegram_staff_chats')->updateOrInsert(['chat_id' => $chat], [
             'user_id' => $user->id, 'first_name' => $first ?: null, 'updated_at' => now(), 'created_at' => now(),
         ]);
-        TelegramPosts::direct($chat, null, "Linked to " . e($user->name ?: $user->email) . " ✅\n\nForward me a supplier's post — photos with their caption, from any channel or group — and I'll save it as a <b>draft series</b> for you to check and publish. Nothing goes on sale from here.\n\nSend /unlink to stop.", null);
+        TelegramPosts::direct($chat, null, "Linked to " . e($user->name ?: $user->email) . " ✅\n\nForward me a supplier's post — its photos and its caption (they can come as separate messages), from any channel or group — and I'll save it as a <b>draft series</b> for you to check and publish. Nothing goes on sale from here.\n\nSend /unlink to stop.", null);
 
         return true;
     }
@@ -75,40 +77,89 @@ class TelegramDrafts
         TelegramPosts::direct($chat, null, 'Unlinked. Forwards here no longer make drafts.', null);
     }
 
-    /** A message from a linked staff chat. Photos → a draft (an album is gathered first); anything else → how to use it. */
+    /**
+     * A message from a linked staff chat. A forwarded post rarely comes as one message — the photos
+     * (one message each in an album) and the caption arrive separately, sometimes seconds apart — so
+     * EVERYTHING the chat sends is gathered into one batch (`telegram_staff_chats.batch`). The message
+     * still the last after `$quiet` seconds decides: photos AND words → drafted as one; only one of
+     * the two → it asks for the other and waits. `/draft` drafts what is there now, `/cancel` throws
+     * it away, and `sweep()` (every five minutes) drafts photos nobody sent words for after `GIVE_UP`.
+     */
     public static function receive(object $staff, array $m): void
     {
         $chat = (string) $staff->chat_id;
+        $text = trim((string) ($m['caption'] ?? $m['text'] ?? ''));
+        if (preg_match('~^/draft\b~i', $text)) { self::flush($chat, true); return; }
+        if (preg_match('~^/cancel\b~i', $text)) {
+            DB::table('telegram_staff_chats')->where('chat_id', $chat)->update(['batch' => null, 'batch_at' => null, 'updated_at' => now()]);
+            TelegramPosts::direct($chat, null, 'Cleared. Forward the next post when you are ready.', null);
+
+            return;
+        }
         $photo = self::photoId($m);
-        if (! $photo) {
-            TelegramPosts::direct($chat, null, "Forward me a supplier's post WITH its photos and I'll draft a series from it. /unlink stops this.", null);
+        if (! $photo && $text === '') return;            // a video, a sticker: nothing to read (the album's photos still count)
 
-            return;
-        }
-        $part = ['photo' => $photo, 'text' => trim((string) ($m['caption'] ?? '')), 'origin' => self::origin($m)];
-        $group = (string) ($m['media_group_id'] ?? '');
-        if ($group === '') {
-            self::draft($staff, [$part['photo']], $part['text'], $part['origin']);
+        $part = array_filter(['photo' => $photo, 'text' => $text !== '' ? Str::limit($text, 2000, '') : null, 'origin' => self::origin($m)]);
+        $mine = Cache::lock('telegram.batch:' . $chat, 10)->block(5, function () use ($chat, $part) {
+            $row = self::staffChat($chat);
+            $batch = $row?->batch ? (json_decode($row->batch, true) ?: []) : [];
+            $batch['parts'][] = $part;
+            $seq = (int) ($row->batch_seq ?? 0) + 1;
+            DB::table('telegram_staff_chats')->where('chat_id', $chat)->update(['batch' => json_encode($batch), 'batch_seq' => $seq, 'batch_at' => now(), 'updated_at' => now()]);
 
-            return;
-        }
-
-        // An album: add this part, wait for the rest, and let the part that is still last do the work.
-        $key = 'telegram.album:' . $chat . ':' . $group;
-        $mine = Cache::lock($key . ':lock', 10)->block(5, function () use ($key, $part) {
-            $parts = Cache::get($key, []);
-            $parts[] = $part;
-            Cache::put($key, $parts, now()->addMinutes(10));
-
-            return count($parts);
+            return $seq;
         });
-        if (self::$albumQuiet > 0) sleep(self::$albumQuiet);
-        $parts = Cache::get($key, []);
-        if (count($parts) !== $mine || ! Cache::add($key . ':done', 1, now()->addMinutes(10))) return;
-        Cache::forget($key);
-        $text = collect($parts)->pluck('text')->filter()->first() ?? '';
-        $origin = collect($parts)->pluck('origin')->filter()->first();
-        self::draft($staff, array_column($parts, 'photo'), $text, $origin);
+        if (self::$quiet > 0) sleep(self::$quiet);
+        if ((int) DB::table('telegram_staff_chats')->where('chat_id', $chat)->value('batch_seq') !== $mine) return;     // a later message decides
+        self::flush($chat, false);
+    }
+
+    /**
+     * Draft the batch when it is a whole post (or `$now`, when staff said so); otherwise ask, once,
+     * for what is missing.
+     */
+    public static function flush(string $chat, bool $now): void
+    {
+        $take = Cache::lock('telegram.batch:' . $chat, 10)->block(5, function () use ($chat, $now) {
+            $row = self::staffChat($chat);
+            $batch = $row?->batch ? (json_decode($row->batch, true) ?: []) : [];
+            $parts = $batch['parts'] ?? [];
+            $photos = array_values(array_unique(array_filter(array_column($parts, 'photo'))));
+            $texts = array_values(array_unique(array_filter(array_column($parts, 'text'))));
+            if (! $parts) return $now ? ['say' => 'There is nothing waiting. Forward a supplier\'s post — its photos and its caption.'] : null;
+            if ($photos && ($texts || $now)) {
+                DB::table('telegram_staff_chats')->where('chat_id', $chat)->update(['batch' => null, 'batch_at' => null, 'updated_at' => now()]);
+
+                return ['draft' => [$photos, implode("\n", $texts), collect($parts)->pluck('origin')->filter()->first()]];
+            }
+            $ask = $photos ? 'photos' : 'words';
+            if (($batch['asked'] ?? null) === $ask && ! $now) return null;
+            $batch['asked'] = $ask;
+            DB::table('telegram_staff_chats')->where('chat_id', $chat)->update(['batch' => json_encode($batch), 'updated_at' => now()]);
+
+            return ['say' => $photos
+                ? 'Got ' . count($photos) . ' photo' . (count($photos) === 1 ? '' : 's') . ". Now forward the caption with the price and sizes — or just type them, e.g. <i>Seri \$53, 44-50</i>.\n\nSend /draft to read the photos alone, /cancel to start again."
+                : 'Got the words. Now forward the post\'s photos. /cancel starts again.'];
+        });
+        if (! $take) return;
+        if (isset($take['say'])) { TelegramPosts::direct($chat, null, $take['say'], null); return; }
+        $staff = self::staffChat($chat);
+        if ($staff) self::draft($staff, ...$take['draft']);
+    }
+
+    /** Photos nobody sent words for are drafted from the photos alone after `GIVE_UP` minutes; words without photos are dropped after an hour. */
+    public static function sweep(): int
+    {
+        $n = 0;
+        foreach (DB::table('telegram_staff_chats')->whereNotNull('batch')->where('batch_at', '<', now()->subMinutes(self::GIVE_UP))->get() as $row) {
+            $parts = (json_decode($row->batch, true) ?: [])['parts'] ?? [];
+            if (array_filter(array_column($parts, 'photo'))) { self::flush((string) $row->chat_id, true); $n++; }
+            elseif (\Illuminate\Support\Carbon::parse($row->batch_at)->lt(now()->subHour())) {
+                DB::table('telegram_staff_chats')->where('id', $row->id)->update(['batch' => null, 'batch_at' => null]);
+            }
+        }
+
+        return $n;
     }
 
     /** The largest size of a photo, or an image sent as a file. */
@@ -242,11 +293,12 @@ class TelegramDrafts
             } catch (\Throwable $e) {
                 return ['ok' => false, 'error' => 'The AI reader could not read it just now (' . Str::limit($e->getMessage(), 160) . '). Try again in a minute, or screenshot it into Quick process → Series.'];
             }
-            if ($text !== '' && ($read['cost'] === null || ! $read['size_runs'] || $read['title'] === '')) {
+            // The supplier's own WORDS are the authority on the price and the sizes; the pictures on what the piece is.
+            if ($text !== '') {
                 $more = self::readCaption($text);
-                $read['cost'] ??= $more['cost'];
-                if (! $read['size_runs']) $read['size_runs'] = QuickSeries::cleanRuns($more['size_runs'], 1);
-                $read['single_price'] ??= $more['single_price'];
+                if ($more['cost'] !== null) $read['cost'] = $more['cost'];
+                if ($runs = QuickSeries::cleanRuns($more['size_runs'], 1)) $read['size_runs'] = $runs;
+                if ($more['single_price'] !== null) $read['single_price'] = $more['single_price'];
                 if ($read['title'] === '' && $more['title'] !== '') $read['title'] = $more['title'];
             }
             $runs = QuickSeries::cleanRuns($read['size_runs']);
@@ -280,7 +332,12 @@ class TelegramDrafts
         try {
             AI\GeminiService::$usageContext = ['surface' => QuickSeries::surface()];
             $raw = app(AI\GeminiService::class)->generateText(
-                'You read a clothing wholesaler\'s Telegram caption. "Seri"/"series price" = the price PER PIECE for the whole size run (the cost). "One piece"/"tek" = the single price. List each size run as a list of sizes. Give the garment a short shop name in English (e.g. "Linen Two-Piece Suit"), or "" if the caption does not say what it is. Reply with JSON only: {"title": string, "cost": number|null, "single_price": number|null, "size_runs": [[string]]}',
+                'You read a clothing wholesaler\'s Telegram caption (often Turkish-English, with emoji inside words: "Z💎PRİCE" is PRICE, "İ💎SİZE" is SIZE). '
+                . 'COST: "Seri"/"serie"/"series price"/"PRICE"/"fiyat" = the price PER PIECE when buying the whole size run — that is the cost. "One piece"/"tek"/"single" = the single price. A number with $ or "usd" next to it is dollars; "12$" is 12. '
+                . 'SIZES: list every size of each run. "44-46-48-50" is one run [44,46,48,50]. "38-44" with no count is the even sizes [38,40,42,44]. "S-XL" is [S,M,L,XL]. '
+                . 'Children\'s ages: "4-14 years 6 pieces" is six ages evenly spread from 4 to 14 → ["4Y","6Y","8Y","10Y","12Y","14Y"]; "2-8 yaş 4 adet" → ["2Y","4Y","6Y","8Y"]. If a piece count is given, the run has exactly that many sizes. '
+                . 'A code like "CODE = 9196" is the supplier\'s reference, not a price. Give the garment a short shop name in English (e.g. "Pleated Evening Dress", "Boys\' Cargo Set"), or "" if the caption does not say what it is. '
+                . 'Reply with JSON only: {"title": string, "cost": number|null, "single_price": number|null, "size_runs": [[string]]}',
                 Str::limit($text, 2000), ['json_mode' => true, 'temperature' => 0.1, 'max_output_tokens' => 400]);
             $d = json_decode(preg_replace('~^```(?:json)?|```$~m', '', trim($raw)), true) ?: [];
         } catch (\Throwable $e) {

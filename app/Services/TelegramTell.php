@@ -181,7 +181,7 @@ class TelegramTell
         if (preg_match('~^/start\s+(staff[A-Za-z0-9]{20,60})~', $text, $s) && TelegramDrafts::start($chat, $s[1], $first)) return;
         if ($staff = TelegramDrafts::staffChat($chat)) {
             if (preg_match('~^/unlink\b~i', $text)) { TelegramDrafts::unlink($chat); return; }
-            if (! str_starts_with($text, '/')) { TelegramDrafts::receive($staff, $m); return; }
+            if (! str_starts_with($text, '/') || preg_match('~^/(draft|cancel)\b~i', $text)) { TelegramDrafts::receive($staff, $m); return; }
         }
 
         if (preg_match('~^/stop\b~i', $text)) {

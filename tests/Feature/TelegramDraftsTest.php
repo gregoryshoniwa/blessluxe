@@ -6,7 +6,6 @@ use App\Models\User;
 use App\Services\TelegramDrafts;
 use App\Services\TelegramTell;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
@@ -28,7 +27,7 @@ class TelegramDraftsTest extends TestCase
         config(['filesystems.default' => 'local', 'services.telegram.bot_token' => '123:SECRET', 'services.telegram.channel' => null,
             'services.google_ai.key' => 'test', 'app.url' => 'https://blessluxe.com']);
         putenv('GOOGLE_AI_API_KEY=test');
-        TelegramDrafts::$albumQuiet = 0;
+        TelegramDrafts::$quiet = 0;
         $jpeg = $this->jpeg();
         $this->read = ['title' => 'Linen Two-Piece Suit', 'description' => 'Relaxed linen.', 'cost' => 60, 'single_price' => 85, 'currency' => 'USD',
             'supplier_name' => null, 'supplier_phone' => null, 'origin' => 'TR', 'size_runs' => [['46', '48', '50', '52']], 'catalogue_id' => null,
@@ -97,9 +96,13 @@ class TelegramDraftsTest extends TestCase
         $this->assertSame(1, DB::table('telegram_staff_chats')->count());
         $this->assertSame('Greg', $this->getJson('/api/admin/quick/telegram/drafts')->assertOk()->json('linked.0.telegram_name'));
 
-        // An album: the first photo is already waiting, the second (with the caption) arrives last and drafts both.
-        Cache::put('telegram.album:555:G1', [['photo' => 'p1', 'text' => '', 'origin' => null]], now()->addMinutes(5));
-        $this->webhook($this->forward('p2', ['media_group_id' => 'G1', 'caption' => "Seri $60\n46 48 50 52"]));
+        // As posts really arrive: an album's photos one message each, then the caption as a message of its own.
+        $this->webhook($this->forward('p1', ['media_group_id' => 'G1']));
+        $this->assertStringContainsString('Got 1 photo', collect($this->said())->last());
+        $this->webhook($this->forward('p2', ['media_group_id' => 'G1']));
+        $this->assertStringContainsString('Got 1 photo', collect($this->said())->last());   // asked once, not per photo
+        $this->assertSame(0, DB::table('products')->count());
+        $this->webhook(['message_id' => 78, 'text' => "Z💎PRİCE = 60 \$\nİ💎SİZE = 46-48-50-52", 'forward_origin' => ['type' => 'channel', 'chat' => ['id' => -100123, 'title' => 'Mario Casas Wholesale', 'username' => 'mariocasas'], 'message_id' => 78]]);
 
         $p = DB::table('products')->where('title', 'Linen Two-Piece Suit')->first();
         $this->assertNotNull($p);
@@ -124,10 +127,24 @@ class TelegramDraftsTest extends TestCase
         $this->read['cost'] = null;
         $this->webhook(['message_id' => 5, 'photo' => [['file_id' => 'p9', 'width' => 500, 'height' => 500]], 'caption' => 'New in!']);
         $this->assertStringContainsString('no price', collect($this->said())->last());
+        $this->read['cost'] = 53;
 
-        // Text alone says how to use it; /unlink ends it.
+        // Words first, photos after, works too; /draft reads photos alone; /cancel starts again.
         $this->webhook(['text' => 'hello']);
-        $this->assertStringContainsString('WITH its photos', collect($this->said())->last());
+        $this->assertStringContainsString('Now forward the post', collect($this->said())->last());
+        $this->webhook(['text' => '/cancel']);
+        $this->webhook(['message_id' => 6, 'photo' => [['file_id' => 'p10', 'width' => 500, 'height' => 500]]]);
+        $before = DB::table('products')->count();
+        $this->webhook(['text' => '/draft']);
+        $this->assertSame($before + 1, DB::table('products')->count());
+
+        // Photos nobody sent words for are drafted by the five-minute sweep.
+        $this->webhook(['message_id' => 7, 'photo' => [['file_id' => 'p11', 'width' => 500, 'height' => 500]]]);
+        $this->assertSame(0, TelegramDrafts::sweep());
+        $this->travel(TelegramDrafts::GIVE_UP + 1)->minutes();
+        $this->assertSame(1, TelegramDrafts::sweep());
+        $this->assertSame($before + 2, DB::table('products')->count());
+
         $this->webhook(['text' => '/unlink']);
         $this->assertSame(0, DB::table('telegram_staff_chats')->count());
     }
