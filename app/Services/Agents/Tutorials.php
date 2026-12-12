@@ -301,6 +301,25 @@ class Tutorials
             'cta' => 'blessluxe.com/affiliate',
             'caption' => "Got your own stock? Sell it in your BLESSLUXE shop. 💛\n\nAffiliates can list their own pieces and series beside ours. BLESSLUXE takes the payment and looks after the buyer; the whole price of your piece is paid out to you — on payment for an import, or when you enter the buyer’s collection reference for a piece already in Zimbabwe.\n\nApply: blessluxe.com/affiliate\n\n#BLESSLUXE #Affiliate #SellOnline #ZimbabweStyle",
         ],
+        // The whole shop in thirty seconds: the new website, why paying is safe, what a series saves you, the Telegram
+        // channel. Written to be FULL — a line in every scene, no dead air (`tight`) — over an amapiano-style bed (`music`:
+        // a genre, never a song). Made for Seedance's single 30-second pass; it also fits the three-part way.
+        'meet-blessluxe' => [
+            'title' => 'Meet BLESSLUXE — the whole shop in 30 seconds',
+            'goal' => 'Launch advert: the new website, why paying here is safe, what a series does for you, and the Telegram channel — full, fast, no dead air.',
+            'hook' => 'Stop paying strangers for your clothes.',
+            'music' => 'a warm amapiano-style instrumental from Southern Africa — a deep log-drum bassline, soft shakers and bright, jazzy piano chords at a relaxed dance tempo',
+            'tight' => true,
+            'scenes' => [
+                ['from' => 0, 'to' => 3, 'voice' => 'Stop paying strangers for your clothes.', 'visual' => 'On the beat: a woman\'s thumb hovers over "send" on a phone payment. Her other hand snaps up, palm to the lens — stop. She looks straight into the camera, one eyebrow up, half a smile. Sunlit street, bright colours.'],
+                ['from' => 3, 'to' => 9, 'voice' => 'BLESSLUXE dot com is here. Suits, dresses and children\'s wear in one place.', 'visual' => 'Fast cuts in time with the music: she walks into a bright boutique; a sharp checked suit, a flowing dress and a child\'s outfit swing past the lens on a rail one after another; she catches the dress and holds it against herself, delighted.'],
+                ['from' => 9, 'to' => 15, 'voice' => 'You pay the shop, by EcoCash or card.', 'visual' => 'She taps her phone once with confidence and holds it up beside her face, nodding; cut to a neatly wrapped parcel being handed across a counter into her hands. She hugs it and laughs.'],
+                ['from' => 15, 'to' => 23, 'voice' => 'In a series you hold your size and pay nothing until the supplier confirms.', 'visual' => 'A rail of one dress in several sizes; with each tap of her phone one hanger lights up gold, one after another, quick. She pockets the phone with a relaxed shrug and a smile — nothing paid — then the whole rail glows and is packed into one large box.'],
+                ['from' => 23, 'to' => 30, 'voice' => 'New series land on our Telegram channel. Join us there.', 'visual' => 'She turns her phone to the lens — a soft glowing feed with a paper-plane mark — then, wearing the dress now, spins once in the sunshine and points down at the camera, laughing. Warm final pose, held to the last beat of the music.'],
+            ],
+            'cta' => 'blessluxe.com · t.me/blessluxe_series',
+            'caption' => "Your new fashion shop is open. 🇿🇼\n\nBLESSLUXE — suits, dresses and children’s wear in one place, at blessluxe.com.\n\n✔ You pay the shop, never a stranger — by EcoCash or card.\n✔ In a series you hold your size for nothing. Nobody pays until every size is taken and we’ve confirmed the run with the supplier.\n✔ Every new series is posted on our Telegram channel, with the sizes still open.\n\nShop: blessluxe.com\nJoin: t.me/blessluxe_series\n\n#BLESSLUXE #HarareFashion #ZimbabweStyle #Amapiano #ShopZimbabwe",
+        ],
         'telegram-channel' => [
             'title' => 'Join our Telegram channel',
             'goal' => 'Get people to join the Telegram channel: every series is posted there with its price and the sizes still open, and one tap holds a size.',

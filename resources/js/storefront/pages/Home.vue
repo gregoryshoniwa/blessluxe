@@ -108,6 +108,7 @@ export default {
             seriesActivity: [],
             live: [],                 // the panel beside the hero: nothing until the shop has enough to show
             liveDays: 30,
+            liveTelegram: '',         // the shop's Telegram channel, for the panel's foot
             shopStats: null,
             sold: [],
             shop: affiliateStore.state,
@@ -228,7 +229,7 @@ export default {
                 const res = await fetch('/api/store/home/live', { credentials: 'include' });
                 if (!res.ok) return;
                 const d = await res.json();
-                this.live = d.items || []; this.liveDays = d.days || 30;
+                this.live = d.items || []; this.liveDays = d.days || 30; this.liveTelegram = d.telegram || '';
             } catch { /* the hero simply keeps the whole width */ }
         },
         async fetchHero() {
@@ -270,7 +271,7 @@ export default {
              beside it on a wide screen, under a shorter hero on a phone. -->
         <div :class="live.length && !curated ? 'lg:grid lg:grid-cols-[minmax(0,1fr)_24rem] xl:grid-cols-[minmax(0,1fr)_26rem]' : ''">
             <HeroSlideshow :slides="heroSlides" :fallback="heroSlide" :size="live.length && !curated ? 'h-[62dvh] min-h-[420px] lg:h-[80dvh] lg:min-h-[560px]' : undefined" />
-            <HomeLive v-if="live.length && !curated" :items="live" :days="liveDays" class="h-[25rem] lg:h-[80dvh] lg:min-h-[560px]" />
+            <HomeLive v-if="live.length && !curated" :items="live" :days="liveDays" :telegram="liveTelegram" class="lg:h-[80dvh] lg:min-h-[560px]" />
         </div>
 
         <!-- ─── The pulse: what's moving, right now ──────────────────────── -->

@@ -73,4 +73,46 @@ class HomeLiveTest extends TestCase
         $all = json_encode($items);
         foreach (['Moyo', 'Ncube', 'Zulu', 'example.com', '0771234567', '777', 'c1', 'hid from'] as $private) $this->assertStringNotContainsString($private, $all);
     }
+
+    #[Test]
+    public function a_shop_with_stock_but_no_buyers_still_has_a_panel_made_of_what_the_shop_did(): void
+    {
+        DB::table('products')->insert(['id' => 'ps', 'title' => 'Linen Suit', 'handle' => 'linen-suit', 'thumbnail' => '/storage/products/s.jpg', 'status' => 'published', 'sourcing' => 'import', 'metadata' => json_encode(['created_by' => 'quick_series']), 'created_at' => now(), 'updated_at' => now()]);
+        DB::table('product_variants')->insert(['id' => 'vs', 'product_id' => 'ps', 'title' => '38', 'created_at' => now(), 'updated_at' => now()]);
+        DB::table('variant_prices')->insert(['id' => 'vps', 'variant_id' => 'vs', 'currency_code' => 'usd', 'amount' => 9450, 'created_at' => now()]);
+        DB::table('pack_definitions')->insert(['id' => 'ds', 'product_id' => 'ps', 'title' => 'Linen Suit', 'status' => 'published', 'created_at' => now(), 'updated_at' => now()]);
+        // A new series, an older one, one whose own deadline is in three days, a run that opened by itself, an affiliate's, and one with no size left.
+        $series = fn (string $id, array $more = []) => DB::table('pack_campaigns')->insert($more + ['id' => $id, 'pack_definition_id' => 'ds', 'public_code' => strtoupper($id), 'title' => 'Suit ' . $id, 'status' => 'open', 'created_at' => now(), 'updated_at' => now()]);
+        foreach (['pt', 'pu'] as $id) DB::table('products')->insert(['id' => $id, 'title' => 'Series piece ' . $id, 'handle' => 'series-' . $id, 'thumbnail' => '/storage/products/x.jpg', 'status' => 'published', 'metadata' => json_encode(['created_by' => 'quick_series']), 'created_at' => now()->subDays(40), 'updated_at' => now()]);
+        DB::table('pack_definitions')->insert(['id' => 'dt', 'product_id' => 'pt', 'title' => 'Other', 'status' => 'published', 'created_at' => now(), 'updated_at' => now()]);
+        DB::table('pack_definitions')->insert(['id' => 'du', 'product_id' => 'pu', 'title' => 'Third', 'status' => 'published', 'created_at' => now(), 'updated_at' => now()]);
+        $series('new1');
+        $series('old1', ['pack_definition_id' => 'dt', 'created_at' => now()->subDays(40)]);
+        $series('soon1', ['pack_definition_id' => 'du', 'created_at' => now()->subDays(40), 'expires_at' => now()->addDays(3)]);
+        $series('run2', ['run_of' => 'new1', 'run_no' => 2]);
+        $series('aff1', ['owner_affiliate_id' => 'a9']);
+        $series('full1');
+        foreach (['new1', 'old1', 'soon1', 'run2', 'aff1'] as $id) {
+            foreach (['40', '38'] as $size) DB::table('pack_slots')->insert(['id' => "$id-$size", 'pack_campaign_id' => $id, 'variant_id' => 'vs', 'size_label' => $size, 'status' => 'available', 'created_at' => now(), 'updated_at' => now()]);
+        }
+        DB::table('pack_slots')->insert(['id' => 'full1-38', 'pack_campaign_id' => 'full1', 'variant_id' => 'vs', 'size_label' => '38', 'status' => 'paid', 'updated_at' => now()->subDays(60), 'created_at' => now()]);
+        // A piece sold singly that just came in, and one that came in long ago.
+        DB::table('products')->insert(['id' => 'pn', 'title' => 'Wrap Dress', 'handle' => 'wrap-dress', 'thumbnail' => '/storage/products/w.jpg', 'status' => 'published', 'sourcing' => 'local', 'created_at' => now(), 'updated_at' => now()]);
+        DB::table('product_variants')->insert(['id' => 'vn', 'product_id' => 'pn', 'title' => 'M', 'created_at' => now(), 'updated_at' => now()]);
+        DB::table('variant_prices')->insert(['id' => 'vpn', 'variant_id' => 'vn', 'currency_code' => 'usd', 'amount' => 6800, 'created_at' => now()]);
+        DB::table('products')->insert(['id' => 'po', 'title' => 'Old Coat', 'handle' => 'old-coat', 'thumbnail' => '/storage/products/o.jpg', 'status' => 'published', 'created_at' => now()->subDays(90), 'updated_at' => now()]);
+        Cache::flush();
+
+        $r = $this->getJson('/api/store/home/live')->assertOk()->json();
+        $items = collect($r['items']);
+        $of = fn (string $k) => $items->where('kind', $k)->values();
+        $this->assertSame('https://t.me/blessluxe_series', $r['telegram']);
+        $this->assertSame([['Suit new1', '38–40', 2, '$94.50', '/shop/series/NEW1']], $of('opened')->map(fn ($i) => [$i['title'], $i['sizes'], $i['open'], $i['price'], $i['to']])->all());
+        $this->assertEqualsCanonicalizing(['Suit old1', 'Suit soon1'], $of('open')->pluck('title')->all());
+        $this->assertSame(['Suit soon1'], $of('closing')->pluck('title')->all());
+        $this->assertNotNull($of('closing')[0]['closes']);
+        $this->assertSame([['Wrap Dress', '$68.00', true, '/shop/wrap-dress']], $of('arrived')->map(fn ($i) => [$i['title'], $i['price'], $i['local'], $i['to']])->all());
+        // Never: a run that opened by itself, an affiliate's series, a series with nothing left to take, a series-only piece as a piece.
+        foreach (['RUN2', 'AFF1', 'FULL1', 'linen-suit', 'old-coat'] as $absent) $this->assertStringNotContainsString($absent, json_encode($r['items']));
+    }
 }

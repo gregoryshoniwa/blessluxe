@@ -167,6 +167,15 @@ class TutorialsTest extends TestCase
             $this->assertNull(\App\Services\Agents\TutorialVideos::timingProblem($d), $key);
         }
         foreach (['fitting-room', 'fitting-video', 'collection-reference', 'affiliate-own'] as $key) $this->assertArrayHasKey($key, Tutorials::DEFINITIONS);
+
+        // A script may ask for its own music and for no dead air: both reach the video model, as a genre and never a song.
+        $launch = ['key' => 'meet-blessluxe'] + Tutorials::DEFINITIONS['meet-blessluxe'];
+        $this->assertNull(\App\Services\Agents\TutorialVideos::timingProblem($launch, true));
+        $prompt = \App\Services\Agents\TutorialVideos::prompt($launch, 'portrait', 'presenter', 0, 30);
+        $this->assertStringContainsString('amapiano-style instrumental', $prompt);
+        $this->assertStringContainsString('never an existing song', $prompt);
+        $this->assertStringContainsString('NO DEAD AIR', $prompt);
+        $this->assertStringNotContainsString('amapiano', \App\Services\Agents\TutorialVideos::prompt(['key' => 'returns'] + Tutorials::DEFINITIONS['returns'], 'portrait', 'presenter', 0, 15));
     }
 
     #[Test]
