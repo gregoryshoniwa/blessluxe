@@ -13,7 +13,7 @@ use Illuminate\Console\Command;
  */
 class TelegramSync extends Command
 {
-    protected $signature = 'telegram:sync {--check : Only prove the bot and the channel}';
+    protected $signature = 'telegram:sync {--check : Only prove the bot and the channel} {--webhook : Tell Telegram where to send what people write to the bot}';
     protected $description = 'Post open series to the Telegram channel and keep their posts up to date';
 
     public function handle(): int
@@ -22,6 +22,12 @@ class TelegramSync extends Command
             $this->warn('Telegram posting is off: set TELEGRAM_BOT_TOKEN and TELEGRAM_CHANNEL.');
 
             return self::SUCCESS;
+        }
+        if ($this->option('webhook')) {
+            $ok = \App\Services\TelegramTell::ensureWebhook(true);
+            $ok ? $this->info('Telegram will send what people write to the bot to this site.') : $this->error('The webhook could not be set (it needs an https APP_URL and a working bot token).');
+
+            return $ok ? self::SUCCESS : self::FAILURE;
         }
         if ($this->option('check')) {
             $c = TelegramPosts::check();

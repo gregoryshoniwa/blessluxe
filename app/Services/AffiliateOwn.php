@@ -122,6 +122,8 @@ class AffiliateOwn
                 DB::table('order_line_items')->where('id', $l['line_id'])->update(['metadata' => json_encode($meta + ['collection_code' => $code])]);
             }
             if ($status === 'earned') self::earn($id);
+            // The buyer's reference, on WhatsApp and Telegram too — once the piece can really be collected.
+            if ($status === 'awaiting_collection') defer(fn () => Collections::tellOwn($id));
             self::tell($p->owner_affiliate_id, 'own_sale', 'You sold ' . $l['title'], match ($status) {
                 'earned' => self::money($amount) . ' has been added to what we owe you. Order it from your supplier now.',
                 'awaiting_fill' => 'A size was taken in your series. It is yours once the series fills.',
@@ -158,7 +160,8 @@ class AffiliateOwn
             if ($s->sourcing === 'import') {
                 self::earn($s->id);
             } else {
-                DB::table('affiliate_own_sales')->where('id', $s->id)->where('status', 'awaiting_fill')->update(['status' => 'awaiting_collection', 'updated_at' => now()]);
+                $n = DB::table('affiliate_own_sales')->where('id', $s->id)->where('status', 'awaiting_fill')->update(['status' => 'awaiting_collection', 'updated_at' => now()]);
+                if ($n) { $id = $s->id; defer(fn () => Collections::tellOwn($id, true)); }
             }
         }
     }
@@ -177,22 +180,39 @@ class AffiliateOwn
      */
     public static function claim(Affiliate $a, string $code): array
     {
-        $code = preg_replace('/\D/', '', $code);
-        $key = 'own-claim-wrong:' . $a->id . ':' . now()->toDateString();
-        if ((int) Cache::get($key, 0) >= self::WRONG_CODES_A_DAY) return ['ok' => false, 'error' => 'Too many wrong references today. Message us and we will sort it out.'];
-
-        $s = strlen($code) === 6 ? DB::table('affiliate_own_sales')->where('affiliate_id', $a->id)->where('status', 'awaiting_collection')->where('collection_code', $code)->first() : null;
-        if (! $s) {
-            Cache::put($key, (int) Cache::get($key, 0) + 1, now()->endOfDay());
-
-            return ['ok' => false, 'error' => 'That reference doesn\'t match a piece waiting to be collected. Ask the buyer to read it from their order.'];
-        }
+        $found = self::lookUp($a, $code);
+        if (! $found['ok']) return $found;
+        $s = $found['row'];
+        if ($s->status !== 'awaiting_collection') return ['ok' => false, 'error' => 'That reference was already used — the piece is marked as handed over.'];
         if ($s->held) return ['ok' => false, 'error' => 'There is an open issue on that sale. It can be claimed once we have closed it.'];
 
         DB::table('affiliate_own_sales')->where('id', $s->id)->update(['collected_at' => now()]);
         self::earn($s->id);
 
         return ['ok' => true, 'sale' => self::saleShape(DB::table('affiliate_own_sales')->where('id', $s->id)->first())];
+    }
+
+    /**
+     * The sale a reference belongs to — waiting for its hand-over, or already handed over. A wrong guess is
+     * counted (the reference is six digits: without a cap it could be ground out), a right one never is.
+     * @return array{ok: bool, error?: string, row?: object}
+     */
+    public static function lookUp(Affiliate $a, string $code): array
+    {
+        $code = preg_replace('/\D/', '', $code);
+        $key = 'own-claim-wrong:' . $a->id . ':' . now()->toDateString();
+        if ((int) Cache::get($key, 0) >= self::WRONG_CODES_A_DAY) return ['ok' => false, 'error' => 'Too many wrong references today. Message us and we will sort it out.'];
+
+        $s = strlen($code) === 6 ? DB::table('affiliate_own_sales')->where('affiliate_id', $a->id)->where('collection_code', $code)
+            ->where(fn ($q) => $q->where('status', 'awaiting_collection')->orWhere(fn ($q) => $q->where('status', 'earned')->whereNotNull('collected_at')))
+            ->orderByRaw("status = 'awaiting_collection' desc")->first() : null;
+        if (! $s) {
+            Cache::put($key, (int) Cache::get($key, 0) + 1, now()->endOfDay());
+
+            return ['ok' => false, 'error' => 'That reference doesn\'t match a piece waiting to be collected. Ask the buyer to read it from their order.'];
+        }
+
+        return ['ok' => true, 'row' => $s];
     }
 
     // ─── Issues ─────────────────────────────────────────────────────────

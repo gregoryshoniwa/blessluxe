@@ -457,6 +457,29 @@ class TelegramPosts
     // ─── Telegram's Bot API ────────────────────────────────────────────────
 
     /** The photo goes up as BYTES where we hold the file (Telegram then never has to fetch our bucket), else by its address. */
+    /** One Bot API call for the bot's other work (the webhook, a person's own messages). The token never leaves here. */
+    public static function api(string $method, array $fields): array
+    {
+        return self::call($method, $fields);
+    }
+
+    /**
+     * A message to ONE chat (someone who pressed Start on the bot): a photo with its caption when there
+     * is one, else words; an optional button.
+     *
+     * @param array{text: string, url: string}|null $button
+     */
+    public static function direct(string $chat, ?string $photo, string $html, ?array $button): array
+    {
+        $markup = $button ? json_encode(['inline_keyboard' => [[['text' => $button['text'], 'url' => $button['url']]]]]) : null;
+        if ($photo) {
+            $r = self::sendPhoto($chat, $photo, $html, (string) ($markup ?? json_encode(['inline_keyboard' => []])));
+            if ($r['ok']) return $r;
+        }
+
+        return self::call('sendMessage', array_filter(['chat_id' => $chat, 'text' => $html, 'parse_mode' => 'HTML', 'reply_markup' => $markup, 'disable_web_page_preview' => 'true']));
+    }
+
     private static function sendPhoto(string $chat, string $photo, string $caption, string $markup): array
     {
         $fields = ['chat_id' => $chat, 'caption' => $caption, 'parse_mode' => 'HTML', 'reply_markup' => $markup];

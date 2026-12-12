@@ -1,10 +1,11 @@
 <script>
-import { Layers, Shirt, ShoppingBag, Truck, Tag } from 'lucide-vue-next';
+import { Layers, Shirt, ShoppingBag, Truck, Tag, KeyRound } from 'lucide-vue-next';
 import QuickSeriesList from '../components/QuickSeriesList.vue';
 import QuickProductList from '../components/QuickProductList.vue';
 import QuickSupplierOrders from '../components/QuickSupplierOrders.vue';
 import QuickShipping from '../components/QuickShipping.vue';
 import QuickPrices from '../components/QuickPrices.vue';
+import CollectDesk from '../../components/CollectDesk.vue';
 
 /**
  * Quick process — the jobs staff do every day, one tap from the top of the
@@ -19,11 +20,13 @@ const TABS = [
     { key: 'shipping', label: 'Shipping', icon: 'Truck',       full: '/admin/series' },
     // The markup on many pieces at once.
     { key: 'prices',   label: 'Prices',   icon: 'Tag',         full: '/admin/products' },
+    // The hand-over desk: a customer's collection code → the piece and its size → handed over.
+    { key: 'collect',  label: 'Collect',  icon: 'KeyRound',    full: '/admin/packages' },
 ];
 
 export default {
     name: 'AdminQuickProcess',
-    components: { Layers, Shirt, ShoppingBag, Truck, Tag, QuickPrices, QuickSeriesList, QuickProductList, QuickSupplierOrders, QuickShipping },
+    components: { Layers, Shirt, ShoppingBag, Truck, Tag, KeyRound, CollectDesk, QuickPrices, QuickSeriesList, QuickProductList, QuickSupplierOrders, QuickShipping },
     data() { return { tabs: TABS }; },
     computed: {
         tab() { return TABS.find((t) => t.key === this.$route.query.tab) || TABS[0]; },
@@ -69,6 +72,9 @@ export default {
         </section>
         <section v-else-if="tab.key === 'prices'" role="tabpanel">
             <QuickPrices />
+        </section>
+        <section v-else-if="tab.key === 'collect'" role="tabpanel">
+            <CollectDesk base="/api/admin/quick/collect" staff />
         </section>
         <section v-else role="tabpanel">
             <QuickSupplierOrders />

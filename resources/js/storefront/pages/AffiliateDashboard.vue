@@ -3,13 +3,14 @@ import { api } from '../../lib/api.js';
 import { Copy, ExternalLink, Wallet, TrendingUp, Calendar, ShoppingBag, LayoutGrid, MessageCircle, Crown, Palette, Shirt, KeyRound, Landmark } from 'lucide-vue-next';
 import StorefrontBuilder from '../components/affiliate/StorefrontBuilder.vue';
 import OwnPieces from '../components/affiliate/OwnPieces.vue';
+import CollectDesk from '../../components/CollectDesk.vue';
 import AffiliateInbox from '../components/affiliate/AffiliateInbox.vue';
 import ShopDesignEditor from '../components/affiliate/ShopDesignEditor.vue';
 import PayoutDetails from '../components/affiliate/PayoutDetails.vue';
 
 export default {
     name: 'AffiliateDashboard',
-    components: { Copy, ExternalLink, Wallet, TrendingUp, Calendar, ShoppingBag, LayoutGrid, MessageCircle, Crown, StorefrontBuilder, OwnPieces, AffiliateInbox, ShopDesignEditor, PayoutDetails, Landmark, Palette, Shirt, KeyRound },
+    components: { Copy, ExternalLink, Wallet, TrendingUp, Calendar, ShoppingBag, LayoutGrid, MessageCircle, Crown, StorefrontBuilder, OwnPieces, CollectDesk, AffiliateInbox, ShopDesignEditor, PayoutDetails, Landmark, Palette, Shirt, KeyRound },
     data() {
         return {
             data: null, loading: true, error: '', copied: false, needsLogin: false,
@@ -37,7 +38,9 @@ export default {
                 { id: 'earnings', label: 'Earnings', icon: 'TrendingUp' },
                 { id: 'shop', label: 'My shop', icon: 'LayoutGrid' },
                 // Only once staff have switched affiliates' own pieces on.
-                ...(this.own?.enabled ? [{ id: 'own', label: 'My pieces', icon: 'Shirt', badge: this.own.waiting?.collection_count || 0 }] : []),
+                ...(this.own?.enabled ? [{ id: 'own', label: 'My pieces', icon: 'Shirt' },
+                    // The hand-over desk: the buyer's reference → the piece and its size → the sale is theirs.
+                    { id: 'collect', label: 'Collect', icon: 'KeyRound', badge: this.own.waiting?.collection_count || 0 }] : []),
                 { id: 'design', label: 'Design', icon: 'Palette' },
                 // A dot while there is something for them to do: nothing sent yet, or sent back.
                 { id: 'payout', label: 'Getting paid', icon: 'Landmark', badge: ['none', 'rejected'].includes(this.kycStatus) ? 1 : 0 },
@@ -88,6 +91,10 @@ export default {
             } catch { /* ignore */ }
         },
         fmtDate(iso) { return iso ? new Date(iso).toLocaleDateString() : '—'; },
+        // A piece was handed over at the desk: the tab's count follows.
+        collected(desk) {
+            if (desk && this.own?.waiting) this.own = { ...this.own, waiting: { ...this.own.waiting, collection_count: desk.waiting_count } };
+        },
         async refreshStorefront() {
             try { this.storefront = await api.get('/api/account/affiliate/storefront'); } catch { /* keep last */ }
         },
@@ -269,7 +276,14 @@ export default {
 
             <!-- ─── My pieces: their own stock ──────────────────────── -->
             <section v-else-if="section === 'own'" class="mb-10">
-                <OwnPieces @changed="refreshStorefront" @loaded="own = $event || own" />
+                <OwnPieces @changed="refreshStorefront" @loaded="own = $event || own" @collect="open('collect')" />
+            </section>
+
+            <!-- ─── Collect: the buyer's reference, the piece, the hand-over ── -->
+            <section v-else-if="section === 'collect'" class="mb-10">
+                <h2 class="font-display text-sm tracking-widest uppercase mb-1">Hand over a piece</h2>
+                <p class="text-sm text-black/65 mb-4 max-w-2xl">When the buyer has come for their piece, ask for the collection reference on their order. Enter it to see which piece and size it is, then confirm — that is what adds the sale to your earnings.</p>
+                <CollectDesk base="/api/account/affiliate/own/collect" @changed="collected" />
             </section>
 
             <!-- ─── Design: colour, top bar, hero ───────────────────── -->

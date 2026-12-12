@@ -86,6 +86,13 @@ export default {
 
             <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
                 <section class="lg:col-span-2 bg-white border border-gold/10 p-6">
+                    <!-- Collecting it: the code staff ask for at the hand-over. -->
+                    <div v-if="order.collection && !order.collection.collected" class="border border-gold/40 bg-gold/5 p-4 mb-6">
+                        <p class="text-[10px] tracking-widest uppercase text-black/60">Your collection code</p>
+                        <p class="font-mono text-2xl tracking-[.3em] text-gold-dark mt-1">{{ order.collection.code }}</p>
+                        <p class="text-sm mt-2">{{ order.collection.ready ? 'Your order is ready. ' + order.collection.where : 'We will tell you as soon as your order is ready to collect.' }}</p>
+                        <p class="text-xs text-black/60 mt-1">Give this code only when your order is in your hands.</p>
+                    </div>
                     <h2 class="font-display text-sm tracking-widest uppercase mb-4">Items</h2>
                     <ul class="divide-y divide-gold/5">
                         <li v-for="(it, idx) in order.items" :key="idx" class="py-3 flex gap-3 items-start">

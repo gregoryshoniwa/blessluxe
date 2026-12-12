@@ -594,6 +594,8 @@ class PackController extends Controller
                 'pay_hours'   => \App\Services\SeriesHolds::PAY_HOURS,
                 // WhatsApp updates for the caller's own sizes: true | false, or null when they can't be offered.
                 'my_whatsapp' => \App\Services\SeriesHolds::updates(PackSlot::where('pack_campaign_id', $campaign->id)->whereIn('status', ['reserved', 'paid'])->get()->filter(fn ($s) => self::holds($s, $customerId, $token))),
+                // …and the same news on Telegram: true once they pressed Start on our bot, false when they could, null when it isn't offered.
+                'my_telegram' => \App\Services\TelegramTell::has(PackSlot::where('pack_campaign_id', $campaign->id)->whereIn('status', ['reserved', 'paid'])->get()->filter(fn ($s) => self::holds($s, $customerId, $token))),
                 // A series repeats itself: a taken size can be held in the next run, opened on request.
                 'run_no'      => (int) ($campaign->run_no ?: 1),
                 'sibling_runs' => in_array($campaign->status, ['open', 'filled'], true) ? \App\Services\SeriesHolds::siblings($campaign) : [],
@@ -708,6 +710,30 @@ class PackController extends Controller
         if ($now === null) return response()->json(['error' => 'WhatsApp updates can\'t be switched on for that number. If you sent STOP before, send START to our WhatsApp number.'], 422);
 
         return ['my_whatsapp' => $now];
+    }
+
+    /**
+     * POST …/{code}/telegram {on} — "tell me on Telegram", for whoever holds a size here. On: answers the bot's
+     * address to open (pressing Start there is what links their chat). Off: stops it.
+     */
+    public function telegram(Request $request, string $code)
+    {
+        [$customerId, $holderToken] = self::holder($request);
+        $campaign = PackCampaign::where('public_code', strtoupper($code))->whereNull('deleted_at')->first();
+        if (! $campaign) return response()->json(['error' => 'Series not found.'], 404);
+        $tokens = self::tokens($request);
+        $mine = PackSlot::where('pack_campaign_id', $campaign->id)->whereIn('status', ['reserved', 'paid'])->get()->filter(fn ($s) => self::holds($s, $customerId, $tokens));
+        if ($mine->isEmpty()) return response()->json(['error' => 'Hold a size first.'], 403);
+        if (! $request->boolean('on')) {
+            \App\Services\TelegramTell::stop($mine);
+
+            return ['my_telegram' => false];
+        }
+        $first = $mine->first();
+        $url = \App\Services\TelegramTell::linkFor($first->customer_id ?: $customerId, $first->holder_token ?: $holderToken, $campaign->id);
+        if (! $url) return response()->json(['error' => 'Telegram news isn\'t available at the moment. Please try again later.'], 422);
+
+        return ['url' => $url];
     }
 
     /** GET …/{code}/card.jpg — the series' photo as a JPEG, for WhatsApp to fetch (it shows no WebP). Public, like the photo itself. */

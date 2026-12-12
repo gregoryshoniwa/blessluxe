@@ -118,7 +118,7 @@ class WhatsApp
      *
      * @param list<string> $params the template's {{1}}, {{2}}… in order
      */
-    public static function tell(?string $rawPhone, string $templateKey, array $params, string $plain, string $idem): bool
+    public static function tell(?string $rawPhone, string $templateKey, array $params, string $plain, string $idem, ?array $card = null): bool
     {
         if (! self::configured()) return false;
         $phone = self::phone($rawPhone);
@@ -128,12 +128,46 @@ class WhatsApp
 
         try {
             if (self::windowOpen($contact)) return self::text($phone, $plain, $idem);
-            if ($contact->opted_in_at) return self::template($phone, $templateKey, $params, $idem, $plain);
+            if ($contact->opted_in_at) {
+                // The same news as a CARD — a photo on top, a button underneath — when its template exists and is approved.
+                $rich = $card ? self::cardTemplate($templateKey) : null;
+                if ($rich) {
+                    return self::templateNamed($phone, $rich['name'], $rich['language'], $card['params'], $idem, $plain, null,
+                        ['image' => $rich['image'] ? ($card['image'] ?? null) : null, 'button' => $rich['dynamic'] ? ($card['button'] ?? null) : null]);
+                }
+
+                return self::template($phone, $templateKey, $params, $idem, $plain);
+            }
         } catch (\Throwable $e) {
             Log::warning('[whatsapp] could not tell ' . $templateKey, ['error' => $e->getMessage()]);
         }
 
         return false;
+    }
+
+    /**
+     * A message's CARD template, if the owner made one: the same name with `_card` on the end
+     * (`series_held` → `series_held_card`), created in WhatsApp Manager with an IMAGE header and a
+     * "Visit website" button, and APPROVED. Asked of Meta at most every ten minutes; anything wrong
+     * (no list, not approved yet) is simply "no card" and the plain template goes instead.
+     *
+     * @return array{name: string, language: string, image: bool, dynamic: bool}|null
+     */
+    public static function cardTemplate(string $key): ?array
+    {
+        $want = (config("services.whatsapp.templates.$key") ?: $key) . '_card';
+        $cards = Cache::remember('whatsapp.card_templates', 600, function () {
+            $list = self::templates();
+
+            return collect($list['templates'] ?? [])->filter(fn ($t) => $t['status'] === 'APPROVED' && str_contains($t['name'], '_card'))
+                ->mapWithKeys(fn ($t) => [$t['name'] => ['name' => $t['name'], 'language' => $t['language'], 'image' => $t['header_format'] === 'IMAGE', 'dynamic' => $t['url_dynamic']]])->all();
+        });
+
+        // A deleted template's name is blocked at Meta for weeks, so a remade card is the same name with
+        // anything after it ("series_held_card_2"): the last by name is the one used.
+        $mine = collect($cards)->filter(fn ($c, $name) => $name === $want || str_starts_with($name, $want . '_'))->sortKeys(SORT_NATURAL);
+
+        return $mine->last();
     }
 
     /** Free-form text. Meta only delivers it inside the 24-hour window. */
@@ -152,11 +186,14 @@ class WhatsApp
     }
 
     /** Any approved template, by the name and language Meta knows it by. */
-    public static function templateNamed(string $phone, string $name, string $lang, array $params, ?string $idem = null, ?string $logBody = null, ?string $adminId = null): bool
+    public static function templateNamed(string $phone, string $name, string $lang, array $params, ?string $idem = null, ?string $logBody = null, ?string $adminId = null, array $extra = []): bool
     {
         // Meta refuses a parameter with a line break, a tab or a run of spaces.
         $clean = fn ($v) => Str::limit(trim(preg_replace('/\s+/', ' ', (string) $v)) ?: '-', 500, '…');
         $components = $params ? [['type' => 'body', 'parameters' => array_map(fn ($v) => ['type' => 'text', 'text' => $clean($v)], array_values($params))]] : [];
+        // A card: the photo Meta fetches for the header, and what goes on the end of the button's address.
+        if (! empty($extra['image'])) array_unshift($components, ['type' => 'header', 'parameters' => [['type' => 'image', 'image' => ['link' => (string) $extra['image']]]]]);
+        if (! empty($extra['button'])) $components[] = ['type' => 'button', 'sub_type' => 'url', 'index' => '0', 'parameters' => [['type' => 'text', 'text' => (string) $extra['button']]]];
 
         return self::send($phone, ['type' => 'template', 'template' => [
             'name' => $name, 'language' => ['code' => $lang], 'components' => $components,
@@ -759,7 +796,7 @@ class WhatsApp
     {
         $account = (string) config('services.whatsapp.account_id');
         if (! self::configured() || $account === '') return ['ok' => false, 'error' => 'WHATSAPP_BUSINESS_ACCOUNT_ID is not set, so templates cannot be listed.'];
-        if ($fresh) Cache::forget('whatsapp.templates');
+        if ($fresh) { Cache::forget('whatsapp.templates'); Cache::forget('whatsapp.card_templates'); }
 
         return Cache::remember('whatsapp.templates', 60, function () use ($account) {
             try {
@@ -785,6 +822,7 @@ class WhatsApp
                     'category' => strtoupper((string) ($t['category'] ?? '')), 'body' => $body, 'header' => (string) ($header['text'] ?? ''),
                     'footer' => (string) ($part('FOOTER')['text'] ?? ''), 'buttons' => array_values(array_map(fn ($b) => (string) ($b['text'] ?? ''), $buttons)),
                     'variables' => $vars[1] ? max(array_map('intval', $vars[1])) : 0,
+                    'header_format' => strtoupper((string) ($header['format'] ?? '')), 'url_dynamic' => collect($buttons)->contains(fn ($b) => str_contains((string) ($b['url'] ?? ''), '{{')),
                     'sendable' => strtoupper((string) ($t['status'] ?? '')) === 'APPROVED' && ! $needsMore,
                     'rejected_reason' => (string) ($t['rejected_reason'] ?? ''),
                 ];

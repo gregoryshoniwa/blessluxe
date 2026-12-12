@@ -39,6 +39,7 @@ class OrderReceiptMail extends Mailable
                 'lines'         => $lines,
                 'orderUrl'      => $base . '/checkout/confirmation?order=' . urlencode($this->order->order_number),
                 'trackingCode'  => $package?->package_code,
+                'collection'    => \App\Services\Collections::forBuyer($this->order->id),
                 'trackingUrl'   => $package ? $base . '/track/' . $package->package_code : null,
                 'subtotal'      => '$' . number_format($this->order->subtotal / 100, 2),
                 'discount'      => $this->order->discount_total > 0 ? '$' . number_format($this->order->discount_total / 100, 2) : null,

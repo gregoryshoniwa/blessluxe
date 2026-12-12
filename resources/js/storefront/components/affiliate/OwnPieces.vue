@@ -16,7 +16,7 @@ import { Plus, ArrowLeft, KeyRound, ExternalLink, AlertCircle, Sparkles, Shirt, 
 export default {
     name: 'OwnPieces',
     components: { QuickSeriesForm, Plus, ArrowLeft, KeyRound, ExternalLink, AlertCircle, Sparkles, Shirt, Users },
-    emits: ['changed', 'loaded'],
+    emits: ['changed', 'loaded', 'collect'],
     data() {
         return { d: null, adding: '', choosing: false, view: 'pieces', code: '', claiming: false, claimError: '', issueFor: null, issue: { kind: 'return', note: '' }, sending: false };
     },
@@ -129,15 +129,8 @@ export default {
             <!-- First: what needs doing. The hand-over is the only thing that pays out a local sale. -->
             <div v-if="waitingSales.length" class="border border-gold/40 bg-gold/5 p-4 mb-4">
                 <p class="text-sm"><strong>{{ d.waiting.collection }}</strong> is waiting on {{ d.waiting.collection_count }} hand-over{{ d.waiting.collection_count === 1 ? '' : 's' }}.
-                    When the buyer has the piece, ask for the collection reference on their order and enter it here.</p>
-                <form @submit.prevent="claim" class="mt-3 flex flex-wrap gap-2">
-                    <div class="relative w-full sm:w-64">
-                        <KeyRound class="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-black/40" />
-                        <input v-model="code" inputmode="numeric" maxlength="8" placeholder="6-digit reference" class="w-full border border-black/20 pl-9 pr-3 h-11 text-sm tracking-widest bg-white" aria-label="The buyer's collection reference" />
-                    </div>
-                    <button :disabled="claiming || !code.trim()" class="bg-gold text-white px-6 h-11 text-xs tracking-widest uppercase disabled:opacity-40 w-full sm:w-auto">{{ claiming ? 'Checking…' : 'Claim the sale' }}</button>
-                </form>
-                <p v-if="claimError" class="mt-2 text-sm text-red-600" role="alert">{{ claimError }}</p>
+                    When the buyer comes for the piece, ask for the collection reference on their order and enter it under Collect — you will see the piece and its size before you confirm.</p>
+                <button @click="$emit('collect')" class="mt-3 bg-gold text-white px-6 h-11 text-xs tracking-widest uppercase inline-flex items-center gap-2 w-full sm:w-auto justify-center"><KeyRound class="w-4 h-4" /> Enter a reference</button>
                 <ul class="mt-3 space-y-1 text-xs text-black/70">
                     <li v-for="s in waitingSales" :key="s.id">{{ s.quantity }} × {{ s.title }} · {{ s.amount }}<template v-if="s.buyer && (s.buyer.name || s.buyer.phone)"> — hand over to {{ s.buyer.name || 'the buyer' }}<template v-if="s.buyer.phone"> · <a :href="'tel:' + s.buyer.phone" class="underline">{{ s.buyer.phone }}</a></template></template></li>
                 </ul>

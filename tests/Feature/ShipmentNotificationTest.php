@@ -180,4 +180,54 @@ class ShipmentNotificationTest extends TestCase
 
         Mail::assertNothingSent();
     }
+
+    #[Test]
+    public function the_collection_code_also_goes_to_whatsapp_and_telegram_and_staff_find_the_piece_by_it(): void
+    {
+        Mail::fake();
+        config(['services.whatsapp.token' => 't', 'services.whatsapp.phone_number_id' => '1', 'services.telegram.bot_token' => '123:SECRET', 'app.url' => 'https://blessluxe.com']);
+        $sent = [];
+        \Illuminate\Support\Facades\Http::fake(function ($request) use (&$sent) {
+            $sent[] = ['url' => $request->url(), 'body' => $request->data()];
+
+            return \Illuminate\Support\Facades\Http::response(str_contains($request->url(), 'telegram')
+                ? ['ok' => true, 'result' => ['message_id' => 9]] : ['messages' => [['id' => 'wamid.' . count($sent)]], 'data' => []]);
+        });
+        $package = $this->makeSharedConsignment();
+        // Alice asked for WhatsApp and linked Telegram from her browser; Bob asked for neither.
+        DB::table('orders')->where('id', 'order_alice')->update(['metadata' => json_encode(['contact' => ['name' => 'Alice Moyo', 'phone' => '0772000001']])]);
+        DB::table('pack_slots')->where('id', 'pslot_alice')->update(['holder_token' => 'tok-alice', 'holder_name' => 'Alice Moyo', 'holder_phone' => '0772000001']);
+        DB::table('whatsapp_contacts')->insert(['phone' => '263772000001', 'opted_in_at' => now(), 'created_at' => now(), 'updated_at' => now()]);
+        DB::table('telegram_contacts')->insert(['chat_id' => '555', 'holder_token' => 'tok-alice', 'created_at' => now(), 'updated_at' => now()]);
+
+        Shipping::recordEvent($package, 'delivered', 'Harare', 'Collected from courier', 'system');
+        $pin = PackageItem::find('pkgi_alice')->collection_pin;
+        $bobs = PackageItem::find('pkgi_bob')->collection_pin;
+
+        $wa = collect($sent)->first(fn ($r) => str_contains($r['url'], '/messages') && ($r['body']['type'] ?? '') === 'template');
+        $this->assertSame('order_pickup', $wa['body']['template']['name']);
+        $this->assertSame(['Alice', 'BL-ALICE'], array_slice(array_column($wa['body']['template']['components'][0]['parameters'], 'text'), 0, 2));
+        $tg = collect($sent)->first(fn ($r) => str_contains($r['url'], 'sendMessage'));
+        $this->assertSame('555', (string) $tg['body']['chat_id']);
+        $this->assertStringContainsString($pin, $tg['body']['text']);
+        // Nobody is sent another buyer's code, on any channel.
+        $this->assertStringNotContainsString($bobs, json_encode($sent));
+        $this->assertSame(1, collect($sent)->filter(fn ($r) => str_contains($r['url'], 'sendMessage'))->count());
+
+        // The desk: staff type the code, see the piece and ITS size, and only then hand it over.
+        $admin = \App\Models\User::create(['name' => 'Admin', 'email' => 'admin@test.test', 'password' => bcrypt('secret')]);
+        $desk = $this->actingAs($admin, 'web')->getJson('/api/admin/quick/collect')->assertOk();
+        $this->assertSame(2, $desk->json('waiting_count'));
+        $this->assertStringNotContainsString($pin, $desk->getContent(), 'the desk never lists a code');
+        $this->postJson('/api/admin/quick/collect/find', ['code' => 'ZZZZZZ'])->assertStatus(422);
+        $found = $this->postJson('/api/admin/quick/collect/find', ['code' => strtolower($pin)])->assertOk();
+        $this->assertSame(['parcel', 'pkgi_alice', 'Wrap Dress', 'M', 'BL-ALICE', 'waiting'], [$found->json('item.kind'), $found->json('item.id'), $found->json('item.title'), $found->json('item.size'), $found->json('item.order'), $found->json('item.state')]);
+        $this->assertSame('at_admin', PackageItem::find('pkgi_alice')->status, 'looking a piece up hands nothing over');
+        // Bob's code does not hand over Alice's piece.
+        $this->postJson('/api/admin/quick/collect/hand-over', ['kind' => 'parcel', 'id' => 'pkgi_alice', 'code' => $bobs])->assertStatus(422);
+        $this->postJson('/api/admin/quick/collect/hand-over', ['kind' => 'parcel', 'id' => 'pkgi_alice', 'code' => $pin])->assertOk()->assertJsonPath('item.state', 'collected')->assertJsonPath('desk.waiting_count', 1);
+        $this->assertSame('collected', PackageItem::find('pkgi_alice')->status);
+        $this->postJson('/api/admin/quick/collect/hand-over', ['kind' => 'parcel', 'id' => 'pkgi_alice', 'code' => $pin])->assertStatus(422);
+        $this->postJson('/api/admin/quick/collect/find', ['code' => $pin])->assertOk()->assertJsonPath('item.state', 'collected');
+    }
 }

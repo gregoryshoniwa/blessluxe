@@ -52,7 +52,8 @@ class ShippingNotifier
                     pieces: $recipient['pieces'],
                 ));
 
-                Notifications::forCustomer(
+                // A guest has no bell — and asking for one used to throw, so a guest's parcel was logged as "failed".
+                if ($recipient['customer_id']) Notifications::forCustomer(
                     $recipient['customer_id'],
                     'shipment_' . $status->value,
                     self::title($package, $status),
@@ -61,6 +62,9 @@ class ShippingNotifier
                 );
 
                 $sent++;
+
+                // The goods are at BLESSLUXE: the collection code on WhatsApp and Telegram as well, for whoever asked for those.
+                if ($package->is_pack && $status === PackageStatus::Delivered) Collections::tellParcel($package, $recipient);
             } catch (\Throwable $e) {
                 // One bad address must not stop the other buyers being told.
                 $failed++;

@@ -8,6 +8,7 @@ use App\Models\PackCampaign;
 use App\Models\PackSlot;
 use App\Models\ProductVariant;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
@@ -173,6 +174,16 @@ class SeriesHolds
         if (isset($out['error'])) return $out;
 
         if ($request->boolean('whatsapp_updates')) WhatsApp::optIn($contact['phone'], $customerId, $contact['name']);
+        // After the answer has gone back: "it's yours" to them, "another size was taken" to the others who asked.
+        $slotId = $out['slot']->id;
+        defer(function () use ($slotId) {
+            try {
+                self::tellHeld($slotId);
+                self::tellProgress($slotId);
+            } catch (\Throwable $e) {
+                Log::warning('[series] could not send the WhatsApp news of a hold', ['slot' => $slotId, 'error' => $e->getMessage()]);
+            }
+        });
         self::ready($campaign);
         TelegramPosts::later($campaign->id);
 
@@ -341,6 +352,127 @@ class SeriesHolds
         return ['ok' => true, 'told' => self::tellToPay($campaign->fresh())];
     }
 
+    /** The size board on ONE line (a template's blank can't hold a line break): "44 🟢 open · 46 🟡 held GS · 48 ✅ paid TN". */
+    public static function boardLine(PackCampaign $campaign): string
+    {
+        // Who took a size is two initials, exactly as the series page and the Telegram post show — never a name.
+        return \App\Support\Sizes::sort(PackSlot::with('customer:id,first_name,last_name')->where('pack_campaign_id', $campaign->id)->get(), 'size_label')
+            ->map(function ($s) {
+                $who = $s->status === 'available' ? '' : (string) \App\Http\Controllers\Api\PackController::slotInitials($s);
+
+                return $s->size_label . ' ' . match ($s->status) { 'available' => '🟢 open', 'paid' => '✅ paid', default => '🟡 held' } . ($who !== '' ? ' ' . $who : '');
+            })->implode(' · ');
+    }
+
+    /** What a card template needs beside its words: the series' photo (a public JPEG) and the end of its button's address. */
+    private static function card(PackCampaign $campaign, array $params, ?string $payToken = null): array
+    {
+        $site = rtrim((string) config('app.url'), '/');
+
+        return ['params' => $params, 'image' => $site . '/api/store/series/' . $campaign->public_code . '/card.jpg',
+            'button' => $campaign->public_code . ($payToken ? '?hold=' . $payToken : '')];
+    }
+
+    /**
+     * "Size 46 is yours — nothing to pay yet", on WhatsApp, to whoever just held it — once per hold
+     * (the hold's own pay token is the key, so changing its colour or ticking the box later never repeats
+     * it). Only to someone WhatsApp may be used for: `WhatsApp::tell` decides.
+     */
+    public static function tellHeld(string $slotId): bool
+    {
+        $slot = PackSlot::where('id', $slotId)->where('status', 'reserved')->first();
+        $campaign = $slot ? PackCampaign::with('definition')->find($slot->pack_campaign_id) : null;
+        if (! $campaign || $campaign->status !== 'open') return false;
+        $title = self::title($campaign);
+        $name = WhatsApp::firstName((string) $slot->holder_name);
+        $size = (string) $slot->size_label;
+        $link = url('/shop/series/' . $campaign->public_code) . '?hold=' . $slot->pay_token;
+        // The same news on Telegram, for whoever pressed Start on our bot (free; its own once-only key).
+        TelegramTell::tell($slot, $campaign, 'held', $campaign->approved_at
+            ? "Size {$size} is yours — and this series is already confirmed. Please pay within " . self::PAY_HOURS . ' hours to keep it.'
+            : "Size {$size} is yours. Nothing to pay yet — we'll tell you here when every size is taken and the supplier has confirmed the run.",
+            $campaign->approved_at ? 'Pay for my size' : 'See my size', $link, 'held-' . $slot->pay_token);
+        // And by email, to everyone who holds a size — it carries their own link, good on any device. Once per hold.
+        $email = $slot->holder_email ?: ($slot->customer_id ? DB::table('customers')->where('id', $slot->customer_id)->value('email') : null);
+        if ($email && Cache::add('series-held-mail-' . $slot->pay_token, 1, now()->addDays(60))) {
+            try {
+                Mail::to($email)->send($campaign->approved_at
+                    ? new SeriesReadyMail($title, $size, ($slot->reserved_until ?: now()->addHours(self::PAY_HOURS))->copy()->timezone('Africa/Harare')->format('D j M, H:i'), $link, $name)
+                    : new SeriesReadyMail($title, $size, '', $link, $name, "Size {$size} in {$title} is yours",
+                        "You are holding size {$size}. There is nothing to pay yet — we will tell you when every size is taken and the supplier has confirmed the run. The button below opens your size on any device.", 'See my size'));
+            } catch (\Throwable $e) {
+                Log::warning('[series] could not email a hold', ['slot' => $slot->id, 'error' => $e->getMessage()]);
+            }
+        }
+        if (! $slot->holder_phone) return false;
+        // A size taken in a series that is ALREADY confirmed has its time to pay from this moment: that is the news.
+        if ($campaign->approved_at) {
+            $deadline = ($slot->reserved_until ?: now()->addHours(self::PAY_HOURS))->copy()->timezone('Africa/Harare')->format('D j M, H:i');
+
+            return WhatsApp::tell($slot->holder_phone, 'series_ready', [$name, $title, $size, $deadline, $link],
+                "Hi {$name}, size {$size} in {$title} is yours — and this series is already confirmed with the supplier.\n\nPlease pay by {$deadline} to keep it:\n{$link}",
+                'series-held-' . $slot->pay_token, self::card($campaign, [$name, $title, $size, $deadline], $slot->pay_token));
+        }
+
+        return WhatsApp::tell($slot->holder_phone, 'series_held', [$name, $title, $size, $link],
+            "Hi {$name}, size {$size} in {$title} is yours. Nothing to pay yet — we will message you when every size is taken and the supplier has confirmed the run.\n\nYour size, on any device:\n{$link}",
+            'series-held-' . $slot->pay_token, self::card($campaign, [$name, $title, $size, self::boardLine($campaign)], $slot->pay_token));
+    }
+
+    /**
+     * "Another size was taken — 2 of 4 now", on WhatsApp, to everyone ELSE in the series who asked for
+     * WhatsApp news — once per new hold per person (the owner asked for it, 12 Dec 2026, knowing each one
+     * outside the 24-hour window is a paid template). Never names who took it. Stops once the series is
+     * approved: from there each person hears about their own size.
+     */
+    public static function tellProgress(string $slotId): int
+    {
+        $slot = PackSlot::where('id', $slotId)->where('status', 'reserved')->first();
+        $campaign = $slot ? PackCampaign::with('definition')->find($slot->pack_campaign_id) : null;
+        if (! $campaign || $campaign->status !== 'open' || $campaign->approved_at) return 0;
+        $all = PackSlot::where('pack_campaign_id', $campaign->id)->get();
+        $taken = $all->where('status', '!=', 'available')->count();
+        $total = $all->count();
+        $title = self::title($campaign);
+        $stands = $taken >= $total
+            ? "all {$total} sizes are now taken, and we are confirming the run with the supplier"
+            : "{$taken} of {$total} sizes are now taken";
+        $link = url('/shop/series/' . $campaign->public_code);
+        $by = WhatsApp::phone($slot->holder_phone);
+
+        $board = self::boardLine($campaign);
+        $told = 0;
+        // Telegram: everyone else in the series who linked a chat — one each, however many sizes they hold.
+        $joiner = $slot->customer_id ?: $slot->holder_token;
+        foreach ($all->where('status', '!=', 'available')->filter(fn ($s) => ($s->customer_id ?: $s->holder_token) !== $joiner)->unique(fn ($s) => $s->customer_id ?: $s->holder_token) as $other) {
+            if (TelegramTell::tell($other, $campaign, 'progress', 'Another size was taken: ' . $stands . '.', 'See the series', $link, 'progress-' . $slot->pay_token)) $told++;
+        }
+        // By email too (the owner asked, 12 Dec 2026): everyone else holding a size, once per new hold per address.
+        $emails = DB::table('customers')->whereIn('id', $all->pluck('customer_id')->filter()->unique()->all())->pluck('email', 'id');
+        foreach ($all->where('status', '!=', 'available')->filter(fn ($s) => ($s->customer_id ?: $s->holder_token) !== $joiner) as $other) {
+            $to = strtolower((string) ($other->holder_email ?: ($emails[$other->customer_id] ?? '')));
+            if ($to === '' || ! Cache::add('series-progress-mail-' . $slot->pay_token . '-' . sha1($to), 1, now()->addDays(60))) continue;
+            try {
+                Mail::to($to)->send(new SeriesReadyMail($title, (string) $other->size_label, '', $link, WhatsApp::firstName((string) $other->holder_name),
+                    "Another size was taken in {$title}", ucfirst($stands) . '. Sizes now: ' . $board . '. There is still nothing to pay — we will tell you when it is time.', 'See the series'));
+                $told++;
+            } catch (\Throwable $e) {
+                Log::warning('[series] could not email progress', ['slot' => $other->id, 'error' => $e->getMessage()]);
+            }
+        }
+        $others = $all->where('status', '!=', 'available')->filter(fn ($s) => $s->holder_phone && WhatsApp::phone($s->holder_phone) && WhatsApp::phone($s->holder_phone) !== $by)
+            ->unique(fn ($s) => WhatsApp::phone($s->holder_phone));
+        foreach ($others as $other) {
+            $name = WhatsApp::firstName((string) $other->holder_name);
+            if (WhatsApp::tell($other->holder_phone, 'series_progress', [$name, $title, $stands, $link],
+                "Hi {$name}, another size was taken in {$title}: {$stands}.\n\nShare it to fill it faster:\n{$link}",
+                'series-progress-' . $slot->pay_token . '-' . WhatsApp::phone($other->holder_phone),
+                self::card($campaign, [$name, $title, $stands, $board]))) $told++;
+        }
+
+        return $told;
+    }
+
     /** How long before the time to pay runs out a holder is reminded, once. */
     public const REMIND_HOURS = 12;
 
@@ -370,9 +502,10 @@ class SeriesHolds
             try {
                 if ($first->customer_id) Notifications::forCustomer($first->customer_id, 'series_pay', "{$title}: pay for your size by {$deadline}", $note, '/shop/series/' . $campaign->public_code);
                 if ($first->holder_email) Mail::to($first->holder_email)->send(new SeriesReadyMail($title, $sizes, $deadline, $link, $name, "Reminder: pay for your size in {$title} by {$deadline}", $note, 'Pay for my size'));
+                TelegramTell::tell($first, $campaign, 'reminder', "A reminder: your size {$sizes} is still waiting. Please pay by {$deadline} to keep it — after that it is offered to someone else.", 'Pay for my size', $link, 'remind-' . $campaign->id . '-' . $first->id);
                 if ($first->holder_phone) WhatsApp::tell($first->holder_phone, 'series_reminder', [$name, $title, $sizes, $deadline, $link],
                     "Hi {$name}, a reminder: your size {$sizes} in {$title} is still waiting.\n\nPlease pay by {$deadline} to keep it:\n{$link}\n\nAfter that it is offered to someone else.",
-                    'series-remind-' . $campaign->id . '-' . $first->id);
+                    'series-remind-' . $campaign->id . '-' . $first->id, self::card($campaign, [$name, $title, $sizes, $deadline], $first->pay_token));
             } catch (\Throwable $e) {
                 Log::warning('[series] could not remind a holder to pay', ['campaign' => $campaign->id, 'slot' => $first->id, 'error' => $e->getMessage()]);
             }
@@ -409,7 +542,11 @@ class SeriesHolds
         if (self::updates($mine) === null) return null;
         foreach ($mine as $s) {
             if (! ($phone = WhatsApp::phone($s->holder_phone ?? null))) continue;
-            if ($on) WhatsApp::optIn($phone, $s->customer_id ?: null, $s->holder_name ?: null);
+            if ($on) {
+                WhatsApp::optIn($phone, $s->customer_id ?: null, $s->holder_name ?: null);
+                // Ticked after holding: the "it's yours" they would have had (once — the same key).
+                if (($s->status ?? null) === 'reserved' && ! empty($s->id)) self::tellHeld($s->id);
+            }
             else DB::table('whatsapp_contacts')->where('phone', $phone)->update(['opted_in_at' => null, 'updated_at' => now()]);
         }
 
@@ -437,9 +574,10 @@ class SeriesHolds
                         "The supplier has confirmed the run. Pay for size {$sizes} by {$deadline} to keep it.", '/shop/series/' . $campaign->public_code);
                 }
                 if ($first->holder_email) Mail::to($first->holder_email)->send(new SeriesReadyMail($title, $sizes, $deadline, $link, $name));
+                TelegramTell::tell($first, $campaign, 'ready', "Good news: every size is taken and the supplier has confirmed the run. Please pay for size {$sizes} by {$deadline} to keep it.", 'Pay for my size', $link, 'ready-' . $campaign->id . '-' . $first->id);
                 if ($first->holder_phone) WhatsApp::tell($first->holder_phone, 'series_ready', [$name, $title, $sizes, $deadline, $link],
                     "Hi {$name}, good news: {$title} is complete and the supplier has confirmed it.\n\nPlease pay for size {$sizes} by {$deadline} to keep it:\n{$link}\n\nA size that isn't paid for by then is offered to someone else.",
-                    'series-ready-' . $campaign->id . '-' . $first->id);
+                    'series-ready-' . $campaign->id . '-' . $first->id, self::card($campaign, [$name, $title, $sizes, $deadline], $first->pay_token));
             } catch (\Throwable $e) {
                 Log::warning('[series] approved, but could not tell a holder', ['campaign' => $campaign->id, 'slot' => $first->id, 'error' => $e->getMessage()]);
             }
@@ -535,7 +673,10 @@ class SeriesHolds
         $title = self::title($campaign);
         $what = $why === 'cancelled' ? 'is not going ahead' : "didn't fill in time";
         $body = ($why === 'cancelled' ? 'The supplier can no longer provide this run, so we have closed it.' : 'Not every size was taken before its closing date, so it has closed.')
-            . ' You had not paid anything, so there is nothing to return. Other series are open now.';
+            . ' You had not paid anything, so there is nothing to return.';
+        // WhatsApp gets the fact alone: Meta files a template that invites someone to other pieces as marketing.
+        $fact = $body;
+        $body .= ' Other series are open now.';
 
         $slots = PackSlot::where('pack_campaign_id', $campaignId)->where('status', 'reserved')->get();
         foreach ($slots->groupBy(fn ($s) => $s->customer_id ?: $s->holder_token) as $mine) {
@@ -544,8 +685,9 @@ class SeriesHolds
                 if ($first->customer_id) Notifications::forCustomer($first->customer_id, 'series_closed', "{$title} {$what}", $body, '/shop/series');
                 if ($first->holder_email) Mail::to($first->holder_email)->send(new SeriesReadyMail($title, $mine->pluck('size_label')->implode(', '), '', url('/shop/series'), WhatsApp::firstName((string) $first->holder_name), "{$title} {$what}", $body));
                 $name = WhatsApp::firstName((string) $first->holder_name);
-                if ($first->holder_phone) WhatsApp::tell($first->holder_phone, 'series_closed', [$name, $title, $body],
-                    "Hi {$name}, {$title} {$what}. {$body}\n" . url('/shop/series'), 'series-closed-' . $campaignId . '-' . $first->id);
+                TelegramTell::tell($first, $campaign, 'closed', "{$title} {$what}. {$body}", 'See the open series', url('/shop/series'), 'closed-' . $campaignId . '-' . $first->id);
+                if ($first->holder_phone) WhatsApp::tell($first->holder_phone, 'series_closed', [$name, $title, $fact],
+                    "Hi {$name}, {$title} {$what}. {$body}\n" . url('/shop/series'), 'series-closed-' . $campaignId . '-' . $first->id, self::card($campaign, [$name, $title, $fact]));
             } catch (\Throwable $e) {
                 Log::warning('[series] closed, but could not tell a holder', ['campaign' => $campaignId, 'slot' => $first->id, 'error' => $e->getMessage()]);
             }

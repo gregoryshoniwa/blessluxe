@@ -5,7 +5,7 @@ import SeriesTalk from '../components/SeriesTalk.vue';
 import { setCrumbs } from '../crumbs.js';
 import {
     Clock, Lock, Check, X, ShoppingBag, LoaderCircle, Sparkles, Star, Heart, MapPin, Plane,
-    Link2, Share2, MessageCircle, ShieldCheck, Users, Eye, RotateCcw, ArrowRight, ChevronLeft, ChevronRight, ChevronDown, Play,
+    Link2, Share2, MessageCircle, Send, ShieldCheck, Users, Eye, RotateCcw, ArrowRight, ChevronLeft, ChevronRight, ChevronDown, Play,
 } from 'lucide-vue-next';
 
 /**
@@ -32,7 +32,7 @@ export default {
     components: {
         SeriesTalk,
         Clock, Lock, Check, X, ShoppingBag, LoaderCircle, Sparkles, Star, Heart, MapPin, Plane,
-        Link2, Share2, MessageCircle, ShieldCheck, Users, Eye, RotateCcw, ArrowRight, ChevronLeft, ChevronRight, ChevronDown, Play,
+        Link2, Share2, MessageCircle, Send, ShieldCheck, Users, Eye, RotateCcw, ArrowRight, ChevronLeft, ChevronRight, ChevronDown, Play,
     },
     data() {
         return {
@@ -51,7 +51,7 @@ export default {
             copied: false,
             holding: null,           // the size whose "who are you" form is open
             holdingNext: false,      // …and it is TAKEN here: the hold is for the series' next run
-            who: { name: '', phone: '', email: '', whatsapp: false }, savingWhatsapp: false,
+            who: { name: '', phone: '', email: '', whatsapp: false }, savingWhatsapp: false, savingTelegram: false,
         };
     },
     watch: {
@@ -103,6 +103,8 @@ export default {
         /** Only once the shop has confirmed the run with the supplier. */
         /** WhatsApp updates for my own sizes: true | false; null = can't be offered here. */
         myWhatsapp() { return this.campaign?.my_whatsapp ?? null; },
+        /** The same news on Telegram: true once they pressed Start on our bot; null = not offered. */
+        myTelegram() { return this.campaign?.my_telegram ?? null; },
         canPay() { return this.open && this.phase === 'paying' && this.myHeld.length > 0; },
         payByLabel() {
             const at = this.myHeld.map((s) => s.pay_by).filter(Boolean).sort()[0];
@@ -315,6 +317,29 @@ export default {
             } finally { this.actingOnSlotId = null; }
         },
         /** The series is confirmed: every size this person holds goes into the bag, and on to pay. */
+        /**
+         * Telegram only lets a bot write to someone who pressed Start on it — so "on" opens the bot with a
+         * one-time code, and the page looks again a few times to see that they did.
+         */
+        async setTelegram(on) {
+            if (this.savingTelegram) return;
+            this.savingTelegram = true;
+            // Opened inside the tap, or a phone's browser blocks it.
+            const tab = on ? window.open('', '_blank') : null;
+            try {
+                const r = await api.post(`/api/store/series/${encodeURIComponent(this.code)}/telegram`, { on });
+                if (r.url) {
+                    if (tab) tab.location = r.url; else window.location.href = r.url;
+                    toast('Press START in Telegram — then your series news arrives there.', { tone: 'success' });
+                    [6000, 15000, 30000].forEach((ms) => setTimeout(() => { if (!this.myTelegram) this.fetch(); }, ms));
+                } else {
+                    tab?.close();
+                    if (this.data?.campaign) this.data.campaign.my_telegram = r.my_telegram;
+                    toast('Telegram news is off.', { tone: 'success' });
+                }
+            } catch (e) { tab?.close(); toast(e.message || 'That did not work.'); }
+            finally { this.savingTelegram = false; }
+        },
         /** Switch WhatsApp updates on or off for the number on my own sizes. */
         async setWhatsapp(on) {
             if (this.savingWhatsapp) return;
@@ -615,7 +640,7 @@ export default {
                                 </label>
                                 <label class="flex items-start gap-2 text-xs text-black/65 min-h-11 cursor-pointer">
                                     <input v-model="who.whatsapp" type="checkbox" class="mt-0.5 w-4 h-4 accent-[var(--color-gold)]" />
-                                    <span>Tell me on WhatsApp too — when it's time to pay, a reminder before my time runs out, and if the series closes. Send STOP there to end it.</span>
+                                    <span>Tell me on WhatsApp too — that my size is held, each time another size is taken, when it's time to pay, a reminder before my time runs out, and if the series closes. Send STOP there to end it.</span>
                                 </label>
                                 <div class="flex flex-wrap items-center gap-3">
                                     <button type="submit" :disabled="actingOnSlotId === holding.id" class="inline-flex items-center justify-center gap-2 min-h-11 bg-gold text-white px-6 py-3 text-[10px] font-semibold tracking-[0.25em] uppercase hover:bg-gold-dark transition-colors disabled:opacity-60">
@@ -650,8 +675,19 @@ export default {
                                 </div>
                                 <label v-if="myWhatsapp !== null" class="mt-2 flex items-start gap-2 text-xs text-black/70 min-h-11 cursor-pointer border border-black/10 bg-white px-3 py-2.5">
                                     <input type="checkbox" :checked="myWhatsapp" :disabled="savingWhatsapp" @change="setWhatsapp($event.target.checked)" class="mt-0.5 w-4 h-4 accent-[var(--color-gold)]" />
-                                    <span><strong class="font-medium text-black">Tell me on WhatsApp too</strong> — when it's time to pay, a reminder before my time runs out, and if the series closes. We use the number on your size.</span>
+                                    <span><strong class="font-medium text-black">Tell me on WhatsApp too</strong> — that my size is held, each time another size is taken, when it's time to pay, a reminder before my time runs out, and if the series closes. We use the number on your size.</span>
                                 </label>
+                                <div v-if="myTelegram !== null" class="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-black/70 border border-black/10 bg-white px-3 py-2.5">
+                                    <Send class="w-4 h-4 text-gold-dark shrink-0" />
+                                    <template v-if="myTelegram">
+                                        <span class="flex-1 min-w-[10rem]"><strong class="font-medium text-black">Telegram is on</strong> — this series' news reaches you there, with the photo and the sizes.</span>
+                                        <button type="button" :disabled="savingTelegram" @click="setTelegram(false)" class="min-h-11 underline text-black/55 hover:text-red-600">Turn off</button>
+                                    </template>
+                                    <template v-else>
+                                        <span class="flex-1 min-w-[10rem]"><strong class="font-medium text-black">Prefer Telegram?</strong> Get the same news there, free — it opens our bot; press Start.</span>
+                                        <button type="button" :disabled="savingTelegram" @click="setTelegram(true)" class="min-h-11 inline-flex items-center gap-2 border border-black px-4 text-[10px] font-semibold tracking-[0.2em] uppercase hover:bg-black hover:text-white transition-colors">Tell me on Telegram</button>
+                                    </template>
+                                </div>
                                 <button v-for="s in myHeld" :key="s.id" @click="release(s)" :disabled="actingOnSlotId === s.id" class="min-h-11 mr-4 inline-flex items-center gap-1 text-xs text-black/55 hover:text-red-600 transition-colors">
                                     <X class="w-3.5 h-3.5" /> Let size {{ sizeOf(s) }} go
                                 </button>
@@ -668,8 +704,19 @@ export default {
                                 </div>
                                 <label v-if="myWhatsapp !== null" class="mt-2 flex items-start gap-2 text-xs text-black/70 min-h-11 cursor-pointer border border-black/10 bg-white px-3 py-2.5">
                                     <input type="checkbox" :checked="myWhatsapp" :disabled="savingWhatsapp" @change="setWhatsapp($event.target.checked)" class="mt-0.5 w-4 h-4 accent-[var(--color-gold)]" />
-                                    <span><strong class="font-medium text-black">Tell me on WhatsApp too</strong> — when it's time to pay, a reminder before my time runs out, and if the series closes. We use the number on your size.</span>
+                                    <span><strong class="font-medium text-black">Tell me on WhatsApp too</strong> — that my size is held, each time another size is taken, when it's time to pay, a reminder before my time runs out, and if the series closes. We use the number on your size.</span>
                                 </label>
+                                <div v-if="myTelegram !== null" class="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-black/70 border border-black/10 bg-white px-3 py-2.5">
+                                    <Send class="w-4 h-4 text-gold-dark shrink-0" />
+                                    <template v-if="myTelegram">
+                                        <span class="flex-1 min-w-[10rem]"><strong class="font-medium text-black">Telegram is on</strong> — this series' news reaches you there, with the photo and the sizes.</span>
+                                        <button type="button" :disabled="savingTelegram" @click="setTelegram(false)" class="min-h-11 underline text-black/55 hover:text-red-600">Turn off</button>
+                                    </template>
+                                    <template v-else>
+                                        <span class="flex-1 min-w-[10rem]"><strong class="font-medium text-black">Prefer Telegram?</strong> Get the same news there, free — it opens our bot; press Start.</span>
+                                        <button type="button" :disabled="savingTelegram" @click="setTelegram(true)" class="min-h-11 inline-flex items-center gap-2 border border-black px-4 text-[10px] font-semibold tracking-[0.2em] uppercase hover:bg-black hover:text-white transition-colors">Tell me on Telegram</button>
+                                    </template>
+                                </div>
                                 <button v-for="s in myHeld" :key="s.id" @click="release(s)" :disabled="actingOnSlotId === s.id" class="min-h-11 mr-4 inline-flex items-center gap-1 text-xs text-black/55 hover:text-red-600 transition-colors">
                                     <X class="w-3.5 h-3.5" /> Let size {{ sizeOf(s) }} go
                                 </button>

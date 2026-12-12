@@ -278,4 +278,59 @@ class TelegramPostsTest extends TestCase
         // A series that isn't one, or a closed one, sends nothing.
         $this->assertSame(0, \App\Services\WhatsApp::seriesCards('263772000009', 'https://blessluxe.com/shop/series/NOPE9'));
     }
+
+    #[Test]
+    public function a_holder_who_presses_start_on_the_bot_gets_the_series_news_there_and_nobody_else_can_link_their_sizes(): void
+    {
+        $this->answers['getMe'] = [200, ['ok' => true, 'result' => ['username' => 'BlessluxeBot']]];
+        $webhook = fn (array $message, ?string $secret = null) => $this->postJson('/api/store/telegram/webhook', ['message' => $message], ['X-Telegram-Bot-Api-Secret-Token' => $secret ?? \App\Services\TelegramTell::secret()]);
+        $texts = fn (string $chat) => collect($this->calls)->filter(fn ($c) => in_array($c[0], ['sendMessage', 'sendPhoto'], true) && (string) $c[1]['chat_id'] === $chat)->map(fn ($c) => $c[1]['caption'] ?? $c[1]['text'])->values()->all();
+
+        // Nobody holding a size is offered it; a holder is, and it is off until they press Start.
+        $this->assertNull($this->getJson('/api/store/series/GOWN1')->json('campaign.my_telegram'));
+        $this->postJson('/api/store/series/GOWN1/telegram', ['on' => true])->assertStatus(403);
+        $this->hold('S')->assertOk();
+        $this->assertFalse($this->getJson('/api/store/series/GOWN1')->json('campaign.my_telegram'));
+
+        // The page is given the bot's address with a one-time code; the webhook was registered by itself.
+        $url = $this->postJson('/api/store/series/GOWN1/telegram', ['on' => true])->assertOk()->json('url');
+        $this->assertStringStartsWith('https://t.me/BlessluxeBot?start=', $url);
+        $this->assertSame('https://blessluxe.com/api/store/telegram/webhook', $this->last('setWebhook')['url']);
+        $code = substr($url, strlen('https://t.me/BlessluxeBot?start='));
+
+        // Telegram's calls are trusted only by the secret; a guessed code links nothing.
+        $webhook(['chat' => ['id' => 555, 'type' => 'private'], 'from' => ['first_name' => 'Rudo'], 'text' => "/start $code"], 'wrong')->assertStatus(403);
+        $webhook(['chat' => ['id' => 666, 'type' => 'private'], 'from' => ['first_name' => 'Eve'], 'text' => '/start ' . str_repeat('x', 40)])->assertOk();
+        $this->assertSame(0, DB::table('telegram_contacts')->count());
+
+        // Start with the real code: linked, greeted, and told at once where their size stands — photo, board, button.
+        $webhook(['chat' => ['id' => 555, 'type' => 'private'], 'from' => ['first_name' => 'Rudo'], 'text' => "/start $code"])->assertOk();
+        $this->assertTrue($this->getJson('/api/store/series/GOWN1')->json('campaign.my_telegram'));
+        $mine = $texts('555');
+        $this->assertStringContainsString("You're in", $mine[0]);
+        $this->assertStringContainsString('<b>Size S is yours.', $mine[1]);
+        $this->assertStringContainsString('<b>M</b> — 🟢 open', $mine[1]);
+        $held = collect($this->calls)->last(fn ($c) => $c[0] === 'sendPhoto' && (string) $c[1]['chat_id'] === '555')[1];
+        $this->assertSame('See my size', json_decode($held['reply_markup'], true)['inline_keyboard'][0][0]['text']);
+        // The code worked once.
+        $webhook(['chat' => ['id' => 777, 'type' => 'private'], 'from' => ['first_name' => 'Eve'], 'text' => "/start $code"])->assertOk();
+        $this->assertSame(1, DB::table('telegram_contacts')->count());
+
+        // Someone else takes the last size: Rudo hears it there, once, and never who.
+        $this->flushSession();
+        $this->postJson('/api/store/series/GOWN1/slots/slot_M/reserve', ['name' => 'Tendai Zulu', 'phone' => '0773000009', 'email' => 'tendai@guest.test'])->assertOk();
+        $last = collect($texts('555'))->last();
+        $this->assertStringContainsString('Another size was taken: all 2 sizes are now taken', $last);
+        foreach (['Tendai', 'Zulu', '773000009'] as $private) $this->assertStringNotContainsString($private, $last);
+        $count = count($texts('555'));
+        $this->assertSame(0, \App\Services\SeriesHolds::tellProgress('slot_M'));
+        $this->assertCount($count, $texts('555'));
+
+        // /stop ends it.
+        $webhook(['chat' => ['id' => 555, 'type' => 'private'], 'from' => ['first_name' => 'Rudo'], 'text' => '/stop'])->assertOk();
+        $this->assertNotNull(DB::table('telegram_contacts')->where('chat_id', '555')->value('stopped_at'));
+        $before = count($texts('555'));
+        $this->actingAs(User::factory()->create(), 'web')->postJson('/api/admin/series/campaigns/camp_1/approve')->assertOk();
+        $this->assertCount($before, $texts('555'));
+    }
 }

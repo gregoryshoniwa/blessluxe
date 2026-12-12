@@ -283,6 +283,8 @@ class Shipping
         }
 
         self::recordEvent($package, 'created', null, 'Order received — preparing your pieces.', 'system');
+        // An order the buyer collects has its collection code from the moment it is paid.
+        Collections::ensureOrderCode($package, $order);
 
         return $package->fresh();
     }

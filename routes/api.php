@@ -76,6 +76,9 @@ Route::prefix('store')->group(function () {
     Route::get ('/messenger/webhook', [\App\Http\Controllers\Api\MessengerController::class, 'verify']);
     Route::post('/messenger/webhook', [\App\Http\Controllers\Api\MessengerController::class, 'receive']);
 
+    // Telegram: what people write to the shop's bot ("/start <code>" links a chat to their sizes). Trusted only by its secret header.
+    Route::post('/telegram/webhook', [\App\Http\Controllers\Api\TelegramController::class, 'receive']);
+
     // Session-backed for the same reason as /products below: the menu and the
     // category tiles are narrowed to an affiliate's own line when browsing a
     // curated shop, and that is keyed off the session.
@@ -178,6 +181,7 @@ Route::prefix('store')->group(function () {
             Route::post ("/{$word}/{code}/slots/{slotId}/next",     [PackController::class, 'next'])->middleware('throttle:series-hold');
             Route::post ("/{$word}/{code}/slots/{slotId}/pay",      [PackController::class, 'pay'])->middleware('throttle:series-hold');
             Route::get  ("/{$word}/{code}/card.jpg",                [PackController::class, 'cardPhoto'])->middleware('throttle:120,1');
+            Route::post ("/{$word}/{code}/telegram",                [PackController::class, 'telegram'])->middleware('throttle:series-hold');
             Route::post ("/{$word}/{code}/whatsapp",                [PackController::class, 'whatsapp'])->middleware('throttle:series-hold');
             Route::post ("/{$word}/{code}/claim",                   [PackController::class, 'claim'])->middleware('throttle:series-claim');
             Route::post ("/{$word}/{code}/slots/{slotId}/release",  [PackController::class, 'release']);
@@ -367,6 +371,9 @@ Route::middleware('web')->prefix('account')->group(function () {
     Route::post('/affiliate/own/quick/series/weight',  [\App\Http\Controllers\Api\AffiliateOwnController::class, 'weight'])->middleware('throttle:own-ai');
     Route::post('/affiliate/own/quick/series/colours', [\App\Http\Controllers\Api\AffiliateOwnController::class, 'colours'])->middleware('throttle:own-ai');
     Route::put ('/affiliate/own/pieces/{id}',          [\App\Http\Controllers\Api\AffiliateOwnController::class, 'setPiece']);
+    Route::get ('/affiliate/own/collect',              [\App\Http\Controllers\Api\AffiliateOwnController::class, 'collectDesk']);
+    Route::post('/affiliate/own/collect/find',         [\App\Http\Controllers\Api\AffiliateOwnController::class, 'collectFind'])->middleware('throttle:own-claim');
+    Route::post('/affiliate/own/collect/hand-over',    [\App\Http\Controllers\Api\AffiliateOwnController::class, 'collectHandOver'])->middleware('throttle:own-claim');
     Route::post('/affiliate/own/claim',                [\App\Http\Controllers\Api\AffiliateOwnController::class, 'claim'])->middleware('throttle:own-claim');
     Route::post('/affiliate/own/issues',               [\App\Http\Controllers\Api\AffiliateOwnController::class, 'openIssue'])->middleware('throttle:own-list');
 
@@ -491,6 +498,11 @@ Route::middleware('web')->prefix('admin')->group(function () {
         Route::post('/quick/telegram/sync',  [\App\Http\Controllers\Api\Admin\QuickSeriesController::class, 'telegramSync'])->middleware('throttle:10,1');
         Route::get ('/quick/series/options', [\App\Http\Controllers\Api\Admin\QuickSeriesController::class, 'options']);
         Route::post('/quick/series/read',    [\App\Http\Controllers\Api\Admin\QuickSeriesController::class, 'read'])->middleware('throttle:20,1');
+        // The hand-over desk: a collection code → the piece, its size and whose it is → handed over.
+        Route::get ('/quick/collect',           [\App\Http\Controllers\Api\Admin\QuickCollectController::class, 'index']);
+        Route::post('/quick/collect/find',      [\App\Http\Controllers\Api\Admin\QuickCollectController::class, 'find'])->middleware('throttle:30,1');
+        Route::post('/quick/collect/ready',     [\App\Http\Controllers\Api\Admin\QuickCollectController::class, 'ready'])->middleware('throttle:60,1');
+        Route::post('/quick/collect/hand-over', [\App\Http\Controllers\Api\Admin\QuickCollectController::class, 'handOver'])->middleware('throttle:30,1');
         Route::get ('/quick/prices',            [\App\Http\Controllers\Api\Admin\QuickPricesController::class, 'index']);
         Route::post('/quick/prices',            [\App\Http\Controllers\Api\Admin\QuickPricesController::class, 'apply']);
         Route::get ('/quick/shipping',          [\App\Http\Controllers\Api\Admin\QuickShippingController::class, 'index']);

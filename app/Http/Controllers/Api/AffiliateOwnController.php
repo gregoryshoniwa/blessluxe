@@ -157,6 +157,33 @@ class AffiliateOwnController extends Controller
         return $r + AffiliateOwn::dashboard($a->fresh());
     }
 
+    // ─── The hand-over desk: show the piece first, hand over on a second press ───
+
+    /** GET …/own/collect */
+    public function collectDesk()
+    {
+        return \App\Services\Collections::affiliateDesk($this->me());
+    }
+
+    /** POST …/own/collect/find { code } — which piece is it? Changes nothing; a wrong guess is counted. */
+    public function collectFind(Request $request)
+    {
+        $d = $request->validate(['code' => ['required', 'string', 'max:20']]);
+        $r = \App\Services\Collections::forAffiliate($this->me(), $d['code']);
+
+        return $r['ok'] ? ['ok' => true, 'item' => $r['item']] : response()->json(['error' => $r['error']], 422);
+    }
+
+    /** POST …/own/collect/hand-over { code } — the sale becomes theirs. */
+    public function collectHandOver(Request $request)
+    {
+        $a = $this->me();
+        $d = $request->validate(['code' => ['required', 'string', 'max:20']]);
+        $r = \App\Services\Collections::affiliateHandOver($a, $d['code']);
+
+        return $r['ok'] ? $r + ['desk' => \App\Services\Collections::affiliateDesk($a)] : response()->json(['error' => $r['error']], 422);
+    }
+
     /** POST …/own/issues { sale_id?, kind, note } */
     public function openIssue(Request $request)
     {

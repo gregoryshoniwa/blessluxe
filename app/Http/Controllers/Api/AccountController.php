@@ -320,6 +320,8 @@ class AccountController extends Controller
                 'shipping_address' => $order->shipping_address,
                 'billing_address'  => $order->billing_address,
                 'created_at'       => $order->created_at?->toIso8601String(),
+                // An order the buyer collects: their code, and whether it is waiting for them. Only ever on their own order.
+                'collection'       => \App\Services\Collections::forBuyer($order->id),
                 'items' => $items->map(fn ($i) => [
                     'id'           => $i->id,
                     'product_id'   => $i->product_id,

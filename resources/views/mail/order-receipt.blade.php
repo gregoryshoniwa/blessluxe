@@ -48,6 +48,18 @@
                     </table>
                 </td></tr>
 
+                @if (! empty($collection))
+                <tr><td style="padding:8px 48px 0;">
+                    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border:1px solid #E8D9A8;background:#FBF6E9;">
+                        <tr><td style="padding:16px 18px;">
+                            <p style="font-size:10px;letter-spacing:.28em;text-transform:uppercase;color:#666;margin:0 0 8px;">Your collection code</p>
+                            <p style="font-family:'Courier New',monospace;font-size:24px;letter-spacing:.3em;color:#B8860B;margin:0 0 8px;">{{ $collection['code'] }}</p>
+                            <p style="font-size:13px;line-height:1.5;color:#444;margin:0;">We will tell you as soon as your order is ready to collect. Give this code only when your order is in your hands.</p>
+                        </td></tr>
+                    </table>
+                </td></tr>
+                @endif
+
                 <tr><td style="padding:16px 48px 8px;">
                     <table role="presentation" width="100%" cellspacing="0" cellpadding="0">
                         <tr><td style="padding:6px 0;font-size:14px;color:#666;">Subtotal</td><td align="right" style="padding:6px 0;font-size:14px;">{{ $subtotal }}</td></tr>

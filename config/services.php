@@ -160,10 +160,16 @@ return [
         'templates'       => [
             'order_paid'    => env('WHATSAPP_TEMPLATE_ORDER_PAID', 'order_confirmed'),
             'series_filled' => env('WHATSAPP_TEMPLATE_SERIES_FILLED', 'series_filled'),
+            // {{1}} first name · {{2}} order number · {{3}} the place ("…ready for pickup at {{3}}") — NO code in it: Meta would file it as Authentication
+            'order_ready'   => env('WHATSAPP_TEMPLATE_ORDER_READY', 'order_pickup'),   // `order_ready` was rejected at Meta (12 Dec 2026)
             // {{1}} first name · {{2}} series · {{3}} size(s) · {{4}} pay by · {{5}} link
             'series_ready'  => env('WHATSAPP_TEMPLATE_SERIES_READY', 'series_ready'),
             // {{1}} first name · {{2}} series · {{3}} size(s) · {{4}} pay by · {{5}} link
             'series_reminder' => env('WHATSAPP_TEMPLATE_SERIES_REMINDER', 'series_reminder'),
+            // {{1}} first name · {{2}} series · {{3}} size(s) · {{4}} link
+            'series_held'   => env('WHATSAPP_TEMPLATE_SERIES_HELD', 'series_held'),
+            // {{1}} first name · {{2}} series · {{3}} where it stands ("2 of 4 sizes are now taken") · {{4}} link
+            'series_progress' => env('WHATSAPP_TEMPLATE_SERIES_PROGRESS', 'series_progress'),
             // {{1}} first name · {{2}} series · {{3}} what happened
             'series_closed' => env('WHATSAPP_TEMPLATE_SERIES_CLOSED', 'series_closed'),
             // LUXE's alerts (new arrivals, back in stock, price drops, reminders) outside the 24-hour window.

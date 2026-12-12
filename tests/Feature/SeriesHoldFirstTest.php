@@ -67,7 +67,10 @@ class SeriesHoldFirstTest extends TestCase
         $this->actingAs(Customer::find('cust_1'), 'customer')->postJson('/api/store/series/GOWN1/slots/slot_M/reserve')->assertOk()->assertJsonPath('phase', 'checking');
         $this->assertSame(1, DB::table('notifications')->where('kind', 'series_ready')->where('recipient_type', 'admin')->count());
         $this->pay('M')->assertStatus(422);                                    // every size held is still not "pay"
-        Mail::assertNothingSent();
+        // Each holder has their size by email (their own link), and the first hears another was taken — nobody is asked to pay.
+        Mail::assertSent(SeriesReadyMail::class, fn ($m) => $m->hasTo('rudo@guest.test') && str_contains((string) $m->subjectLine, 'is yours') && str_contains($m->link, '?hold='));
+        Mail::assertSent(SeriesReadyMail::class, fn ($m) => $m->hasTo('rudo@guest.test') && str_starts_with((string) $m->subjectLine, 'Another size was taken'));
+        Mail::assertNotSent(SeriesReadyMail::class, fn ($m) => $m->subjectLine === null);
 
         // Staff see who to ring round, and approve.
         $board = $this->staff()->getJson('/api/admin/series/campaigns/camp_1/holds')->assertOk()->json();
@@ -78,7 +81,7 @@ class SeriesHoldFirstTest extends TestCase
         $this->postJson('/api/admin/series/campaigns/camp_1/approve')->assertStatus(422);       // once
 
         // Each holder is told, with their own link, and has the time to pay.
-        Mail::assertSent(SeriesReadyMail::class, 2);
+        $this->assertSame(2, Mail::sent(SeriesReadyMail::class, fn ($m) => $m->subjectLine === null)->count());
         Mail::assertSent(SeriesReadyMail::class, fn ($m) => $m->hasTo('rudo@guest.test') && str_contains($m->link, '?hold=' . DB::table('pack_slots')->where('id', 'slot_S')->value('pay_token')) && $m->sizes === 'S');
         $this->assertSame(1, DB::table('notifications')->where('kind', 'series_pay')->where('recipient_id', 'cust_1')->count());
         $until = \Illuminate\Support\Carbon::parse(DB::table('pack_slots')->where('id', 'slot_M')->value('reserved_until'));
@@ -297,6 +300,7 @@ class SeriesHoldFirstTest extends TestCase
         config(['services.whatsapp.token' => 't', 'services.whatsapp.phone_number_id' => '1']);
         $sent = [];
         \Illuminate\Support\Facades\Http::fake(function ($request) use (&$sent) {
+            if (str_contains($request->url(), 'message_templates')) return \Illuminate\Support\Facades\Http::response(['data' => []]);   // no card templates yet
             $sent[] = $request->data();
 
             return \Illuminate\Support\Facades\Http::response(['messages' => [['id' => 'wamid.' . count($sent)]]]);
@@ -345,6 +349,7 @@ class SeriesHoldFirstTest extends TestCase
         config(['services.whatsapp.token' => 't', 'services.whatsapp.phone_number_id' => '1']);
         $sent = [];
         \Illuminate\Support\Facades\Http::fake(function ($request) use (&$sent) {
+            if (str_contains($request->url(), 'message_templates')) return \Illuminate\Support\Facades\Http::response(['data' => []]);   // no card templates yet
             $sent[] = $request->data();
 
             return \Illuminate\Support\Facades\Http::response(['messages' => [['id' => 'wamid.' . count($sent)]]]);
@@ -355,5 +360,71 @@ class SeriesHoldFirstTest extends TestCase
         $last = collect($sent)->last();
         $this->assertSame('series_closed', $last['template']['name'] ?? null);
         $this->assertStringContainsString('not paid anything', json_encode($last));
+    }
+
+    #[Test]
+    public function a_holder_who_asked_is_told_their_size_is_held_and_each_time_another_is_taken(): void
+    {
+        config(['services.whatsapp.token' => 't', 'services.whatsapp.phone_number_id' => '1']);
+        $sent = [];
+        \Illuminate\Support\Facades\Http::fake(function ($request) use (&$sent) {
+            if (str_contains($request->url(), 'message_templates')) return \Illuminate\Support\Facades\Http::response(['data' => []]);   // no card templates yet
+            $sent[] = $request->data();
+
+            return \Illuminate\Support\Facades\Http::response(['messages' => [['id' => 'wamid.' . count($sent)]]]);
+        });
+        $names = function () use (&$sent) { return collect($sent)->map(fn ($m) => [$m['to'], $m['template']['name'] ?? $m['type']])->all(); };
+
+        // Rudo holds S with the tick: told it is hers, once, with her own link.
+        $this->hold('S', self::RUDO + ['whatsapp_updates' => true])->assertOk();
+        $this->assertSame([['263772000001', 'series_held']], $names());
+        $this->assertStringContainsString('?hold=', json_encode($sent[0]));
+
+        // Someone else takes M without the tick: Rudo hears where it stands — never who — and they hear nothing.
+        $this->flushSession();
+        $this->hold('M', ['name' => 'Tendai Zulu', 'phone' => '0773000009', 'email' => 'tendai@guest.test'])->assertOk();
+        $this->assertSame([['263772000001', 'series_held'], ['263772000001', 'series_progress']], $names());
+        $last = json_encode($sent[1]);
+        $this->assertStringContainsString('all 2 sizes are now taken', $last);
+        foreach (['Tendai', 'Zulu', '773000009'] as $private) $this->assertStringNotContainsString($private, $last);
+
+        // Told once each: nothing is repeated however often it is asked.
+        $this->assertFalse(SeriesHolds::tellHeld('slot_S'));
+        $this->assertSame(0, SeriesHolds::tellProgress('slot_M'));
+        $this->assertCount(2, $sent);
+    }
+
+    #[Test]
+    public function with_an_approved_card_template_the_news_goes_as_a_photo_the_words_and_a_button(): void
+    {
+        config(['services.whatsapp.token' => 't', 'services.whatsapp.phone_number_id' => '1', 'services.whatsapp.account_id' => 'waba', 'app.url' => 'https://blessluxe.com']);
+        $sent = [];
+        \Illuminate\Support\Facades\Http::fake(function ($request) use (&$sent) {
+            // Meta's list of templates: the held card is approved, the progress card is still being reviewed.
+            if (str_contains($request->url(), 'message_templates')) {
+                $card = fn (string $name, string $status) => ['name' => $name, 'language' => 'en', 'status' => $status, 'category' => 'UTILITY', 'components' => [
+                    ['type' => 'HEADER', 'format' => 'IMAGE'], ['type' => 'BODY', 'text' => 'Hi {{1}}, size {{3}} in {{2}} is yours. Sizes now: {{4}}'],
+                    ['type' => 'BUTTONS', 'buttons' => [['type' => 'URL', 'text' => 'See my size', 'url' => 'https://blessluxe.com/shop/series/{{1}}']]]]];
+
+                return \Illuminate\Support\Facades\Http::response(['data' => [$card('series_held_card_2', 'APPROVED'), $card('series_progress_card', 'PENDING')]]);
+            }
+            $sent[] = $request->data();
+
+            return \Illuminate\Support\Facades\Http::response(['messages' => [['id' => 'wamid.' . count($sent)]]]);
+        });
+
+        $this->hold('S', self::RUDO + ['whatsapp_updates' => true])->assertOk();
+        $t = $sent[0]['template'];
+        $this->assertSame('series_held_card_2', $t['name']);   // a remade card: the old name is blocked at Meta
+        $this->assertSame('https://blessluxe.com/api/store/series/GOWN1/card.jpg', $t['components'][0]['parameters'][0]['image']['link']);
+        $this->assertSame(['Rudo', 'Silk Gown', 'S', 'S 🟡 held RM · M 🟢 open'], array_column($t['components'][1]['parameters'], 'text'));
+        $this->assertSame('url', $t['components'][2]['sub_type']);
+        $this->assertStringStartsWith('GOWN1?hold=', $t['components'][2]['parameters'][0]['text']);
+
+        // A card still under review is not used: the plain template goes, with its own blanks.
+        $this->flushSession();
+        $this->hold('M', ['name' => 'Tendai Zulu', 'phone' => '0773000009', 'email' => 'tendai@guest.test'])->assertOk();
+        $this->assertSame('series_progress', $sent[1]['template']['name']);
+        $this->assertCount(1, $sent[1]['template']['components']);
     }
 }

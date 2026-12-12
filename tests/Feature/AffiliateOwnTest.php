@@ -120,6 +120,13 @@ class AffiliateOwnTest extends TestCase
         $this->assertSame(0, (int) Customer::find('cust_buyer')->loyalty_points);
         $this->assertSame($sale->collection_code, json_decode(DB::table('order_line_items')->where('order_id', $order->id)->value('metadata'), true)['collection_code']);
 
+        // The desk shows her the piece and its size before anything is hers; looking is not claiming.
+        $this->jane()->postJson('/api/account/affiliate/own/collect/find', ['code' => '000000'])->assertStatus(422);
+        $found = $this->jane()->postJson('/api/account/affiliate/own/collect/find', ['code' => $sale->collection_code])->assertOk();
+        $this->assertSame(['own', 'Ankara Wrap Dress', 'M', 2, 'waiting', 'Rudo'], [$found->json('item.kind'), $found->json('item.title'), $found->json('item.size'), $found->json('item.quantity'), $found->json('item.state'), $found->json('item.buyer.name')]);
+        $this->assertSame(0, (int) Affiliate::find('aff_1')->total_earnings);
+        $desk = $this->jane()->getJson('/api/account/affiliate/own/collect')->assertOk()->assertJsonPath('waiting_count', 1);
+        $this->assertStringNotContainsString($sale->collection_code, $desk->getContent(), 'the desk never lists a reference');
         // A wrong reference does nothing; the right one pays her, once.
         $this->jane()->postJson('/api/account/affiliate/own/claim', ['code' => '000000'])->assertStatus(422);
         $this->assertSame(0, (int) Affiliate::find('aff_1')->total_earnings);
