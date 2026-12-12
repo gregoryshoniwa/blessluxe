@@ -3,10 +3,8 @@ import { api } from '../../lib/api.js';
 import { toast } from '../../lib/dialog.js';
 import { resizeImage } from '../../lib/image-resize.js';
 import { authStore } from '../auth-store.js';
-import { Upload, Plus, X, Search, Sparkles, Download, Bookmark, BookmarkCheck, RefreshCw, Trash2, Wallet, Check, Film, ImagePlus, Shirt, User, Camera, Building2, Moon } from 'lucide-vue-next';
+import { Upload, Plus, X, Search, Sparkles, Download, Bookmark, BookmarkCheck, RefreshCw, Trash2, Wallet, Check, Film, ImagePlus, Shirt, ChevronDown, PenLine, MapPin } from 'lucide-vue-next';
 
-// A small picture for each setting; one we don't know yet wears the sparkle.
-const LOOK_ICONS = { mine: 'User', studio: 'Camera', street: 'Building2', evening: 'Moon' };
 
 /**
  * The Fitting Room: your photo in the middle, the pieces you chose beside it,
@@ -15,7 +13,7 @@ const LOOK_ICONS = { mine: 'User', studio: 'Camera', street: 'Building2', evenin
  */
 export default {
     name: 'FittingRoom',
-    components: { Upload, Plus, X, Search, Sparkles, Download, Bookmark, BookmarkCheck, RefreshCw, Trash2, Wallet, Check, Film, ImagePlus, Shirt, User, Camera, Building2, Moon },
+    components: { Upload, Plus, X, Search, Sparkles, Download, Bookmark, BookmarkCheck, RefreshCw, Trash2, Wallet, Check, Film, ImagePlus, Shirt, ChevronDown, PenLine, MapPin },
     data() {
         return {
             auth: authStore.state,
@@ -24,7 +22,7 @@ export default {
             confirm: false, uploading: false, uploadError: '',
             picking: false, q: '', pieces: [], piecePage: 1, pieceLast: 1, piecesLoading: false,
             fitting: false, error: '', needsFunds: false,
-            look: 'mine', maker: 'google', fitTimer: null,
+            look: 'mine', words: '', lookOpen: false, lookQ: '', make: 'picture', fitTimer: null,
             dragging: false, top: 0, wide: false,     // the room is sized to ONE screen on a computer
             clipId: null, filming: null, move: 'turn', engine: '', startingClip: false, clipError: '', clipTimer: null,
         };
@@ -37,7 +35,21 @@ export default {
         result() { return this.results.find((r) => r.id === this.resultId) || null; },
         shown() { return this.result?.url || this.photo?.url || null; },
         looks() { return (this.room || this.offer)?.looks || []; },
-        makers() { return (this.room || this.offer)?.picture_engines || []; },
+        custom() { return (this.room || this.offer)?.custom || null; },
+        isCustom() { return !!this.custom && this.look === this.custom.id; },
+        lookName() { return this.isCustom ? 'My own description' : (this.looks.find((l) => l.id === this.look)?.name || 'Choose a setting'); },
+        /** The settings as the list shows them: by group, narrowed by what was typed. */
+        lookGroups() {
+            const q = this.lookQ.trim().toLowerCase();
+            const order = (this.room || this.offer)?.look_groups || [];
+            return order.map((g) => ({ name: g, looks: this.looks.filter((l) => l.group === g && (!q || (l.name + ' ' + g).toLowerCase().includes(q))) })).filter((g) => g.looks.length);
+        },
+        /** A video straight after the picture: which quality, or none. */
+        madeVideo() { return this.canFilm ? this.video.engines.find((e) => e.id === this.make) || null : null; },
+        pictureCents() { return (this.room || this.offer)?.price_cents || 0; },
+        totalCents() { return this.pictureCents + (this.madeVideo?.price_cents || 0); },
+        totalLabel() { return '$' + (this.totalCents / 100).toFixed(2); },
+        wordsOk() { return !this.isCustom || this.words.trim().length >= 8; },
         clips() { return this.room?.clips || []; },
         clip() { return this.clips.find((c) => c.id === this.clipId && c.status === 'ready') || null; },
         video() { return this.room?.videos || { enabled: false, engines: [], moves: [] }; },
@@ -47,12 +59,13 @@ export default {
         price() { return (this.room || this.offer)?.price_label || ''; },
         creditOn() { return !!this.room?.credit?.enabled; },
         balance() { return this.room?.credit?.balance || 0; },
-        enough() { return this.balance >= ((this.room || this.offer)?.price_cents || 0); },
+        enough() { return this.balance >= this.pictureCents; },
+        enoughForAll() { return this.balance >= this.totalCents; },
         maxPieces() { return (this.room || this.offer)?.max_pieces || 3; },
         /** Free AI credit the account was given: spendable here whether or not store credit is open. */
         free() { return this.room?.credit?.free || 0; },
         freeWelcome() { return (this.room || this.offer)?.free_welcome || ''; },
-        canFit() { return this.photo && this.chosen.length && !this.fitting && this.enough; },
+        canFit() { return this.photo && this.chosen.length && !this.fitting && this.enoughForAll && this.wordsOk; },
         topUpLink() { return '/account?tab=credit'; },
         /** Photo → pieces → setting → fit: where the person is. */
         steps() {
@@ -81,7 +94,21 @@ export default {
             const el = this.$refs.stage;
             if (el) this.top = Math.round(el.getBoundingClientRect().top + window.scrollY);
         },
-        lookIcon(id) { return LOOK_ICONS[id] || 'Sparkles'; },
+        pickLook(id) { this.look = id; this.lookOpen = false; this.lookQ = ''; if (id === this.custom?.id) this.$nextTick(() => this.$refs.words?.focus()); },
+        /** The picture is there. If a video was asked for with it, that starts now — the picture is kept either way. */
+        async madeIt(result) {
+            this.resultId = result.id; this.clipId = null;
+            const v = this.madeVideo;
+            if (!v) return;
+            try {
+                this.apply(await api.post('/api/account/fitting-room/videos', { fitting_id: result.id, engine: v.id, move: this.move }));
+                this.resultId = result.id;
+                toast('Your picture is ready. The video is being made — about two minutes.');
+            } catch (e) {
+                this.error = 'Your picture is ready, but the video did not start — nothing was charged for it. ' + (e.message || '');
+                this.needsFunds = e.payload?.needs === 'funds';
+            }
+        },
         /** A photo dropped on the mirror is the same as one chosen. */
         dropPhoto(e) {
             this.dragging = false;
@@ -99,7 +126,7 @@ export default {
             if (!this.photos.some((p) => p.id === this.photoId)) this.photoId = this.photos[0]?.id || null;
             if (!this.results.some((r) => r.id === this.resultId)) this.resultId = null;
             if (!this.chosenEngine) this.engine = this.video.engines[0]?.id || '';
-            if (!this.makers.some((m) => m.id === this.maker)) this.maker = this.makers[0]?.id || 'google';
+            if (this.make !== 'picture' && !this.madeVideo) this.make = 'picture';
             this.watchClips();
             // A picture still being made when the page was left: carry on asking after it.
             if (d.pending?.length && !this.fitTimer) { this.fitting = true; this.awaitFit(d.pending[0]); }
@@ -117,8 +144,8 @@ export default {
                     if (d.result.status === 'making') { this.fitTimer = setTimeout(ask, 4000); return; }
                     this.fitTimer = null; this.fitting = false;
                     this.apply(d);
-                    if (d.result.status === 'ready') { this.resultId = d.result.id; this.clipId = null; }
-                    else this.error = 'The picture could not be made this time, so nothing was charged. Try again, or choose the other engine.';
+                    if (d.result.status === 'ready') await this.madeIt(d.result);
+                    else this.error = 'The picture could not be made this time, so nothing was charged. Please try again.';
                 } catch { this.fitTimer = setTimeout(ask, 8000); }
             };
             this.fitTimer = setTimeout(ask, 4000);
@@ -198,11 +225,11 @@ export default {
             if (!this.canFit) return;
             this.fitting = true; this.error = ''; this.needsFunds = false;
             try {
-                const d = await api.post('/api/account/fitting-room/fit', { photo_id: this.photoId, product_ids: this.chosen.map((c) => c.id), look: this.look, engine: this.maker });
+                const d = await api.post('/api/account/fitting-room/fit', { photo_id: this.photoId, product_ids: this.chosen.map((c) => c.id), look: this.look, words: this.isCustom ? this.words.trim() : undefined });
                 this.apply(d);
                 // Not there yet (a queued engine): the button stays busy and the page keeps asking.
                 if (d.result.status === 'making') { this.awaitFit(d.result.id); return; }
-                this.resultId = d.result.id; this.clipId = null;
+                await this.madeIt(d.result);
                 this.fitting = false;
             } catch (e) {
                 this.error = e.message || 'That did not work. Nothing was charged.';
@@ -216,6 +243,7 @@ export default {
             if (this.photos.some((p) => p.id === r.photo_id)) this.photoId = r.photo_id;
             this.chosen = r.pieces.slice(0, this.maxPieces);
             this.look = r.look || 'mine';
+            if (r.words) this.words = r.words;
             this.resultId = null;
             this.$nextTick(() => this.fit());
         },
@@ -285,7 +313,7 @@ export default {
                 </div>
             </div>
             <ol class="bg-cream-dark/60 p-8 md:p-12 grid gap-4 content-center">
-                <li v-for="(s, n) in [['ImagePlus', 'Add a photo of yourself', 'Standing, facing the camera, in good light.'], ['Shirt', 'Choose up to ' + maxPieces + ' pieces', 'Anything in the shop — a top and a skirt, a whole suit.'], ['Sparkles', 'See them on you', 'In your own photo, a studio, a city street or an evening out.']]" :key="n" class="flex items-center gap-4 bg-white border border-black/10 p-4">
+                <li v-for="(s, n) in [['ImagePlus', 'Add a photo of yourself', 'Standing, facing the camera, in good light.'], ['Shirt', 'Choose up to ' + maxPieces + ' pieces', 'Anything in the shop — a top and a skirt, a whole suit.'], ['Sparkles', 'See them on you', 'In your own photo, or one of fifty settings — a studio, Paris, a beach at sunset.']]" :key="n" class="flex items-center gap-4 bg-white border border-black/10 p-4">
                     <span class="w-12 h-12 rounded-full bg-gold/10 text-gold-dark flex items-center justify-center shrink-0"><component :is="s[0]" class="w-5 h-5" /></span>
                     <span><span class="block text-[10px] tracking-[0.25em] uppercase text-gold-dark font-semibold">Step {{ n + 1 }}</span><span class="block font-medium">{{ s[1] }}</span><span class="block text-xs text-black/55">{{ s[2] }}</span></span>
                 </li>
@@ -322,7 +350,7 @@ export default {
                     <div v-if="fitting" class="absolute inset-0 bg-white/85 flex flex-col items-center justify-center text-center px-6" aria-live="polite">
                         <span class="glow-gold w-16 h-16 rounded-full bg-gold/10 flex items-center justify-center"><Sparkles class="w-8 h-8 text-gold animate-pulse" /></span>
                         <p class="mt-4 font-display text-xl tracking-widest uppercase">Fitting…</p>
-                        <p class="mt-1 text-xs text-black/60">This takes about twenty seconds. Please keep the page open.</p>
+                        <p class="mt-1 text-xs text-black/60">This takes up to a minute. Please keep the page open.</p>
                     </div>
 
                     <span v-if="(result || clip) && !fitting" class="absolute top-3 left-3 bg-black text-white text-[11px] tracking-widest uppercase px-2 py-1">Fitted with AI</span>
@@ -343,8 +371,8 @@ export default {
                         <button v-if="canFilm" @click="openFilm(result)" class="inline-flex items-center gap-2 bg-gold text-white px-4 min-h-11 text-xs tracking-widest uppercase">
                             <Film class="w-4 h-4" /> Make a video
                         </button>
-                        <button @click="retry(result)" :disabled="!enough" class="inline-flex items-center gap-2 border border-black px-4 min-h-11 text-xs tracking-widest uppercase hover:bg-black hover:text-white transition-colors disabled:opacity-40">
-                            <RefreshCw class="w-4 h-4" /> Try again · {{ price }}
+                        <button @click="retry(result)" :disabled="!enoughForAll" class="inline-flex items-center gap-2 border border-black px-4 min-h-11 text-xs tracking-widest uppercase hover:bg-black hover:text-white transition-colors disabled:opacity-40">
+                            <RefreshCw class="w-4 h-4" /> Try again · {{ totalLabel }}
                         </button>
                         <button @click="removeResult(result)" class="inline-flex items-center gap-2 px-3 min-h-11 text-xs tracking-widest uppercase text-black/60 hover:text-red-600">
                             <Trash2 class="w-4 h-4" /> Delete
@@ -373,7 +401,7 @@ export default {
                     </div>
                     <label :class="['mt-3 flex items-start gap-2 text-[11px] leading-snug cursor-pointer p-2 border', confirm ? 'border-transparent text-black/60' : 'border-gold/50 bg-gold/5 text-black/75']">
                         <input type="checkbox" v-model="confirm" class="accent-gold w-4 h-4 mt-0.5 shrink-0" />
-                        <span>The photos I add are of me, and I am 18 or over. I understand a photo is sent to Google's AI service to check it and make the picture (and to fal.ai if I choose its engine), and that only I can see my photos and fittings here.</span>
+                        <span>The photos I add are of me, and I am 18 or over. I understand a photo is sent to Google's AI service to check it, and to Google's or fal.ai's AI service to make the picture, and that only I can see my photos and fittings here.</span>
                     </label>
                     <p v-if="uploadError" class="mt-2 text-sm text-red-600" role="alert">{{ uploadError }}</p>
                 </section>
@@ -400,22 +428,59 @@ export default {
             <!-- Right: where, and the button -->
             <aside class="mt-4 lg:mt-0 min-w-0 lg:col-start-3 lg:row-start-1 lg:min-h-0 border border-black/10 bg-white flex flex-col">
                 <div class="p-4 lg:flex-1 lg:min-h-0 lg:overflow-y-auto">
-                    <template v-if="looks.length > 1">
-                        <h2 class="flex items-center gap-2 font-display tracking-widest uppercase"><span :class="['w-6 h-6 rounded-full text-[11px] font-sans font-semibold flex items-center justify-center', photo && chosen.length ? 'bg-gold text-white' : 'border border-black/20 text-black/40']">3</span>The setting</h2>
-                        <div class="mt-3 grid grid-cols-2 gap-2">
-                            <button v-for="l in looks" :key="l.id" @click="look = l.id" :aria-pressed="look === l.id" :class="['min-h-[4.5rem] border flex flex-col items-center justify-center gap-1.5 text-[11px] tracking-widest uppercase px-2 transition-colors', look === l.id ? 'border-gold bg-gold/10 text-gold-dark' : 'border-black/15 hover:border-black text-black/70']">
-                                <component :is="lookIcon(l.id)" class="w-5 h-5" />{{ l.name }}
-                            </button>
+                    <h2 class="flex items-center gap-2 font-display tracking-widest uppercase"><span :class="['w-6 h-6 rounded-full text-[11px] font-sans font-semibold flex items-center justify-center', photo && chosen.length ? 'bg-gold text-white' : 'border border-black/20 text-black/40']">3</span>The setting</h2>
+                    <!-- Fifty places, one list: opens in place so it works the same on a phone. -->
+                    <button @click="lookOpen = !lookOpen" :aria-expanded="lookOpen" aria-haspopup="listbox" :class="['mt-3 w-full min-h-12 border px-3 flex items-center gap-2.5 text-left text-sm transition-colors', lookOpen ? 'border-gold' : 'border-black/25 hover:border-black']">
+                        <component :is="isCustom ? 'PenLine' : 'MapPin'" class="w-4 h-4 text-gold-dark shrink-0" />
+                        <span class="flex-1 min-w-0 truncate">{{ lookName }}</span>
+                        <ChevronDown :class="['w-4 h-4 shrink-0 transition-transform', lookOpen && 'rotate-180']" />
+                    </button>
+                    <div v-if="lookOpen" class="border border-t-0 border-gold bg-white">
+                        <div class="relative border-b border-black/10">
+                            <Search class="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-black/40" />
+                            <input v-model="lookQ" type="search" placeholder="Search 50 settings" aria-label="Search settings" class="w-full pl-9 pr-3 h-11 text-sm outline-none" />
                         </div>
-                        <p class="mt-1.5 text-[11px] text-black/50">{{ look === 'mine' ? 'Your photo stays as it is — only the clothes change.' : 'Still you — in a new place.' }}</p>
+                        <ul role="listbox" aria-label="The setting" class="max-h-64 overflow-y-auto overscroll-contain">
+                            <li v-if="custom && !lookQ">
+                                <button role="option" :aria-selected="isCustom" @click="pickLook(custom.id)" :class="['w-full min-h-11 px-3 flex items-center gap-2.5 text-left text-sm border-b border-black/10', isCustom ? 'bg-gold/10 text-gold-dark' : 'hover:bg-cream-dark']">
+                                    <PenLine class="w-4 h-4 shrink-0" /><span class="flex-1">Describe your own setting</span><Check v-if="isCustom" class="w-4 h-4" />
+                                </button>
+                            </li>
+                            <template v-for="g in lookGroups" :key="g.name">
+                                <li class="px-3 pt-2.5 pb-1 text-[10px] tracking-[0.22em] uppercase text-black/45 bg-cream-dark/50" role="presentation">{{ g.name }}</li>
+                                <li v-for="l in g.looks" :key="l.id">
+                                    <button role="option" :aria-selected="look === l.id" @click="pickLook(l.id)" :class="['w-full min-h-11 px-3 flex items-center gap-2 text-left text-sm', look === l.id ? 'bg-gold/10 text-gold-dark' : 'hover:bg-cream-dark']">
+                                        <span class="flex-1">{{ l.name }}</span><Check v-if="look === l.id" class="w-4 h-4 shrink-0" />
+                                    </button>
+                                </li>
+                            </template>
+                            <li v-if="!lookGroups.length" class="px-3 py-4 text-sm text-black/55">Nothing by that name. Try “beach”, “studio” or “Paris” — or describe your own.</li>
+                        </ul>
+                    </div>
+                    <template v-if="isCustom">
+                        <textarea ref="words" v-model="words" :maxlength="custom.max" rows="3" placeholder="A balcony over the sea at sunset, white curtains moving in the wind" aria-label="Describe your setting" class="mt-2 w-full border border-black/25 focus:border-gold outline-none p-3 text-sm resize-none"></textarea>
+                        <p class="mt-1 flex justify-between gap-3 text-[11px] text-black/50"><span>Say where you'd like to be. We add the photographer's touch — the light, the camera, the lens. Only the place changes, never you.</span><span class="tabular-nums shrink-0">{{ words.length }}/{{ custom.max }}</span></p>
                     </template>
+                    <p v-else class="mt-1.5 text-[11px] text-black/50">{{ look === 'mine' ? 'Your photo stays as it is — only the clothes change. The truest to you.' : 'Still you — in a new place.' }}</p>
 
-                    <template v-if="makers.length > 1">
-                        <h3 class="mt-4 text-xs tracking-widest uppercase text-black/50">Made by</h3>
-                        <div class="mt-2 grid grid-cols-2 gap-2">
-                            <button v-for="m in makers" :key="m.id" @click="maker = m.id" :aria-pressed="maker === m.id" :class="['min-h-11 border text-xs tracking-widest uppercase px-2', maker === m.id ? 'border-gold bg-gold/10 text-gold-dark' : 'border-black/20 hover:border-black']">{{ m.name }}</button>
+                    <template v-if="canFilm">
+                        <h2 class="mt-4 flex items-center gap-2 font-display tracking-widest uppercase"><span :class="['w-6 h-6 rounded-full text-[11px] font-sans font-semibold flex items-center justify-center', photo && chosen.length ? 'bg-gold text-white' : 'border border-black/20 text-black/40']">4</span>What to make</h2>
+                        <div class="relative mt-3">
+                            <select v-model="make" aria-label="What to make" class="w-full appearance-none min-h-12 border border-black/25 hover:border-black focus:border-gold outline-none bg-white pl-3 pr-9 text-sm">
+                                <option value="picture">A picture · {{ price }}</option>
+                                <option v-for="e in video.engines" :key="e.id" :value="e.id">A picture + {{ video.seconds }}s video, {{ e.name }} · ${{ ((pictureCents + e.price_cents) / 100).toFixed(2) }}</option>
+                            </select>
+                            <ChevronDown class="w-4 h-4 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                         </div>
-                        <p class="mt-1 text-[11px] text-black/50">{{ maker === 'google' ? 'The quicker one — about twenty seconds.' : 'Takes up to a minute. Your photo is sent to fal.ai to make it.' }} The same price either way.</p>
+                        <template v-if="madeVideo">
+                            <div class="relative mt-2">
+                                <select v-model="move" aria-label="How you move in the video" class="w-full appearance-none min-h-12 border border-black/25 hover:border-black focus:border-gold outline-none bg-white pl-3 pr-9 text-sm">
+                                    <option v-for="m in video.moves" :key="m.id" :value="m.id">You move: {{ m.name }}</option>
+                                </select>
+                                <ChevronDown class="w-4 h-4 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                            </div>
+                            <p class="mt-1.5 text-[11px] text-black/50">The picture comes first; the video is made from it in about two minutes ({{ madeVideo.price_label }}, charged only if it is made). You can also make a video of any fitting later.</p>
+                        </template>
                     </template>
 
                     <!-- The money -->
@@ -432,7 +497,7 @@ export default {
                                 <span class="inline-flex items-center gap-2 text-black/70"><Wallet class="w-4 h-4" /> Store credit</span>
                                 <strong class="tabular-nums">{{ room.credit.paid_label }}</strong>
                             </div>
-                            <p v-if="!enough" class="text-xs text-red-600">That is less than one fitting ({{ price }}). <router-link :to="topUpLink" class="underline">Top up</router-link></p>
+                            <p v-if="!enoughForAll" class="text-xs text-red-600">{{ enough ? `That is less than the picture and the video together (${totalLabel}).` : `That is less than one fitting (${price}).` }} <router-link :to="topUpLink" class="underline">Top up</router-link></p>
                         </template>
                         <p v-else-if="!enough && !room.credit.verify_for" class="text-xs text-black/60">{{ free > 0 ? `That is less than one fitting (${price}).` : 'Your free AI credit is used up.' }} Topping up isn't open yet — please check back soon.</p>
                         <details class="text-[11px] text-black/55">
@@ -446,10 +511,10 @@ export default {
                 <!-- The button never leaves the screen. -->
                 <div class="p-4 border-t border-black/10 bg-cream-dark/40">
                     <button @click="fit" :disabled="!canFit" :class="['w-full bg-gold text-white px-6 py-4 text-sm tracking-widest uppercase inline-flex items-center justify-center gap-2 disabled:opacity-40 disabled:cursor-not-allowed', canFit && 'glow-gold']">
-                        <Sparkles class="w-4 h-4" /> {{ fitting ? 'Fitting…' : `Fit it on me · ${price}` }}
+                        <Sparkles class="w-4 h-4" /> {{ fitting ? 'Fitting…' : `Fit it on me · ${totalLabel}` }}
                     </button>
                     <p v-if="error" class="mt-2 text-sm text-red-600" role="alert">{{ error }}</p>
-                    <p v-else class="mt-2 text-xs text-black/55 text-center">{{ !photo ? 'Add a photo of yourself first.' : !chosen.length ? 'Choose at least one piece.' : !enough ? 'Not enough to spend for a fitting.' : 'Nothing is charged if the picture can\'t be made.' }}</p>
+                    <p v-else class="mt-2 text-xs text-black/55 text-center">{{ !photo ? 'Add a photo of yourself first.' : !chosen.length ? 'Choose at least one piece.' : !wordsOk ? 'Describe your setting in a few words.' : !enoughForAll ? (enough ? 'Not enough to spend for the picture and the video.' : 'Not enough to spend for a fitting.') : 'Nothing is charged if the picture can\'t be made.' }}</p>
                 </div>
             </aside>
 
@@ -488,20 +553,20 @@ export default {
                     <button v-for="m in video.moves" :key="m.id" @click="move = m.id" :aria-pressed="move === m.id" :class="['min-h-11 border text-xs px-2', move === m.id ? 'border-gold bg-gold/10 text-gold-dark' : 'border-black/20 hover:border-black']">{{ m.name }}</button>
                 </div>
 
-                <h4 class="mt-4 text-xs tracking-widest uppercase text-black/50">Made by</h4>
+                <h4 class="mt-4 text-xs tracking-widest uppercase text-black/50">Quality</h4>
                 <div class="mt-2 space-y-2">
                     <button v-for="e in video.engines" :key="e.id" @click="engine = e.id" :aria-pressed="engine === e.id" :class="['w-full min-h-11 border px-3 flex items-center justify-between gap-3 text-sm', engine === e.id ? 'border-gold bg-gold/10' : 'border-black/20 hover:border-black']">
                         <span class="text-left">{{ e.name }}</span><strong class="tabular-nums">{{ e.price_label }}</strong>
                     </button>
                 </div>
-                <p class="mt-2 text-[11px] text-black/50">Each engine draws movement a little differently, and the dearer ones are usually the most lifelike. Try the first one before paying for more.</p>
+                <p class="mt-2 text-[11px] text-black/50">Each quality draws movement a little differently, and the dearer ones are usually the most lifelike. Try the first one before paying for more.</p>
 
                 <button @click="startClip" :disabled="startingClip || !chosenEngine || balance < (chosenEngine?.price_cents || 0)" class="mt-4 w-full bg-gold text-white px-6 py-3.5 text-sm tracking-widest uppercase inline-flex items-center justify-center gap-2 disabled:opacity-40">
                     <Film class="w-4 h-4" /> {{ startingClip ? 'Starting…' : `Make the video · ${chosenEngine?.price_label || ''}` }}
                 </button>
                 <p v-if="chosenEngine && balance < chosenEngine.price_cents" class="mt-2 text-xs text-red-600">You have {{ room.credit.balance_label }} to spend. <router-link v-if="creditOn" to="/account?tab=credit" class="underline">Top up</router-link><template v-else>Topping up isn't open yet.</template></p>
                 <p v-if="clipError" class="mt-2 text-sm text-red-600" role="alert">{{ clipError }}</p>
-                <p class="mt-3 text-[11px] text-black/50">You pay only for a video that is made. It is made by AI from your fitting, so small details can differ.</p>
+                <p class="mt-3 text-[11px] text-black/50">You pay only for a video that is made. It is made by AI from your fitting, so small details can differ. Your fitting picture is sent to Google's or fal.ai's AI service to make it.</p>
             </div>
         </div>
 

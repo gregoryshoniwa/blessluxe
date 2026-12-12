@@ -341,6 +341,81 @@ class SeriesHolds
         return ['ok' => true, 'told' => self::tellToPay($campaign->fresh())];
     }
 
+    /** How long before the time to pay runs out a holder is reminded, once. */
+    public const REMIND_HOURS = 12;
+
+    /**
+     * "Your size is still waiting — pay by …", once per holder, in the last REMIND_HOURS of their time:
+     * the bell, an email, WhatsApp where allowed. Hourly (`series:settle`); a size held with less time
+     * left than that was told to pay a moment ago and is not told twice.
+     */
+    public static function remind(): int
+    {
+        $slots = PackSlot::where('status', 'reserved')->whereNull('pay_reminded_at')->whereNotNull('pay_told_at')->whereNotNull('reserved_until')
+            ->where('reserved_until', '>', now()->addMinutes(30))->where('reserved_until', '<=', now()->addHours(self::REMIND_HOURS))
+            ->where('pay_told_at', '<', now()->subHours(2))->limit(200)->get();
+        $told = 0;
+        foreach ($slots->groupBy(fn ($s) => $s->pack_campaign_id . '|' . ($s->customer_id ?: $s->holder_token)) as $mine) {
+            $first = $mine->first();
+            // Claimed first, so two sweeps never remind twice.
+            if (! DB::table('pack_slots')->whereIn('id', $mine->pluck('id'))->whereNull('pay_reminded_at')->update(['pay_reminded_at' => now()])) continue;
+            $campaign = PackCampaign::with('definition')->find($first->pack_campaign_id);
+            if (! $campaign || $campaign->status !== 'open' || ! $campaign->approved_at) continue;
+            $title = self::title($campaign);
+            $sizes = $mine->pluck('size_label')->implode(', ');
+            $deadline = $first->reserved_until->copy()->timezone('Africa/Harare')->format('D j M, H:i');
+            $link = url('/shop/series/' . $campaign->public_code) . '?hold=' . $first->pay_token;
+            $name = WhatsApp::firstName((string) $first->holder_name);
+            $note = "Your size {$sizes} is still waiting for you. Please pay by {$deadline} (Harare time) to keep it — after that it is offered to someone else.";
+            try {
+                if ($first->customer_id) Notifications::forCustomer($first->customer_id, 'series_pay', "{$title}: pay for your size by {$deadline}", $note, '/shop/series/' . $campaign->public_code);
+                if ($first->holder_email) Mail::to($first->holder_email)->send(new SeriesReadyMail($title, $sizes, $deadline, $link, $name, "Reminder: pay for your size in {$title} by {$deadline}", $note, 'Pay for my size'));
+                if ($first->holder_phone) WhatsApp::tell($first->holder_phone, 'series_reminder', [$name, $title, $sizes, $deadline, $link],
+                    "Hi {$name}, a reminder: your size {$sizes} in {$title} is still waiting.\n\nPlease pay by {$deadline} to keep it:\n{$link}\n\nAfter that it is offered to someone else.",
+                    'series-remind-' . $campaign->id . '-' . $first->id);
+            } catch (\Throwable $e) {
+                Log::warning('[series] could not remind a holder to pay', ['campaign' => $campaign->id, 'slot' => $first->id, 'error' => $e->getMessage()]);
+            }
+            $told++;
+        }
+
+        return $told;
+    }
+
+    /**
+     * WhatsApp updates for whoever holds these sizes: on, off, or null when it can't be offered (no
+     * WhatsApp on this server, no phone on the hold, or they sent STOP — only they can undo that, by
+     * sending START). The number itself never leaves the server.
+     *
+     * @param iterable<PackSlot|\stdClass> $mine the caller's OWN held or paid sizes
+     */
+    public static function updates(iterable $mine): ?bool
+    {
+        if (! WhatsApp::configured()) return null;
+        foreach ($mine as $s) {
+            if (! ($phone = WhatsApp::phone($s->holder_phone ?? null))) continue;
+            $contact = WhatsApp::contact($phone);
+            if ($contact?->opted_out_at) return null;
+
+            return (bool) $contact?->opted_in_at;
+        }
+
+        return null;
+    }
+
+    /** Switch them on or off for the number on the caller's own sizes. Off only stops what we START — a reply to them still goes. */
+    public static function setUpdates(iterable $mine, bool $on): ?bool
+    {
+        if (self::updates($mine) === null) return null;
+        foreach ($mine as $s) {
+            if (! ($phone = WhatsApp::phone($s->holder_phone ?? null))) continue;
+            if ($on) WhatsApp::optIn($phone, $s->customer_id ?: null, $s->holder_name ?: null);
+            else DB::table('whatsapp_contacts')->where('phone', $phone)->update(['opted_in_at' => null, 'updated_at' => now()]);
+        }
+
+        return self::updates($mine);
+    }
+
     /** "It's confirmed — pay for your size by …", once per holder: the bell, an email, WhatsApp where allowed. */
     public static function tellToPay(PackCampaign $campaign): int
     {
@@ -468,6 +543,9 @@ class SeriesHolds
             try {
                 if ($first->customer_id) Notifications::forCustomer($first->customer_id, 'series_closed', "{$title} {$what}", $body, '/shop/series');
                 if ($first->holder_email) Mail::to($first->holder_email)->send(new SeriesReadyMail($title, $mine->pluck('size_label')->implode(', '), '', url('/shop/series'), WhatsApp::firstName((string) $first->holder_name), "{$title} {$what}", $body));
+                $name = WhatsApp::firstName((string) $first->holder_name);
+                if ($first->holder_phone) WhatsApp::tell($first->holder_phone, 'series_closed', [$name, $title, $body],
+                    "Hi {$name}, {$title} {$what}. {$body}\n" . url('/shop/series'), 'series-closed-' . $campaignId . '-' . $first->id);
             } catch (\Throwable $e) {
                 Log::warning('[series] closed, but could not tell a holder', ['campaign' => $campaignId, 'slot' => $first->id, 'error' => $e->getMessage()]);
             }

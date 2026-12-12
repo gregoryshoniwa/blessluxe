@@ -20,6 +20,7 @@ class PackSlot extends Model
         'reserved_until' => 'datetime',
         'held_at'        => 'datetime',
         'pay_told_at'    => 'datetime',
+        'pay_reminded_at' => 'datetime',
     ];
 
     public function campaign(): BelongsTo

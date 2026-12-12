@@ -117,7 +117,7 @@ class TelegramPosts
      *
      * @return array{chat: string, caption: string, button: ?array, photo: ?string, open: bool}|null
      */
-    public static function compose(PackCampaign $c): ?array
+    public static function compose(PackCampaign $c, bool $anywhere = false): ?array
     {
         $c->loadMissing([
             'definition:id,title,description',
@@ -135,7 +135,9 @@ class TelegramPosts
 
         $department = self::department($product);
         $chat = self::channel($department);
-        if (! $chat) return null;
+        // `$anywhere`: the same words for somewhere that isn't the Telegram channel (the WhatsApp card).
+        if (! $chat && ! $anywhere) return null;
+        $chat = (string) $chat;
 
         $site = rtrim((string) config('app.url'), '/');
         $page = $site . '/shop/series/' . $c->public_code;
@@ -185,6 +187,37 @@ class TelegramPosts
         if (mb_strlen(strip_tags($caption)) > self::CAPTION - 20) $caption = $build('');   // the size board matters more than the description
 
         return ['chat' => $chat, 'caption' => $caption, 'button' => ['text' => $button, 'url' => $page], 'photo' => $photo, 'open' => true];
+    }
+
+    /**
+     * The same post for WHATSAPP: the caption in WhatsApp's own marks (*bold*, _italic_), no hashtags,
+     * the button's words and address, and the photo. Written from the same live records by the same
+     * code as the Telegram post, so the two can never say different things. WhatsApp can't edit a
+     * message once sent — whoever uses this sends what is true at that moment.
+     *
+     * @return array{text: string, button: string, url: string, photo: string, open: bool}|null
+     */
+    public static function forWhatsApp(PackCampaign $c): ?array
+    {
+        $post = self::compose($c, true);
+        if (! $post) return null;
+        $text = preg_replace('/^#\S+( #\S+)*$/m', '', $post['caption']);
+        $text = preg_replace(['~</?b>~', '~</?i>~'], ['*', '_'], $text);
+        $text = html_entity_decode(strip_tags($text), ENT_QUOTES, 'UTF-8');
+        $text = trim(preg_replace("/\n{3,}/", "\n\n", preg_replace("/[ \t]+\n/", "\n", $text)));
+
+        return ['text' => $text, 'button' => $post['button']['text'], 'url' => $post['button']['url'], 'photo' => $post['photo'], 'open' => $post['open']];
+    }
+
+    /** A series' photo as JPEG bytes (WhatsApp shows no WebP) — or null when we don't hold the file. */
+    public static function photoJpeg(PackCampaign $c): ?string
+    {
+        $post = self::compose($c, true);
+        try {
+            return $post ? self::jpeg(Media::get($post['photo'])) : null;
+        } catch (\Throwable) {
+            return null;
+        }
     }
 
     /** women | men | kids, from where the piece is filed — the hashtag, and which channel. */

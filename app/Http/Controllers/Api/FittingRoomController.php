@@ -68,9 +68,9 @@ class FittingRoomController extends Controller
     public function fit(Request $request)
     {
         $me = $this->me();
-        $d = $request->validate(['photo_id' => ['required', 'string', 'max:40'], 'look' => ['nullable', 'string', 'max:20'], 'engine' => ['nullable', 'string', 'max:20'], 'product_ids' => ['required', 'array', 'min:1', 'max:' . FittingRoom::MAX_PIECES], 'product_ids.*' => ['string', 'max:60']]);
+        $d = $request->validate(['photo_id' => ['required', 'string', 'max:40'], 'look' => ['nullable', 'string', 'max:20'], 'words' => ['nullable', 'string', 'max:' . FittingRoom::WORDS_MAX], 'product_ids' => ['required', 'array', 'min:1', 'max:' . FittingRoom::MAX_PIECES], 'product_ids.*' => ['string', 'max:60']]);
         try {
-            $result = FittingRoom::fit($me, $d['photo_id'], $d['product_ids'], $d['look'] ?? 'mine', $d['engine'] ?? 'google');
+            $result = FittingRoom::fit($me, $d['photo_id'], $d['product_ids'], $d['look'] ?? 'mine', $d['words'] ?? null);
         } catch (NotEnoughCredit $e) {
             return response()->json(['error' => $e->getMessage(), 'needs' => 'funds'], 402);
         } catch (\RuntimeException $e) {
@@ -162,7 +162,7 @@ class FittingRoomController extends Controller
 
     public function admin()
     {
-        return ['settings' => FittingRoom::settings(), 'limits' => FittingRoom::LIMITS, 'engines' => FittingRoom::videoEngines(), 'totals' => FittingRoom::totals(), 'credit_on' => (bool) \App\Services\StoreCredit::settings()['enabled'],
+        return ['settings' => FittingRoom::settings(), 'limits' => FittingRoom::LIMITS, 'engines' => FittingRoom::videoEngines(), 'picture_engines' => FittingRoom::pictureEngines(), 'picture_now' => FittingRoom::pictureEngine(), 'totals' => FittingRoom::totals(), 'credit_on' => (bool) \App\Services\StoreCredit::settings()['enabled'],
             'free' => \App\Services\AiCredit::settings() + ['limits' => \App\Services\AiCredit::LIMITS['welcome_cents'], 'totals' => \App\Services\AiCredit::totals()]];
     }
 
@@ -175,7 +175,7 @@ class FittingRoomController extends Controller
     public function adminUpdate(Request $request)
     {
         $d = $request->validate(['enabled' => ['sometimes', 'boolean'], 'price_cents' => ['sometimes', 'integer', 'between:' . implode(',', FittingRoom::LIMITS['price_cents'])],
-            'videos' => ['sometimes', 'boolean'], 'video_prices' => ['sometimes', 'array'], 'video_prices.*' => ['integer', 'between:' . implode(',', FittingRoom::LIMITS['video_price'])],
+            'videos' => ['sometimes', 'boolean'], 'picture_engine' => ['sometimes', 'in:' . implode(',', FittingRoom::PICTURE_CHOICES)], 'video_prices' => ['sometimes', 'array'], 'video_prices.*' => ['integer', 'between:' . implode(',', FittingRoom::LIMITS['video_price'])],
             'free_enabled' => ['sometimes', 'boolean'], 'free_cents' => ['sometimes', 'integer', 'between:' . implode(',', \App\Services\AiCredit::LIMITS['welcome_cents'])]]);
         FittingRoom::setConfig($d);
         $free = array_filter(['enabled' => $d['free_enabled'] ?? null, 'welcome_cents' => $d['free_cents'] ?? null], fn ($v) => $v !== null);

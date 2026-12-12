@@ -42,6 +42,7 @@ export default {
             q: '', status: '', heading: '', origin: '',
             headings: [], origins: [],
             loading: true, fresh: [], copied: '', searchTimer: null, statuses: STATUS, phases: PHASE, gaps: GAPS,
+            waPost: null, canShare: typeof navigator !== 'undefined' && !!navigator.share,
             board: null, boardBusy: false,       // the holders panel: who holds which size
             telegram: null, telegramBusy: false, telegramRow: null, // the shop's Telegram channel: connected? how many series are up?
         };
@@ -91,10 +92,28 @@ export default {
             try { await navigator.clipboard.writeText(r.link); this.copied = r.id; setTimeout(() => (this.copied = ''), 1500); toast('Link copied'); }
             catch { toast('Could not copy — open it and copy from the address bar.', { tone: 'error' }); }
         },
-        /** The message a group chat needs: what it is, the price, the sizes left, the link. */
-        whatsapp(r) {
-            const text = `${r.title}\n${this.money(r.price)} a piece · ${r.paid + r.held} of ${r.slots} sizes taken\nHold your size — nothing to pay until every size is taken and the supplier has confirmed it: ${r.link}`;
-            window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, '_blank', 'noopener');
+        /** The Telegram post's own words and photo, ready for the WhatsApp Channel, a Status or a chat. */
+        async whatsapp(r) {
+            this.waPost = { row: r, loading: true, text: '', photo: '', file: '' };
+            try {
+                const d = await api.get(`/api/admin/quick/series/${r.id}/whatsapp`);
+                this.waPost = { row: r, loading: false, text: d.text, photo: d.photo, file: d.photo_file };
+            } catch (e) { this.waPost = null; toast(e.message || 'Could not write that post.', { tone: 'error' }); }
+        },
+        async waCopy() {
+            try { await navigator.clipboard.writeText(this.waPost.text); toast('Words copied — paste them under the photo'); }
+            catch { toast('Could not copy — select the words and copy them.', { tone: 'error' }); }
+        },
+        waChat() { window.open(`https://wa.me/?text=${encodeURIComponent(this.waPost.text)}`, '_blank', 'noopener'); },
+        /** On a phone: hand the photo AND the words to WhatsApp in one go, where the browser can. */
+        async waShare() {
+            try {
+                const blob = await (await fetch(this.waPost.file, { credentials: 'same-origin' })).blob();
+                const file = new File([blob], 'blessluxe-series.jpg', { type: 'image/jpeg' });
+                if (!navigator.canShare?.({ files: [file] })) throw new Error('no');
+                await navigator.clipboard?.writeText(this.waPost.text).catch(() => {});
+                await navigator.share({ files: [file], text: this.waPost.text });
+            } catch (e) { if (e?.name !== 'AbortError') toast('This browser can\'t share a photo — save the photo and copy the words instead.'); }
         },
         async cancel(r) {
             if (!(await confirmDialog({ title: `Cancel "${r.title}"?`, body: r.paid ? `${r.paid} ${r.paid === 1 ? 'buyer has' : 'buyers have'} paid — they get it back at once as BLESSLUXE credit or a voucher.${r.held ? ` The ${r.held} only holding a size are told it is not going ahead.` : ''}` : (r.held ? `Nobody has paid. The ${r.held} ${r.held === 1 ? 'person' : 'people'} holding a size ${r.held === 1 ? 'is' : 'are'} told it is not going ahead. It comes off the shop.` : 'Nobody has paid yet. It comes off the shop.'), confirmLabel: 'Cancel series', tone: 'danger' }))) return;
@@ -283,7 +302,7 @@ export default {
                             <div class="flex items-center justify-end">
                                 <IconButton label="Who holds the sizes — and approve once the supplier confirms" :tone="r.phase === 'checking' ? 'positive' : undefined" @click="holders(r)"><Users class="w-4 h-4" /></IconButton>
                                 <IconButton :label="copied === r.id ? 'Copied' : 'Copy link'" @click="copy(r)"><Check v-if="copied === r.id" class="w-4 h-4 text-emerald-600" /><Copy v-else class="w-4 h-4" /></IconButton>
-                                <IconButton label="Share on WhatsApp" tone="positive" :disabled="r.status !== 'open'" @click="whatsapp(r)"><MessageCircle class="w-4 h-4" /></IconButton>
+                                <IconButton label="Post for WhatsApp — the words and the photo" tone="positive" :disabled="r.status !== 'open'" @click="whatsapp(r)"><MessageCircle class="w-4 h-4" /></IconButton>
                                 <IconButton v-if="telegram && telegram.on" :label="telegramLabel(r)" :tone="r.telegram === 'posted' ? 'positive' : undefined" :disabled="r.status !== 'open' || r.run_no > 1 || telegramRow === r.id" @click="telegramPost(r)">
                                     <LoaderCircle v-if="telegramRow === r.id" class="w-4 h-4 animate-spin" /><Send v-else class="w-4 h-4" />
                                 </IconButton>
@@ -346,6 +365,31 @@ export default {
                     <p class="text-xs text-zinc-500">These details are for reaching the people in this series only.</p>
                 </div>
             </aside>
+        </div>
+
+        <!-- The same post as Telegram's, for WhatsApp: no API can post to a Channel or a Status, so it is handed over ready to paste. -->
+        <div v-if="waPost" class="fixed inset-0 z-[80] bg-black/50 flex items-end sm:items-center justify-center" @click.self="waPost = null">
+            <div class="bg-white w-full sm:max-w-2xl max-h-[92dvh] overflow-y-auto p-5" role="dialog" aria-modal="true" aria-label="Post for WhatsApp">
+                <div class="flex items-start justify-between gap-3">
+                    <div>
+                        <h3 class="text-base font-semibold">Post for WhatsApp</h3>
+                        <p class="text-xs text-zinc-500 mt-1">The same words as the Telegram post, as they stand right now. WhatsApp gives us no way to post to a Channel or a Status, or to update a post later — so save the photo, copy the words, and post it from the phone.</p>
+                    </div>
+                    <button @click="waPost = null" aria-label="Close" class="w-11 h-11 -mt-2 -mr-2 flex items-center justify-center shrink-0"><X class="w-5 h-5" /></button>
+                </div>
+                <p v-if="waPost.loading" class="py-10 text-center text-sm text-zinc-500"><LoaderCircle class="w-5 h-5 animate-spin inline" /> Writing it…</p>
+                <div v-else class="mt-4 grid sm:grid-cols-[11rem_minmax(0,1fr)] gap-4">
+                    <img :src="waPost.photo" alt="" class="w-full sm:w-44 aspect-[3/4] object-cover object-top border border-zinc-200" />
+                    <textarea v-model="waPost.text" rows="14" aria-label="The words" class="w-full border border-zinc-300 p-3 text-sm leading-relaxed"></textarea>
+                </div>
+                <div v-if="!waPost.loading" class="mt-4 flex flex-wrap gap-2">
+                    <button v-if="canShare" @click="waShare" class="inline-flex items-center gap-2 bg-emerald-600 text-white px-4 min-h-11 text-sm"><MessageCircle class="w-4 h-4" /> Share photo + words</button>
+                    <a :href="waPost.file" class="inline-flex items-center gap-2 border border-zinc-300 px-4 min-h-11 text-sm hover:border-zinc-900">Save the photo</a>
+                    <button @click="waCopy" class="inline-flex items-center gap-2 border border-zinc-300 px-4 min-h-11 text-sm hover:border-zinc-900"><Copy class="w-4 h-4" /> Copy the words</button>
+                    <button @click="waChat" class="inline-flex items-center gap-2 border border-zinc-300 px-4 min-h-11 text-sm hover:border-zinc-900">Send the words in a chat</button>
+                </div>
+                <p v-if="!waPost.loading" class="mt-3 text-xs text-zinc-500">*Stars* show as bold in WhatsApp. The sizes are as of this minute — post again when they change, or point people to the link, which is always current.</p>
+            </div>
         </div>
 
     </div>

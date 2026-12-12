@@ -162,6 +162,10 @@ return [
             'series_filled' => env('WHATSAPP_TEMPLATE_SERIES_FILLED', 'series_filled'),
             // {{1}} first name · {{2}} series · {{3}} size(s) · {{4}} pay by · {{5}} link
             'series_ready'  => env('WHATSAPP_TEMPLATE_SERIES_READY', 'series_ready'),
+            // {{1}} first name · {{2}} series · {{3}} size(s) · {{4}} pay by · {{5}} link
+            'series_reminder' => env('WHATSAPP_TEMPLATE_SERIES_REMINDER', 'series_reminder'),
+            // {{1}} first name · {{2}} series · {{3}} what happened
+            'series_closed' => env('WHATSAPP_TEMPLATE_SERIES_CLOSED', 'series_closed'),
             // LUXE's alerts (new arrivals, back in stock, price drops, reminders) outside the 24-hour window.
             // One blank — {{1}} is the whole message. Empty = no approved template yet, so alerts go by email only.
             'alert'         => env('WHATSAPP_TEMPLATE_ALERT'),

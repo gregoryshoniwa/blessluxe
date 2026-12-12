@@ -27,6 +27,7 @@ class SeriesReadyMail extends Mailable
         public string $firstName = 'there',
         public ?string $subjectLine = null,
         public ?string $note = null,
+        public string $action = "See what's open",
     ) {}
 
     public function envelope(): Envelope
@@ -38,7 +39,7 @@ class SeriesReadyMail extends Mailable
     {
         return new Content(view: 'mail.series-ready', with: [
             'seriesTitle' => $this->seriesTitle, 'sizes' => $this->sizes, 'deadline' => $this->deadline,
-            'link' => $this->link, 'firstName' => $this->firstName, 'note' => $this->note,
+            'link' => $this->link, 'firstName' => $this->firstName, 'note' => $this->note, 'action' => $this->action,
         ]);
     }
 }

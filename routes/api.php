@@ -177,6 +177,8 @@ Route::prefix('store')->group(function () {
             // The size is taken: hold it in the series' next run, which opens by itself when there isn't one.
             Route::post ("/{$word}/{code}/slots/{slotId}/next",     [PackController::class, 'next'])->middleware('throttle:series-hold');
             Route::post ("/{$word}/{code}/slots/{slotId}/pay",      [PackController::class, 'pay'])->middleware('throttle:series-hold');
+            Route::get  ("/{$word}/{code}/card.jpg",                [PackController::class, 'cardPhoto'])->middleware('throttle:120,1');
+            Route::post ("/{$word}/{code}/whatsapp",                [PackController::class, 'whatsapp'])->middleware('throttle:series-hold');
             Route::post ("/{$word}/{code}/claim",                   [PackController::class, 'claim'])->middleware('throttle:series-claim');
             Route::post ("/{$word}/{code}/slots/{slotId}/release",  [PackController::class, 'release']);
             // A PAID size given back before the series fills: the money returns as credit or a voucher.
@@ -482,6 +484,8 @@ Route::middleware('web')->prefix('admin')->group(function () {
         Route::post('/quick/products',       [\App\Http\Controllers\Api\Admin\QuickProductController::class, 'store']);
         Route::get ('/quick/series',         [\App\Http\Controllers\Api\Admin\QuickSeriesController::class, 'index']);
         Route::get ('/quick/telegram',       [\App\Http\Controllers\Api\Admin\QuickSeriesController::class, 'telegram']);
+        Route::get ('/quick/series/{id}/whatsapp', [\App\Http\Controllers\Api\Admin\QuickSeriesController::class, 'whatsappPost']);
+        Route::get ('/quick/series/{id}/whatsapp.jpg', [\App\Http\Controllers\Api\Admin\QuickSeriesController::class, 'whatsappPhoto']);
         Route::post('/quick/series/{id}/telegram', [\App\Http\Controllers\Api\Admin\QuickSeriesController::class, 'telegramPost'])->middleware('throttle:20,1');
         Route::put ('/quick/telegram',       [\App\Http\Controllers\Api\Admin\QuickSeriesController::class, 'telegramPace']);
         Route::post('/quick/telegram/sync',  [\App\Http\Controllers\Api\Admin\QuickSeriesController::class, 'telegramSync'])->middleware('throttle:10,1');

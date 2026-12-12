@@ -259,6 +259,24 @@ class Tutorials
             'cta' => 'blessluxe.com/fitting-room',
             'caption' => "Not sure how it will look on you? 👗\n\nIn the BLESSLUXE Fitting Room you add your own photo, choose a piece — single or from a series — and AI shows it on you, in your photo or in a new setting. Each fitting is paid from your store credit, and your photos stay private to your account.\n\nIt shows the look, not the exact fit — check the sizes before you buy.\n\nblessluxe.com/fitting-room\n\n#BLESSLUXE #FittingRoom #VirtualTryOn #ZimbabweStyle #HarareFashion",
         ],
+        // The Fitting Room sold as what people want from it: a striking picture of themselves. It says out loud that the
+        // picture is made with AI — an AI picture passed off as a photograph is the one thing this advert must not sell.
+        'fitting-room-photo' => [
+            'title' => 'Your next great photo — from the Fitting Room',
+            'goal' => 'Bring people to the Fitting Room for the picture itself: one photo of you, any piece, three settings — said honestly as made with AI — and the real piece one tap away.',
+            'hook' => 'Need a stunning photo for Instagram?',
+            'music' => 'a bright Afro-pop style instrumental from Southern Africa — clean guitar licks, a bouncing bassline, hand claps and soft marimba at an easy, feel-good tempo',
+            'tight' => true,
+            'scenes' => [
+                ['from' => 0, 'to' => 3, 'voice' => 'Need a stunning photo for Instagram?', 'visual' => 'Close on a woman scrolling her own plain photos with a sigh; she looks up into the lens, tilts her head and raises one eyebrow — an idea. Bright daylight, on the first beat of the music.'],
+                ['from' => 3, 'to' => 9, 'voice' => 'No photographer, no studio, no new outfit. Just one photo of you.', 'visual' => 'Three quick cuts in time with the music — she waves away a big camera, a studio light, a pile of shopping bags — then props her phone on a shelf, steps back in her everyday clothes and takes one full-length photo of herself, smiling.'],
+                ['from' => 9, 'to' => 15, 'voice' => 'Open the BLESSLUXE Fitting Room and pick any piece.', 'visual' => 'Over her shoulder: her thumb flicks through a rail of elegant pieces on the phone — shown as soft gold and cream shapes — and stops with a decisive tap. She bites her lip, excited.'],
+                ['from' => 15, 'to' => 23, 'voice' => 'AI dresses you in it: a studio, a city street, an evening out.', 'visual' => 'The pay-off, one beat each: the SAME woman, now in a stunning dress, in a clean cream photographer\'s studio; then on a quiet sunlit city pavement; then in a warm lamp-lit evening interior. Same face, same dress, three settings. She gasps, hand to her chest.'],
+                ['from' => 23, 'to' => 30, 'voice' => 'Still you, made with AI. Love the look? Order the real one.', 'visual' => 'She shows the phone to a friend and they both laugh; cut — she opens a parcel and lifts out the real dress, holds it against herself, then spins once in it and points down at the lens. Warm final pose, held to the last beat.'],
+            ],
+            'cta' => 'blessluxe.com/fitting-room',
+            'caption' => "Your next great photo doesn’t need a photographer. 📸\n\nIn the BLESSLUXE Fitting Room:\n1️⃣ Add one photo of yourself — standing, facing the camera, in good light.\n2️⃣ Choose up to three pieces from the shop — single pieces or series.\n3️⃣ Pick the setting: your own photo, a studio, a city street or an evening out.\n\nAI puts the pieces on you in about twenty seconds. Save it, download it, or turn it into a short video. Your photos and fittings are private to your account, and a fitting is paid from your credit — nothing is charged if the picture can’t be made.\n\nThe picture is made with AI: it shows the look, not the exact fit, so check the sizes before you order the real one. For adults, with your own photo only.\n\nblessluxe.com/fitting-room\n\n#BLESSLUXE #FittingRoom #HarareFashion #ZimbabweStyle #OOTD",
+        ],
         'fitting-video' => [
             'title' => 'Turn your fitting into a video',
             'goal' => 'Show that a fitting can become a short video of the shopper in the outfit.',

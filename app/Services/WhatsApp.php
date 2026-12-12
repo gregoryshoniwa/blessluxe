@@ -279,6 +279,50 @@ class WhatsApp
         return array_slice(array_values(array_unique($ids)), 0, self::MAX_CARDS);
     }
 
+    // ─── Series cards (photo, the size board, a button) ────────────────────
+
+    public const MAX_SERIES_CARDS = 2;
+    private const SERIES_CARDS_OFF = 'whatsapp.series_cards_off';
+
+    /**
+     * A series as the Telegram channel shows it — photo, price, shipping, the size board, and a button
+     * to its page — sent into a chat. An interactive message, so only inside the 24-hour window (free),
+     * which a reply always is; never a template, never sent first. The words are `TelegramPosts::forWhatsApp`
+     * (the live records, no model). It can't be edited afterwards, so it says what is true NOW; the button
+     * opens the page, which is always current. Meta fetches the photo itself from our public JPEG address.
+     */
+    public static function seriesCard(string $phone, string $code): bool
+    {
+        if (! self::configured() || Cache::has(self::SERIES_CARDS_OFF)) return false;
+        $campaign = \App\Models\PackCampaign::where('public_code', strtoupper($code))->whereNull('deleted_at')->whereNull('owner_affiliate_id')->first();
+        $card = $campaign && $campaign->status === 'open' ? TelegramPosts::forWhatsApp($campaign) : null;
+        if (! $card || ! $card['open']) return false;
+
+        $photo = rtrim((string) config('app.url'), '/') . '/api/store/series/' . $campaign->public_code . '/card.jpg';
+        $body = Str::limit($card['text'], 1000, '…');
+        $ok = self::send($phone, ['type' => 'interactive', 'interactive' => [
+            'type'   => 'cta_url',
+            'header' => ['type' => 'image', 'image' => ['link' => $photo]],
+            'body'   => ['text' => $body],
+            'action' => ['name' => 'cta_url', 'parameters' => ['display_text' => Str::limit($card['button'], 20, ''), 'url' => $card['url']]],
+        ]], ['kind' => 'series', 'body' => $body . "\n" . $card['url']], null);
+        if (! $ok) Cache::put(self::SERIES_CARDS_OFF, true, 1800);   // refused once: rest, don't fail on every reply
+
+        return $ok;
+    }
+
+    /** The series a reply's own words link to, each as a card after it. The links stay in her text, so a refused card costs nothing. */
+    public static function seriesCards(string $phone, string $text): int
+    {
+        preg_match_all('~/shop/series/([A-Za-z0-9-]{3,40})~', $text, $m);
+        $sent = 0;
+        foreach (array_slice(array_values(array_unique(array_map('strtoupper', $m[1]))), 0, self::MAX_SERIES_CARDS) as $code) {
+            if (self::seriesCard($phone, $code)) $sent++;
+        }
+
+        return $sent;
+    }
+
     /** What they pointed at in the catalogue: "they asked about THIS piece", in words LUXE and the team can read. */
     public static function aboutProduct(?string $retailerId): string
     {
@@ -537,7 +581,9 @@ class WhatsApp
             $plain = self::reply((string) $result['text']);
             $ids = self::cardsOn() ? self::cardIds($plain, $found) : [];
             if (! $ids) {
-                self::text($phone, self::reply((string) $result['text'], $found));
+                self::text($phone, $all = self::reply((string) $result['text'], $found));
+                // A series she pointed to also arrives as its card: photo, the size board, a button.
+                self::seriesCards($phone, $all);
             } else {
                 // Her words first, then the pieces as cards. If Meta refuses the card, the links she
                 // would have had are sent instead — a refused card never costs the shopper the piece.

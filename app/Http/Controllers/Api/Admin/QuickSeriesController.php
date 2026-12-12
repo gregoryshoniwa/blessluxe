@@ -28,6 +28,30 @@ class QuickSeriesController extends Controller
         return $r + ['status' => \App\Services\TelegramPosts::status()];
     }
 
+    /**
+     * GET /api/admin/quick/series/{id}/whatsapp — the Telegram post's own words, in WhatsApp's marks, to paste
+     * into the WhatsApp Channel or a Status by hand (neither can be posted to by any API). Ends with the link,
+     * since a pasted post has no button.
+     */
+    public function whatsappPost(string $id)
+    {
+        $c = \App\Models\PackCampaign::find($id);
+        $card = $c ? \App\Services\TelegramPosts::forWhatsApp($c) : null;
+        if (! $card) return response()->json(['error' => 'This series has no photo or price to post yet.'], 422);
+
+        return ['text' => $card['text'] . "\n\n👉 " . $card['button'] . ': ' . $card['url'], 'photo' => $card['photo'], 'photo_file' => "/api/admin/quick/series/{$id}/whatsapp.jpg", 'open' => $card['open']];
+    }
+
+    /** GET …/whatsapp.jpg — its photo as a JPEG file to save (the bucket is another origin, and WhatsApp shows no WebP). */
+    public function whatsappPhoto(string $id)
+    {
+        $c = \App\Models\PackCampaign::find($id);
+        $bytes = $c ? \App\Services\TelegramPosts::photoJpeg($c) : null;
+        if (! $bytes) abort(404);
+
+        return response($bytes, 200, ['Content-Type' => 'image/jpeg', 'Content-Disposition' => 'attachment; filename="blessluxe-' . strtolower($c->public_code) . '.jpg"', 'Cache-Control' => 'private, no-store']);
+    }
+
     /** PUT /api/admin/quick/telegram — how fast new series go up: how many at a time, and how many minutes apart. */
     public function telegramPace(Request $request)
     {

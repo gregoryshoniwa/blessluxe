@@ -16,7 +16,7 @@
                     <h2 style="font-family:'Georgia',serif;font-size:26px;font-weight:500;color:#000;margin:0 0 16px;">{{ $seriesTitle }}</h2>
                     <p style="line-height:1.6;color:#444;margin:0 0 24px;">{{ $note }}</p>
                     <p style="margin:0 0 24px;">
-                        <a href="{{ $link }}" style="display:inline-block;background:#C9A84C;color:#ffffff;text-decoration:none;font-size:11px;letter-spacing:.25em;text-transform:uppercase;padding:14px 28px;">See what's open</a>
+                        <a href="{{ $link }}" style="display:inline-block;background:#C9A84C;color:#ffffff;text-decoration:none;font-size:11px;letter-spacing:.25em;text-transform:uppercase;padding:14px 28px;">{{ $action }}</a>
                     </p>
 @else
                     <h2 style="font-family:'Georgia',serif;font-size:26px;font-weight:500;color:#000;margin:0 0 16px;">{{ $seriesTitle }} is confirmed.</h2>

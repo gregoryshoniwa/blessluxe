@@ -51,7 +51,7 @@ export default {
             copied: false,
             holding: null,           // the size whose "who are you" form is open
             holdingNext: false,      // …and it is TAKEN here: the hold is for the series' next run
-            who: { name: '', phone: '', email: '', whatsapp: false },
+            who: { name: '', phone: '', email: '', whatsapp: false }, savingWhatsapp: false,
         };
     },
     watch: {
@@ -101,6 +101,8 @@ export default {
         myHeld() { return this.slots.filter((s) => s.is_mine && s.status === 'reserved'); },
         myReservedSlot() { return this.myHeld[0] || null; },
         /** Only once the shop has confirmed the run with the supplier. */
+        /** WhatsApp updates for my own sizes: true | false; null = can't be offered here. */
+        myWhatsapp() { return this.campaign?.my_whatsapp ?? null; },
         canPay() { return this.open && this.phase === 'paying' && this.myHeld.length > 0; },
         payByLabel() {
             const at = this.myHeld.map((s) => s.pay_by).filter(Boolean).sort()[0];
@@ -313,6 +315,17 @@ export default {
             } finally { this.actingOnSlotId = null; }
         },
         /** The series is confirmed: every size this person holds goes into the bag, and on to pay. */
+        /** Switch WhatsApp updates on or off for the number on my own sizes. */
+        async setWhatsapp(on) {
+            if (this.savingWhatsapp) return;
+            this.savingWhatsapp = true;
+            try {
+                const r = await api.post(`/api/store/series/${encodeURIComponent(this.code)}/whatsapp`, { on });
+                if (this.data?.campaign) this.data.campaign.my_whatsapp = r.my_whatsapp;
+                toast(r.my_whatsapp ? 'We\'ll tell you on WhatsApp too.' : 'WhatsApp updates are off. We\'ll still email you.', { tone: 'success' });
+            } catch (e) { toast(e.message || 'That did not save.'); }
+            finally { this.savingWhatsapp = false; }
+        },
         async pay() {
             if (!this.canPay) return;
             this.actingOnSlotId = 'pay'; this.error = '';
@@ -602,7 +615,7 @@ export default {
                                 </label>
                                 <label class="flex items-start gap-2 text-xs text-black/65 min-h-11 cursor-pointer">
                                     <input v-model="who.whatsapp" type="checkbox" class="mt-0.5 w-4 h-4 accent-[var(--color-gold)]" />
-                                    <span>Also tell me on WhatsApp when it's time to pay.</span>
+                                    <span>Tell me on WhatsApp too — when it's time to pay, a reminder before my time runs out, and if the series closes. Send STOP there to end it.</span>
                                 </label>
                                 <div class="flex flex-wrap items-center gap-3">
                                     <button type="submit" :disabled="actingOnSlotId === holding.id" class="inline-flex items-center justify-center gap-2 min-h-11 bg-gold text-white px-6 py-3 text-[10px] font-semibold tracking-[0.25em] uppercase hover:bg-gold-dark transition-colors disabled:opacity-60">
@@ -635,6 +648,10 @@ export default {
                                 <div class="mt-2 border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
                                     <p><Check class="w-4 h-4 inline -mt-0.5" /> Every size was taken and the supplier has confirmed the run.<template v-if="payByLabel"> Please pay by <strong class="font-semibold">{{ payByLabel }}</strong> — after that your size is offered to someone else.</template></p>
                                 </div>
+                                <label v-if="myWhatsapp !== null" class="mt-2 flex items-start gap-2 text-xs text-black/70 min-h-11 cursor-pointer border border-black/10 bg-white px-3 py-2.5">
+                                    <input type="checkbox" :checked="myWhatsapp" :disabled="savingWhatsapp" @change="setWhatsapp($event.target.checked)" class="mt-0.5 w-4 h-4 accent-[var(--color-gold)]" />
+                                    <span><strong class="font-medium text-black">Tell me on WhatsApp too</strong> — when it's time to pay, a reminder before my time runs out, and if the series closes. We use the number on your size.</span>
+                                </label>
                                 <button v-for="s in myHeld" :key="s.id" @click="release(s)" :disabled="actingOnSlotId === s.id" class="min-h-11 mr-4 inline-flex items-center gap-1 text-xs text-black/55 hover:text-red-600 transition-colors">
                                     <X class="w-3.5 h-3.5" /> Let size {{ sizeOf(s) }} go
                                 </button>
@@ -649,6 +666,10 @@ export default {
                                     <p v-if="phase === 'checking'" class="mt-1.5 text-black/65">Every size is now taken. We're confirming with the supplier that the run is still available — we'll write to you the moment it is, with your link to pay.</p>
                                     <p v-else class="mt-1.5 text-black/65">{{ totals.needs }} more size{{ totals.needs === 1 ? '' : 's' }} to go. When every size is taken we confirm the run with the supplier, then write to you to pay — you'll have {{ payHours }} hours.</p>
                                 </div>
+                                <label v-if="myWhatsapp !== null" class="mt-2 flex items-start gap-2 text-xs text-black/70 min-h-11 cursor-pointer border border-black/10 bg-white px-3 py-2.5">
+                                    <input type="checkbox" :checked="myWhatsapp" :disabled="savingWhatsapp" @change="setWhatsapp($event.target.checked)" class="mt-0.5 w-4 h-4 accent-[var(--color-gold)]" />
+                                    <span><strong class="font-medium text-black">Tell me on WhatsApp too</strong> — when it's time to pay, a reminder before my time runs out, and if the series closes. We use the number on your size.</span>
+                                </label>
                                 <button v-for="s in myHeld" :key="s.id" @click="release(s)" :disabled="actingOnSlotId === s.id" class="min-h-11 mr-4 inline-flex items-center gap-1 text-xs text-black/55 hover:text-red-600 transition-colors">
                                     <X class="w-3.5 h-3.5" /> Let size {{ sizeOf(s) }} go
                                 </button>

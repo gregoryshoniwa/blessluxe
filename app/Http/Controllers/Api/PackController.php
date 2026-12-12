@@ -592,6 +592,8 @@ class PackController extends Controller
                 'phase'       => \App\Services\SeriesHolds::phase($campaign, $totals['available']),
                 'approved_at' => $campaign->approved_at?->toIso8601String(),
                 'pay_hours'   => \App\Services\SeriesHolds::PAY_HOURS,
+                // WhatsApp updates for the caller's own sizes: true | false, or null when they can't be offered.
+                'my_whatsapp' => \App\Services\SeriesHolds::updates(PackSlot::where('pack_campaign_id', $campaign->id)->whereIn('status', ['reserved', 'paid'])->get()->filter(fn ($s) => self::holds($s, $customerId, $token))),
                 // A series repeats itself: a taken size can be held in the next run, opened on request.
                 'run_no'      => (int) ($campaign->run_no ?: 1),
                 'sibling_runs' => in_array($campaign->status, ['open', 'filled'], true) ? \App\Services\SeriesHolds::siblings($campaign) : [],
@@ -690,6 +692,34 @@ class PackController extends Controller
      * that opens it answers for that hold from then on (a guest who held on one
      * device and pays on another). A wrong key says nothing.
      */
+    /**
+     * POST …/{code}/whatsapp {on} — "tell me on WhatsApp", for whoever holds a size here. The number is the
+     * one already on their own sizes; the browser never names one.
+     */
+    public function whatsapp(Request $request, string $code)
+    {
+        [$customerId] = self::holder($request);
+        $campaign = PackCampaign::where('public_code', strtoupper($code))->whereNull('deleted_at')->first();
+        if (! $campaign) return response()->json(['error' => 'Series not found.'], 404);
+        $tokens = self::tokens($request);
+        $mine = PackSlot::where('pack_campaign_id', $campaign->id)->whereIn('status', ['reserved', 'paid'])->get()->filter(fn ($s) => self::holds($s, $customerId, $tokens));
+        if ($mine->isEmpty()) return response()->json(['error' => 'Hold a size first.'], 403);
+        $now = \App\Services\SeriesHolds::setUpdates($mine, $request->boolean('on'));
+        if ($now === null) return response()->json(['error' => 'WhatsApp updates can\'t be switched on for that number. If you sent STOP before, send START to our WhatsApp number.'], 422);
+
+        return ['my_whatsapp' => $now];
+    }
+
+    /** GET …/{code}/card.jpg — the series' photo as a JPEG, for WhatsApp to fetch (it shows no WebP). Public, like the photo itself. */
+    public function cardPhoto(string $code)
+    {
+        $campaign = PackCampaign::where('public_code', strtoupper($code))->whereNull('deleted_at')->first();
+        $bytes = $campaign ? \Illuminate\Support\Facades\Cache::remember('series-card-jpg:' . $campaign->id . ':' . md5((string) $campaign->cover_url . $campaign->updated_at), 3600, fn () => base64_encode((string) \App\Services\TelegramPosts::photoJpeg($campaign))) : '';
+        if ($bytes === '') abort(404);
+
+        return response(base64_decode($bytes), 200, ['Content-Type' => 'image/jpeg', 'Cache-Control' => 'public, max-age=3600']);
+    }
+
     public function claim(Request $request, string $code)
     {
         $key = (string) $request->input('hold', '');

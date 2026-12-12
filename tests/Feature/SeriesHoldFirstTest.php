@@ -290,4 +290,70 @@ class SeriesHoldFirstTest extends TestCase
         $this->actingAs(Customer::find('cust_1'), 'customer');   // the next request reads the account afresh
         $this->assertSame('077 555 1234', $this->page()['me']['phone']);
     }
+
+    #[Test]
+    public function a_holder_can_ask_to_be_told_on_whatsapp_and_is_reminded_once_before_their_time_runs_out(): void
+    {
+        config(['services.whatsapp.token' => 't', 'services.whatsapp.phone_number_id' => '1']);
+        $sent = [];
+        \Illuminate\Support\Facades\Http::fake(function ($request) use (&$sent) {
+            $sent[] = $request->data();
+
+            return \Illuminate\Support\Facades\Http::response(['messages' => [['id' => 'wamid.' . count($sent)]]]);
+        });
+
+        // Nobody holding a size can switch anything on, and the page offers nothing.
+        $this->assertNull($this->page()['campaign']['my_whatsapp']);
+        $this->postJson('/api/store/series/GOWN1/whatsapp', ['on' => true])->assertStatus(403);
+
+        // Holding, not asked for yet: off. One tap turns it on — the number is the one on the size, never sent by the browser.
+        $this->hold('S')->assertOk();
+        $this->hold('M')->assertOk();
+        $this->assertFalse($this->page()['campaign']['my_whatsapp']);
+        $this->postJson('/api/store/series/GOWN1/whatsapp', ['on' => true])->assertOk()->assertJsonPath('my_whatsapp', true);
+        $this->assertNotNull(DB::table('whatsapp_contacts')->where('phone', '263772000001')->value('opted_in_at'));
+        $this->assertStringNotContainsString('772000001', json_encode($this->page()));
+
+        // Approved: told to pay by the template (they never wrote to us, so no free window).
+        $this->staff()->postJson('/api/admin/series/campaigns/camp_1/approve')->assertOk();
+        $this->assertSame('series_ready', collect($sent)->last()['template']['name'] ?? null);
+
+        // Not yet in the last hours: no reminder. Then one, once — the bell's email and WhatsApp.
+        $this->travel(SeriesHolds::PAY_HOURS - SeriesHolds::REMIND_HOURS - 2)->hours();
+        $this->assertSame(0, SeriesHolds::remind());
+        $this->travel(4)->hours();
+        $this->assertSame(1, SeriesHolds::remind());
+        $this->assertSame(0, SeriesHolds::remind());
+        $this->assertSame('series_reminder', collect($sent)->last()['template']['name'] ?? null);
+        Mail::assertSent(SeriesReadyMail::class, fn ($m) => str_starts_with((string) $m->subjectLine, 'Reminder: pay for your size') && $m->action === 'Pay for my size');
+
+        // Switched off: the series closing is still emailed, but not sent on WhatsApp.
+        Auth::forgetGuards();
+        $this->postJson('/api/store/series/GOWN1/whatsapp', ['on' => false])->assertOk()->assertJsonPath('my_whatsapp', false);
+        $before = count($sent);
+        $this->staff()->postJson('/api/admin/series/campaigns/camp_1/cancel')->assertOk();
+        $this->assertCount($before, $sent);
+
+        // Someone who sent STOP can't be switched back on from the site.
+        DB::table('whatsapp_contacts')->where('phone', '263772000001')->update(['opted_out_at' => now()]);
+        $this->assertNull(SeriesHolds::updates([(object) ['holder_phone' => '0772000001']]));
+    }
+
+    #[Test]
+    public function a_holder_who_asked_is_told_on_whatsapp_when_the_series_closes(): void
+    {
+        config(['services.whatsapp.token' => 't', 'services.whatsapp.phone_number_id' => '1']);
+        $sent = [];
+        \Illuminate\Support\Facades\Http::fake(function ($request) use (&$sent) {
+            $sent[] = $request->data();
+
+            return \Illuminate\Support\Facades\Http::response(['messages' => [['id' => 'wamid.' . count($sent)]]]);
+        });
+        $this->hold('S', self::RUDO + ['whatsapp_updates' => true])->assertOk();
+        $this->assertTrue($this->page()['campaign']['my_whatsapp']);
+        $this->staff()->postJson('/api/admin/series/campaigns/camp_1/cancel')->assertOk();
+        $last = collect($sent)->last();
+        $this->assertSame('series_closed', $last['template']['name'] ?? null);
+        $this->assertStringContainsString('not paid anything', json_encode($last));
+    }
 }

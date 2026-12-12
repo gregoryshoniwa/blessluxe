@@ -68,6 +68,8 @@ class FittingRoomTest extends TestCase
         }
         $this->piece('prod_1', 'Linen dress', 'Women');
         StoreCredit::setConfig(['enabled' => true]);
+        // Most tests are about the quick engine; the queued one is chosen where it is what's tested.
+        FittingRoom::setConfig(['picture_engine' => 'google']);
         // The tests' own prices, so the shop's defaults can change without rewriting every sum here.
         FittingRoom::setConfig(['price_cents' => 50, 'video_prices' => ['google' => 100, 'h3' => 120, 'horse' => 200, 'seedance' => 350]]);
     }
@@ -205,10 +207,14 @@ class FittingRoomTest extends TestCase
         FittingRoom::$pictureWait = 0;
         $this->fund('cust_1', 200);
         $photo = $this->photo();
-        $this->as('cust_1')->getJson('/api/account/fitting-room')->assertJsonPath('picture_engines.0.id', 'google')->assertJsonPath('picture_engines.1.id', 'seedream');
+        // Who makes the picture is staff's choice; the page is never told.
+        FittingRoom::setConfig(['picture_engine' => 'best']);
+        $this->assertSame('seedream', FittingRoom::pictureEngine());
+        $state = $this->as('cust_1')->getJson('/api/account/fitting-room')->assertJsonMissingPath('picture_engines')->getContent();
+        foreach (['Seedream', 'seedream', 'Google', 'MiniMax', 'Seedance', 'Happy Horse'] as $name) $this->assertStringNotContainsString($name, $state);
 
         // Paid when it starts; not there yet, so the page is told to keep asking.
-        $r = $this->as('cust_1')->postJson('/api/account/fitting-room/fit', ['photo_id' => $photo, 'product_ids' => ['prod_1'], 'engine' => 'seedream'])->assertOk()->assertJsonPath('result.status', 'making');
+        $r = $this->as('cust_1')->postJson('/api/account/fitting-room/fit', ['photo_id' => $photo, 'product_ids' => ['prod_1']])->assertOk()->assertJsonPath('result.status', 'making');
         $id = $r->json('result.id');
         $this->assertSame(150, StoreCredit::balance('cust_1'));
         $this->assertSame(0, $this->images, 'Google was not asked for the picture');
@@ -223,7 +229,7 @@ class FittingRoomTest extends TestCase
 
         // There: kept once, its cost on the books once, however often the page asks.
         $this->clipDone = true;
-        $d = $this->as('cust_1')->getJson("/api/account/fitting-room/results/$id")->assertOk()->assertJsonPath('result.status', 'ready')->assertJsonPath('result.engine', 'seedream');
+        $d = $this->as('cust_1')->getJson("/api/account/fitting-room/results/$id")->assertOk()->assertJsonPath('result.status', 'ready')->assertJsonMissingPath('result.engine');
         $this->assertNotEmpty($d->json('result.url'));
         $this->assertCount(1, $d->json('results'));
         $this->as('cust_1')->getJson("/api/account/fitting-room/results/$id")->assertOk();
@@ -236,11 +242,12 @@ class FittingRoomTest extends TestCase
     public function a_queued_picture_that_fails_or_never_comes_gives_the_money_back_once(): void
     {
         FittingRoom::$pictureWait = 0;
+        FittingRoom::setConfig(['picture_engine' => 'seedream']);
         $this->fund('cust_1', 200);
         $photo = $this->photo();
 
         // Never comes: given up on after a few minutes.
-        $id = $this->as('cust_1')->postJson('/api/account/fitting-room/fit', ['photo_id' => $photo, 'product_ids' => ['prod_1'], 'engine' => 'seedream'])->assertOk()->json('result.id');
+        $id = $this->as('cust_1')->postJson('/api/account/fitting-room/fit', ['photo_id' => $photo, 'product_ids' => ['prod_1']])->assertOk()->json('result.id');
         $this->assertSame(150, StoreCredit::balance('cust_1'));
         $this->travel(FittingRoom::PICTURE_GIVE_UP + 1)->minutes();
         $this->as('cust_1')->getJson("/api/account/fitting-room/results/$id")->assertOk()->assertJsonPath('result.status', 'failed');
@@ -249,11 +256,12 @@ class FittingRoomTest extends TestCase
 
         // Refused by the model: the same.
         $this->clipDone = true; $this->falFails = true;
-        $this->as('cust_1')->postJson('/api/account/fitting-room/fit', ['photo_id' => $photo, 'product_ids' => ['prod_1'], 'engine' => 'seedream'])->assertStatus(422);
+        $this->as('cust_1')->postJson('/api/account/fitting-room/fit', ['photo_id' => $photo, 'product_ids' => ['prod_1']])->assertStatus(422);
         $this->assertSame(200, StoreCredit::balance('cust_1'));
 
-        // An engine that isn't one is simply Google's.
-        $this->as('cust_1')->postJson('/api/account/fitting-room/fit', ['photo_id' => $photo, 'product_ids' => ['prod_1'], 'engine' => 'other'])->assertOk()->assertJsonPath('result.status', 'ready')->assertJsonPath('result.engine', 'google');
+        // Staff can send every picture to the quick engine instead.
+        FittingRoom::setConfig(['picture_engine' => 'google']);
+        $this->as('cust_1')->postJson('/api/account/fitting-room/fit', ['photo_id' => $photo, 'product_ids' => ['prod_1']])->assertOk()->assertJsonPath('result.status', 'ready');
         $this->assertSame(1, $this->images);
         FittingRoom::$pictureWait = null;
     }
@@ -344,7 +352,7 @@ class FittingRoomTest extends TestCase
         $photo = $this->photo();
         $this->as('cust_1')->postJson('/api/account/fitting-room/fit', ['photo_id' => $photo, 'product_ids' => ['prod_1'], 'look' => 'studio'])->assertOk()->assertJsonPath('result.look', 'studio');
         // A look we don't have is the plain one, not an error.
-        $this->as('cust_1')->postJson('/api/account/fitting-room/fit', ['photo_id' => $photo, 'product_ids' => ['prod_1'], 'look' => 'beach'])->assertOk()->assertJsonPath('result.look', 'mine');
+        $this->as('cust_1')->postJson('/api/account/fitting-room/fit', ['photo_id' => $photo, 'product_ids' => ['prod_1'], 'look' => 'the-moon'])->assertOk()->assertJsonPath('result.look', 'mine');
     }
 
     #[Test]
@@ -356,11 +364,12 @@ class FittingRoomTest extends TestCase
 
         // The page is offered every engine this server can use, each at its own price — never our cost.
         $engines = collect($this->as('cust_1')->getJson('/api/account/fitting-room')->json('videos.engines'));
-        $this->assertSame(['google', 'h3', 'horse', 'seedance'], $engines->pluck('id')->all());
-        $this->assertSame('$1.20', $engines->firstWhere('id', 'h3')['price_label']);
+        $this->assertSame(['standard', 'smooth', 'lifelike', 'cinema'], $engines->pluck('id')->all());
+        $this->assertSame(['Standard', 'Smooth', 'Lifelike', 'Cinema'], $engines->pluck('name')->all());
+        $this->assertSame('$1.20', $engines->firstWhere('id', 'smooth')['price_label']);
         $this->assertArrayNotHasKey('cost', $engines->first());
 
-        $clip = $this->as('cust_1')->postJson('/api/account/fitting-room/videos', ['fitting_id' => $fit, 'engine' => 'h3', 'move' => 'turn'])->assertOk()->assertJsonPath('clip.status', 'making')->json('clip.id');
+        $clip = $this->as('cust_1')->postJson('/api/account/fitting-room/videos', ['fitting_id' => $fit, 'engine' => 'smooth', 'move' => 'turn'])->assertOk()->assertJsonPath('clip.status', 'making')->assertJsonPath('clip.engine', 'Smooth')->json('clip.id');
         $this->assertSame(130, StoreCredit::balance('cust_1'));
         $this->assertStringContainsString('Image 1', $this->falBody['prompt']);
         $this->assertSame(5, $this->falBody['duration']);
@@ -431,5 +440,51 @@ class FittingRoomTest extends TestCase
         $this->assertEqualsWithDelta(1.70 - $cost, $r['total']['profit_value'], 0.01);
         $this->assertCount(6, $r['by_month']);
         $this->assertEqualsWithDelta(1.70, end($r['by_month'])['income'], 0.001);
+    }
+
+    #[Test]
+    public function there_are_fifty_settings_and_each_only_changes_the_place(): void
+    {
+        $this->assertCount(50, FittingRoom::LOOKS);
+        foreach (FittingRoom::LOOKS as $id => $l) {
+            $this->assertLessThanOrEqual(20, strlen($id));
+            $this->assertContains($l['group'], FittingRoom::GROUPS);
+            if ($id === 'mine') continue;
+            $this->assertStringContainsString('lens', $l['scene'], "$id says how it is shot");
+            $this->assertDoesNotMatchRegularExpression('/\\b(she|her|his|woman|man|girl|boy|child|model)\\b/i', $l['scene'], "$id describes a place, not a person");
+        }
+        $offer = $this->getJson('/api/store/fitting-room')->assertOk()->assertJsonCount(50, 'looks')->assertJsonPath('custom.id', 'custom');
+        $this->assertArrayNotHasKey('scene', $offer->json('looks.5'));
+        $beach = FittingRoom::prompt([[\App\Models\Product::find('prod_1'), []]], 'beach');
+        $this->assertStringContainsString('golden hour', $beach);
+        $this->assertStringContainsString('Nobody else is in the picture', $beach);
+        $this->assertStringContainsString('not a lookalike', FittingRoom::editPrompt([[\App\Models\Product::find('prod_1'), []]], 'paris'));
+    }
+
+    #[Test]
+    public function a_setting_in_their_own_words_is_tidied_first_and_a_refusal_costs_nothing(): void
+    {
+        $this->fund('cust_1', 100);
+        $photo = $this->photo();
+
+        // Too little to go on: nothing is asked of the model and nothing is charged.
+        $this->as('cust_1')->postJson('/api/account/fitting-room/fit', ['photo_id' => $photo, 'product_ids' => ['prod_1'], 'look' => 'custom', 'words' => 'sea'])->assertStatus(422);
+
+        // Something we don't make: told why, in the model's words, still nothing charged.
+        $this->look = ['ok' => false, 'why' => 'We can only change the place, not add other people.'];
+        $this->as('cust_1')->postJson('/api/account/fitting-room/fit', ['photo_id' => $photo, 'product_ids' => ['prod_1'], 'look' => 'custom', 'words' => 'standing next to a famous singer'])
+            ->assertStatus(422)->assertJsonPath('error', 'We can only change the place, not add other people.');
+        $this->assertSame(100, StoreCredit::balance('cust_1'));
+        $this->assertSame(0, $this->images);
+
+        // A place: the tidied scene is what the picture is made from, and the fitting keeps their words.
+        $this->look = ['ok' => true, 'scene' => 'a balcony over the sea at sunset, white curtains moving in the wind, the water glowing far below. Full-frame camera, 50mm lens at f/2'];
+        $this->as('cust_1')->postJson('/api/account/fitting-room/fit', ['photo_id' => $photo, 'product_ids' => ['prod_1'], 'look' => 'custom', 'words' => 'a balcony over the sea at sunset'])
+            ->assertOk()->assertJsonPath('result.look', 'custom')->assertJsonPath('result.words', 'a balcony over the sea at sunset')->assertJsonMissingPath('result.scene');
+        $this->assertSame(50, StoreCredit::balance('cust_1'));
+        $scene = DB::table('fittings')->where('look', 'custom')->value('scene');
+        $this->assertStringContainsString('50mm lens', $scene);
+        $this->assertStringContainsString('Nobody else is in the picture', $scene);
+        $this->assertStringContainsString('balcony over the sea', FittingRoom::prompt([[\App\Models\Product::find('prod_1'), []]], $scene));
     }
 }

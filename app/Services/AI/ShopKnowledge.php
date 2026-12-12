@@ -128,18 +128,20 @@ class ShopKnowledge
         // How it is paid for — the free allowance is real money to us, so say exactly what it is.
         $pay = ($free ? "Every account with a confirmed email is GIVEN {$free} of FREE AI CREDIT, once, to try it with — it is used first. It pays only for fittings and fitting videos (and an affiliate's AI helpers): it can't be used at checkout, sent to anyone, withdrawn or bought. " : '')
             . ($topUp ? 'After that it is paid from STORE CREDIT (topped up at /account?tab=credit).' : 'Topping up beyond that is not open yet — say so, and don\'t promise a date.');
-        $looks = implode(', ', array_column(\App\Services\FittingRoom::LOOKS, 'name'));
+        $n = count(\App\Services\FittingRoom::LOOKS);
+        $looks = implode(', ', array_slice(\App\Services\FittingRoom::GROUPS, 1));
         $out = "### The Fitting Room — /fitting-room\n"
             . "- An account holder uploads a photo of themselves, chooses up to " . \App\Services\FittingRoom::MAX_PIECES . " pieces (single pieces or series pieces), and AI shows the pieces on them. Suggest it when someone is unsure how a piece would look on them — you cannot do a fitting yourself, and you never see their photos.\n"
             . "- Each fitting costs {$money($f['price_cents'])}. {$pay} Without enough credit nothing is made. A fitting that fails is not charged; \"Try again\" is a new fitting and is charged again.\n"
-            . "- They choose the setting: {$looks}. Results can be saved, downloaded or deleted; one that isn't saved is cleared after " . \App\Services\FittingRoom::KEEP_UNSAVED_DAYS . " days.\n"
+            . "- They choose the setting from {$n}: their own photo with only the clothes changed (the truest to them), or a new place — {$looks} (a studio, Paris, a rooftop at sunset, a beach, Victoria Falls, a red carpet and more) — or they describe a place in their own words. Only the place changes, never the person. Results can be saved, downloaded or deleted; one that isn't saved is cleared after " . \App\Services\FittingRoom::KEEP_UNSAVED_DAYS . " days.\n"
             . "- The photo must be of the person themselves, one adult, from at least the hips up; other photos are refused. Children's pieces can't be fitted. Photos and fittings are private to their account.\n"
             . '- Be honest about it: the picture is made by AI and shows the LOOK, not the exact fit — for size, point them to the size guide or the piece\'s sizes.';
         $engines = array_values(array_filter(\App\Services\FittingRoom::videoEngines(), fn ($e) => $e['ready']));
         if ($f['videos'] && $engines) {
-            $list = implode(', ', array_map(fn ($e) => "{$e['name']} {$e['price_label']}", $engines));
+            usort($engines, fn ($a, $b) => $a['price_cents'] <=> $b['price_cents']);
+            $list = implode(', ', array_map(fn ($e) => "{$e['tier_name']} {$e['price_label']}", $engines));
             $moves = implode(', ', array_map(fn ($m) => mb_strtolower($m['name']), \App\Services\FittingRoom::MOVES));
-            $out .= "\n- A fitting can be turned into a " . \App\Services\FittingRoom::VIDEO_SECONDS . "-second VIDEO of them in the outfit ({$moves}). They choose which engine makes it, each at its own price: {$list}. It takes about two minutes, is paid the same way when it starts, and is refunded if it can't be made. Nobody speaks in it.";
+            $out .= "\n- A fitting can be turned into a " . \App\Services\FittingRoom::VIDEO_SECONDS . "-second VIDEO of them in the outfit ({$moves}). They choose the quality, each at its own price: {$list} — never name the AI company or model behind a quality. It can be asked for together with the picture, or later from any fitting. It takes about two minutes, is paid the same way when it starts, and is refunded if it can't be made. Nobody speaks in it.";
         }
 
         return $out;

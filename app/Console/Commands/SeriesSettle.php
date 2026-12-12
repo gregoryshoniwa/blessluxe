@@ -20,7 +20,9 @@ class SeriesSettle extends Command
         $r = SeriesRefunds::sweep();
         // Approved series: a size nobody paid for in time is open again.
         $lapsed = \App\Services\SeriesHolds::reap();
-        $this->info("Closed {$r['expired']} series; paid back {$r['refunded']} order(s); {$lapsed} unpaid size(s) reopened.");
+        // …and whoever is in the last hours of their time to pay is reminded, once.
+        $reminded = \App\Services\SeriesHolds::remind();
+        $this->info("Closed {$r['expired']} series; paid back {$r['refunded']} order(s); {$lapsed} unpaid size(s) reopened; {$reminded} holder(s) reminded to pay.");
 
         return self::SUCCESS;
     }

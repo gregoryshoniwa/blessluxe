@@ -241,4 +241,41 @@ class TelegramPostsTest extends TestCase
         $this->assertNull(\App\Services\ShopInfo::telegramLink());
         $this->assertStringNotContainsString('Telegram', \App\Services\Agents\TutorialPosts::caption(['caption' => 'How a series works.']));
     }
+
+    #[Test]
+    public function the_same_post_is_written_for_whatsapp_for_staff_to_paste_and_for_luxe_to_send_as_a_card(): void
+    {
+        // Works with no Telegram channel at all: it is the same words, not the same place.
+        config(['services.telegram.channel' => null, 'services.whatsapp.token' => 't', 'services.whatsapp.phone_number_id' => '1']);
+        $this->hold('S')->assertOk();
+
+        $card = TelegramPosts::forWhatsApp(\App\Models\PackCampaign::find('camp_1'));
+        $this->assertStringContainsString('*Silk Gown · sizes S–M*', $card['text']);       // WhatsApp's bold
+        $this->assertStringContainsString('*$94.50* a piece', $card['text']);
+        $this->assertStringContainsString('A long silk gown & belt.', $card['text']);      // not escaped
+        $this->assertStringContainsString('🟡 held · RM', $card['text']);
+        $this->assertStringContainsString('1 of 2 sizes taken', $card['text']);
+        $this->assertStringNotContainsString('#series', $card['text']);
+        $this->assertStringNotContainsString('<', $card['text']);
+        foreach (['Rudo', 'Moyo', '772000001', 'rudo@guest.test'] as $private) $this->assertStringNotContainsString($private, $card['text']);
+        $this->assertStringNotContainsStringIgnoringCase('free shipping', $card['text']);
+
+        // Staff: the words end with the link (a pasted post has no button). Staff only.
+        $this->getJson('/api/admin/quick/series/camp_1/whatsapp')->assertStatus(401);
+        $d = $this->actingAs(User::factory()->create(), 'web')->getJson('/api/admin/quick/series/camp_1/whatsapp')->assertOk()->json();
+        $this->assertStringEndsWith('Hold your size: https://blessluxe.com/shop/series/GOWN1', $d['text']);
+        $this->assertSame('/api/admin/quick/series/camp_1/whatsapp.jpg', $d['photo_file']);
+
+        // LUXE: a series her words link to goes out as a card — photo by our public JPEG address, the words, a button.
+        $this->calls = [];
+        $this->answers['messages'] = [200, ['messages' => [['id' => 'wamid.1']]]];
+        $this->assertSame(1, \App\Services\WhatsApp::seriesCards('263772000009', 'Have a look: https://blessluxe.com/shop/series/gown1 and https://blessluxe.com/shop/silk-gown'));
+        $sent = collect($this->calls)->last()[1];
+        $this->assertSame('cta_url', $sent['interactive']['type']);
+        $this->assertSame('https://blessluxe.com/api/store/series/GOWN1/card.jpg', $sent['interactive']['header']['image']['link']);
+        $this->assertSame(['display_text' => 'Hold your size', 'url' => 'https://blessluxe.com/shop/series/GOWN1'], $sent['interactive']['action']['parameters']);
+        $this->assertStringContainsString('1 of 2 sizes taken', $sent['interactive']['body']['text']);
+        // A series that isn't one, or a closed one, sends nothing.
+        $this->assertSame(0, \App\Services\WhatsApp::seriesCards('263772000009', 'https://blessluxe.com/shop/series/NOPE9'));
+    }
 }

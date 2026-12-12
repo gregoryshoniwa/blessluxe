@@ -11,7 +11,7 @@ import AiProfitPanel from '../components/AiProfitPanel.vue';
 export default {
     name: 'AdminPayments',
     components: { AiProfitPanel },
-    data() { return { settings: null, methods: [], preview: [], recent: [], pendingCount: 0, loading: true, saving: false, reconciling: false, credit: null, creditForm: null, savingCredit: false, fitting: null, fittingPrice: 0.5, fittingOn: true, savingFitting: false, fittingVideos: true, fittingVideoPrices: {}, freeOn: true, freeAmount: 1 }; },
+    data() { return { settings: null, methods: [], preview: [], recent: [], pendingCount: 0, loading: true, saving: false, reconciling: false, credit: null, creditForm: null, savingCredit: false, fitting: null, fittingPicture: 'best', fittingPrice: 0.5, fittingOn: true, savingFitting: false, fittingVideos: true, fittingVideoPrices: {}, freeOn: true, freeAmount: 1 }; },
     computed: {
         gatewayList() { return this.settings ? Object.values(this.settings.gateways) : []; },
     },
@@ -30,14 +30,14 @@ export default {
             try { this.applyFitting(await api.get('/api/admin/fitting-room')); } catch { this.fitting = null; }
         },
         applyFitting(d) {
-            this.fitting = d; this.fittingPrice = d.settings.price_cents / 100; this.fittingOn = d.settings.enabled; this.fittingVideos = d.settings.videos;
+            this.fitting = d; this.fittingPrice = d.settings.price_cents / 100; this.fittingOn = d.settings.enabled; this.fittingVideos = d.settings.videos; this.fittingPicture = d.settings.picture_engine;
             this.freeOn = d.free.enabled; this.freeAmount = d.free.welcome_cents / 100;
             this.fittingVideoPrices = Object.fromEntries(Object.entries(d.settings.video_prices).map(([k, c]) => [k, c / 100]));
         },
         async saveFitting() {
             this.savingFitting = true;
             try {
-                this.applyFitting(await api.put('/api/admin/fitting-room', { enabled: this.fittingOn, price_cents: Math.round(Number(this.fittingPrice) * 100), videos: this.fittingVideos,
+                this.applyFitting(await api.put('/api/admin/fitting-room', { enabled: this.fittingOn, price_cents: Math.round(Number(this.fittingPrice) * 100), videos: this.fittingVideos, picture_engine: this.fittingPicture,
                     free_enabled: this.freeOn, free_cents: Math.round(Number(this.freeAmount) * 100),
                     video_prices: Object.fromEntries(Object.entries(this.fittingVideoPrices).map(([k, v]) => [k, Math.round(Number(v) * 100)])) }));
                 toast('Fitting Room settings saved');
@@ -200,11 +200,20 @@ export default {
                             <span class="text-sm font-medium">Customers can make videos</span>
                         </label>
                     </div>
+                    <label class="block max-w-xl">
+                        <span class="block text-sm font-medium">Who makes the picture</span>
+                        <span class="block text-xs text-zinc-500 mb-1">The customer is never shown this — they see fifty settings and one price. Making it now: <strong>{{ fitting.picture_now === 'seedream' ? 'Seedream 4.5 (fal.ai)' : 'Google' }}</strong>. If the chosen one can't be started, the other makes the picture.</span>
+                        <select v-model="fittingPicture" class="border border-zinc-300 px-3 py-2 w-full sm:w-80 text-sm bg-white">
+                            <option value="best">Our pick — Seedream 4.5, kept faces closest (about $0.04, up to a minute)</option>
+                            <option value="seedream">Seedream 4.5 through fal.ai</option>
+                            <option value="google">Google (about $0.08–0.10, about 20 seconds)</option>
+                        </select>
+                    </label>
                     <div>
-                        <p class="text-xs text-zinc-500 mb-2">Price of one {{ 5 }}-second video, by the engine the customer chooses (US$ {{ (fitting.limits.video_price[0] / 100).toFixed(2) }} – {{ (fitting.limits.video_price[1] / 100).toFixed(2) }}). Beside each is what it costs us.</p>
+                        <p class="text-xs text-zinc-500 mb-2">Price of one {{ 5 }}-second video, by quality. The customer sees the quality's name (in brackets) and its price, never the engine (US$ {{ (fitting.limits.video_price[0] / 100).toFixed(2) }} – {{ (fitting.limits.video_price[1] / 100).toFixed(2) }}). Beside each is what it costs us.</p>
                         <div class="grid sm:grid-cols-2 lg:grid-cols-4 gap-3">
                             <label v-for="e in fitting.engines" :key="e.id" class="block border border-zinc-200 p-3">
-                                <span class="block text-sm font-medium">{{ e.name }}</span>
+                                <span class="block text-sm font-medium">{{ e.name }} <span class="text-zinc-500 font-normal">({{ e.tier_name }})</span></span>
                                 <span class="block text-xs mb-2" :class="e.ready ? 'text-zinc-500' : 'text-amber-700'">costs us about ${{ e.cost.toFixed(2) }}{{ e.ready ? '' : ' · no key on this server' }}</span>
                                 <input type="number" step="0.05" v-model="fittingVideoPrices[e.id]" class="border border-zinc-300 px-3 py-2 w-full text-sm" />
                             </label>
