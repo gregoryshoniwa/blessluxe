@@ -301,6 +301,20 @@ class Tutorials
             'cta' => 'blessluxe.com/affiliate',
             'caption' => "Got your own stock? Sell it in your BLESSLUXE shop. 💛\n\nAffiliates can list their own pieces and series beside ours. BLESSLUXE takes the payment and looks after the buyer; the whole price of your piece is paid out to you — on payment for an import, or when you enter the buyer’s collection reference for a piece already in Zimbabwe.\n\nApply: blessluxe.com/affiliate\n\n#BLESSLUXE #Affiliate #SellOnline #ZimbabweStyle",
         ],
+        'telegram-channel' => [
+            'title' => 'Join our Telegram channel',
+            'goal' => 'Get people to join the Telegram channel: every series is posted there with its price and the sizes still open, and one tap holds a size.',
+            'hook' => 'You keep missing the good ones.',
+            'scenes' => [
+                ['from' => 0, 'to' => 3, 'voice' => 'You keep missing the good ones.', 'visual' => 'Extreme close-up: a woman scrolling her phone fast, then she freezes, looks up into the lens and shakes her head slowly, half smiling. A hanger with a beautiful dress swings into frame beside her face.'],
+                ['from' => 3, 'to' => 9, 'voice' => 'The best pieces come in, every size gets taken, and you hear afterwards.', 'visual' => 'Quick cuts: a rail of one dress in several sizes; hands lift them away one by one until a single empty hanger is left swinging. She watches it, mouth open, then looks back at the camera.'],
+                ['from' => 9, 'to' => 15, 'voice' => 'So we opened a Telegram channel.', 'visual' => 'She turns her phone to the lens: a clean channel feed, the paper-plane mark glowing softly, a post with a dress photo sliding up. Bright daylight, the mood lifts.'],
+                ['from' => 15, 'to' => 23, 'voice' => 'Every new series goes up there, with its price and the sizes still open.', 'visual' => 'Over her shoulder, the phone: one post with a photo, a price, and a short list of sizes — some marked with a green dot, some amber. She runs her thumb down the list and nods.'],
+                ['from' => 23, 'to' => 30, 'voice' => 'Tap, hold your size, pay nothing yet. Join us on Telegram.', 'visual' => 'Her thumb taps a gold button under the post; she grins, holds the dress up against herself and points down at the lens. Warm final pose.'],
+            ],
+            'cta' => 't.me/blessluxe_series',
+            'caption' => "Tired of hearing about a piece after every size is gone? 😅\n\nJoin our Telegram channel. Every new series is posted there — the photo, the price, and which sizes are still open. Tap the post to hold your size: holding costs nothing, and nobody pays until every size is taken and we’ve confirmed the run with the supplier.\n\nJoin here: t.me/blessluxe_series\n\n#BLESSLUXE #HarareFashion #ZimbabweStyle #Telegram #GroupBuy",
+        ],
         'affiliate' => [
             'title' => 'Earn as a BLESSLUXE affiliate',
             'goal' => 'Recruit people with a following to sell through their own link.',

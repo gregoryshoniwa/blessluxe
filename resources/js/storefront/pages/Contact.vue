@@ -31,6 +31,7 @@ export default {
                 { key: 'facebook',  label: 'Facebook',  href: this.info.facebook },
                 { key: 'tiktok',    label: 'TikTok',    href: this.info.tiktok },
                 { key: 'youtube',   label: 'YouTube',   href: this.info.youtube },
+                { key: 'telegram',  label: 'Telegram channel', href: this.info.telegram },
             ].filter((s) => s.href);
         },
         hasAny() {

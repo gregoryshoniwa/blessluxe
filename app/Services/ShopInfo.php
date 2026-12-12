@@ -28,6 +28,8 @@ class ShopInfo
         'facebook'     => ['Facebook',         'https://www.facebook.com/profile.php?id=61594056316362', 'Full link to the page'],
         'tiktok'       => ['TikTok',           'https://www.tiktok.com/@blessluxeconnect', 'Full link to the profile'],
         'youtube'      => ['YouTube',          'https://www.youtube.com/@Bless-LuxeConnect', 'Full link to the channel'],
+        // The shop's Telegram channel (each series is a post there). Every advert and post ends with it.
+        'telegram'     => ['Telegram channel', 'https://t.me/blessluxe_series', 'Full link to the channel — goes on every post and advert'],
         'company_name' => ['Registered name',  'BLESSLUXE', 'The name on the terms'],
         'registration' => ['Company number',   '', 'If registered'],
     ];
@@ -45,6 +47,26 @@ class ShopInfo
         foreach (self::FIELDS as $key => $f) $out[$key] = trim((string) ($raw[$key] ?? $f[1]));
 
         return $out;
+    }
+
+    /** The channel's link (https://t.me/name) as staff set it — null when blank or not a Telegram address. */
+    public static function telegramLink(): ?string
+    {
+        $link = self::all()['telegram'];
+
+        return preg_match('~^https://(t\.me|telegram\.me)/[A-Za-z0-9_+/-]{3,80}$~i', $link) ? $link : null;
+    }
+
+    /**
+     * The line every post and advert carries so people can join the channel — '' when there is none.
+     * `$short`: for captions that cannot link (Instagram, TikTok), the address to read and type.
+     */
+    public static function telegramLine(bool $short = false, string $lead = "\n\n"): string
+    {
+        $link = self::telegramLink();
+        if (! $link) return '';
+
+        return $lead . '📣 Every new series, and the sizes still open — join our Telegram channel: ' . ($short ? preg_replace('~^https://~', '', $link) : $link);
     }
 
     /**
@@ -73,7 +95,7 @@ class ShopInfo
     }
 
     /** @param array<string,string> $patch */
-    public const SOCIALS = ['instagram', 'facebook', 'tiktok', 'youtube'];
+    public const SOCIALS = ['instagram', 'facebook', 'tiktok', 'youtube', 'telegram'];
 
     public static function setConfig(array $patch): array
     {

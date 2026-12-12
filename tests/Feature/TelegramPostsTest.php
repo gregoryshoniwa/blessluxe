@@ -226,4 +226,19 @@ class TelegramPostsTest extends TestCase
         DB::table('pack_campaigns')->where('id', 'camp_1')->update(['status' => 'cancelled']);
         $staff->postJson('/api/admin/quick/series/camp_1/telegram')->assertStatus(422);
     }
+
+    #[Test]
+    public function every_post_and_tutorial_caption_carries_the_channel_link_and_a_blank_one_carries_none(): void
+    {
+        $this->assertSame('https://t.me/blessluxe_series', \App\Services\ShopInfo::telegramLink());
+        $caption = \App\Services\Agents\TutorialPosts::caption(['caption' => "How a series works.\n\n#BLESSLUXE #Harare"]);
+        $this->assertStringContainsString("join our Telegram channel: t.me/blessluxe_series\n\n#BLESSLUXE", $caption);
+        // The channel's own advert already names it: not said twice.
+        $own = \App\Services\Agents\TutorialPosts::caption(['caption' => \App\Services\Agents\Tutorials::DEFINITIONS['telegram-channel']['caption']]);
+        $this->assertSame(1, substr_count($own, 't.me/'));
+
+        \App\Services\ShopInfo::setConfig(['telegram' => '']);
+        $this->assertNull(\App\Services\ShopInfo::telegramLink());
+        $this->assertStringNotContainsString('Telegram', \App\Services\Agents\TutorialPosts::caption(['caption' => 'How a series works.']));
+    }
 }

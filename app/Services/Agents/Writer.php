@@ -66,6 +66,9 @@ class Writer
         $waAsk = $wa ? \App\Services\ShopInfo::whatsappLink('Hi BLESSLUXE, I\'m interested in: ' . ($item->facts['title'] ?? 'this piece')) : null;
         $waShort = $wa ? "\n\n💬 Questions? WhatsApp us: " . preg_replace('~^https://~', '', $wa) : '';
         $waLink = $waAsk ? "\n\n💬 Questions? WhatsApp us: " . $waAsk : '';
+        // …and with the shop's Telegram channel, so people can join it (ShopInfo → Telegram channel; nothing when blank).
+        $waShort .= \App\Services\ShopInfo::telegramLine(true, $waShort !== '' ? "\n" : "\n\n");
+        $waLink .= \App\Services\ShopInfo::telegramLine(false, $waLink !== '' ? "\n" : "\n\n");
 
         $all = [
             // Instagram captions don't link: the address is written so it can be typed, the real link goes in the bio/story.

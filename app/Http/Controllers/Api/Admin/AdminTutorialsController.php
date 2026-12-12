@@ -163,6 +163,12 @@ class AdminTutorialsController extends Controller
             $at = preg_match('/\n\n(#\S+(?:\s+#\S+)*)\s*$/u', $c, $m, PREG_OFFSET_CAPTURE) ? $m[0][1] : strlen($c);
             $t['caption'] = rtrim(substr($c, 0, $at)) . "\n\n💬 Questions? WhatsApp us: " . preg_replace('~^https://~', '', $wa) . substr($c, $at);
         }
+        $tg = \App\Services\ShopInfo::telegramLine(true);
+        if ($tg !== '' && ! str_contains((string) $t['caption'], 't.me/')) {
+            $c = (string) $t['caption'];
+            $at = preg_match('/\n\n(#\S+(?:\s+#\S+)*)\s*$/u', $c, $m, PREG_OFFSET_CAPTURE) ? $m[0][1] : strlen($c);
+            $t['caption'] = rtrim(substr($c, 0, $at)) . $tg . substr($c, $at);
+        }
 
         return $t + [
             'seconds'  => TutorialVideos::seconds($t),

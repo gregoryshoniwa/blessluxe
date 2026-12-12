@@ -226,6 +226,7 @@ class ShopKnowledge
         return "### Reaching a person\n"
             . ($lines ? '- ' . implode(' · ', $lines) . ".\n" : "- No contact details have been published yet; the Contact page is /contact.\n")
             . (! empty($i['response']) ? "- {$i['response']}\n" : '')
+            . (($tg = ShopInfo::telegramLink()) ? "- The shop has a Telegram channel, {$tg} — every open series is posted there with its price and the sizes still open, and the post leads to the series page. Offer it to someone who wants to see new series as they come; it is a channel to follow, not a place to buy or to chat with us.\n" : '')
             . '- Help pages: /faq, /help/returns, /contact, /terms, /privacy. Give ONLY the details above — never a number or address that isn\'t listed here.';
     }
 }

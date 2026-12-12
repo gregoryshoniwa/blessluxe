@@ -63,6 +63,13 @@ class TutorialPosts
             $c = rtrim(substr($c, 0, $at)) . "\n\n💬 Questions? WhatsApp us: " . preg_replace('~^https://~', '', $wa) . substr($c, $at);
         }
 
+        // The channel too, unless this tutorial is already about it.
+        $tg = ShopInfo::telegramLine(true);
+        if ($tg !== '' && ! str_contains($c, 't.me/')) {
+            $at = preg_match('/\n\n(#\S+(?:\s+#\S+)*)\s*$/u', $c, $m, PREG_OFFSET_CAPTURE) ? $m[0][1] : strlen($c);
+            $c = rtrim(substr($c, 0, $at)) . $tg . substr($c, $at);
+        }
+
         return $c;
     }
 

@@ -163,6 +163,7 @@ class Lookbooks
         $tail = $platform === 'facebook'
             ? ($wa ? "\n\n💬 Questions? WhatsApp us: " . ShopInfo::whatsappLink('Hi BLESSLUXE, I\'m interested in a piece from "' . $lookbook->title . '"') : '')
             : "\n\n" . $site . '/shop' . ($wa ? "\n💬 WhatsApp us: " . preg_replace('~^https://~', '', $wa) : '');
+        $tail .= ShopInfo::telegramLine($platform !== 'facebook', $platform === 'facebook' && $tail === '' ? "\n\n" : "\n");
 
         return trim($lookbook->title . ($lookbook->intro ? "\n\n" . $lookbook->intro : '') . "\n\n" . implode($platform === 'facebook' ? "\n\n" : "\n", $lines)
             . "\n\nSwipe through, then tap the one you love." . $tail . ($notes ? "\n\n" . implode("\n", array_keys($notes)) : '') . ($platform === 'instagram' ? "\n\n" . self::TAGS : ''));

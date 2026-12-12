@@ -79,7 +79,7 @@ class SiteLinksTest extends TestCase
 
         // A channel nobody has filled in is never offered to a shopper. The
         // socials ship with the brand's real links, so they're present from the start.
-        $this->assertSame([], array_diff(array_keys($d->json('info')), ['response', 'company_name', 'instagram', 'facebook', 'tiktok', 'youtube']));
+        $this->assertSame([], array_diff(array_keys($d->json('info')), ['response', 'company_name', 'instagram', 'facebook', 'tiktok', 'youtube', 'telegram']));
     }
 
     #[Test]
