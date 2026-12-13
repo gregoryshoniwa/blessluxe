@@ -36,3 +36,4 @@ Thumbs.db
 # library at /admin/tutorials — the MP4s, the paid voice cache and the timing are build output.
 /docs/tutorials/*/video/
 /docs/tutorials/__pycache__/
+/docs/tutorials/library/

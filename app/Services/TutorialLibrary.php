@@ -22,13 +22,22 @@ use Illuminate\Support\Str;
  *    address — the bucket in production; it can never work from a laptop.
  *  - The same video goes to the same person at most once a day (the idem key), and at most
  *    MAX_PER_REPLY in one answer.
+ *  - A video can ALSO be posted to the shop's YouTube channel (a Short) and Facebook Page (a Reel)
+ *    from the library — each by a person's press, who chooses who can see it on YouTube (nothing is
+ *    pre-chosen), once per video per platform. Its links then go to LUXE on every channel
+ *    (ShopKnowledge::videos), so on the website or Messenger she can point to the video too.
+ *  - Videos made in docs/tutorials are recognised by their file name from the catalogue
+ *    (resources/tutorials/catalogue.json, written by docs/tutorials/catalogue.py), which fills in
+ *    the title, the question it answers and the audience — so many can be added at once.
  */
 class TutorialLibrary
 {
     public const AUDIENCES = ['customers' => 'Customers', 'affiliates' => 'Affiliates', 'staff' => 'Staff'];
     public const MAX_BYTES = 16 * 1048576;    // WhatsApp's own limit for a video
     public const MAX_PER_REPLY = 2;
-    public const MAX_ITEMS = 60;
+    public const MAX_ITEMS = 100;
+    public const PLATFORMS = ['youtube' => 'YouTube', 'facebook' => 'Facebook'];
+    public const CATALOGUE = 'tutorials/catalogue.json';   // under resources/
 
     /** What LUXE asked to send during this reply, sent after her text (WhatsApp::handle). */
     private static array $queued = [];
@@ -45,7 +54,107 @@ class TutorialLibrary
             'id' => $r->id, 'title' => $r->title, 'about' => $r->about, 'audience' => $r->audience, 'url' => $r->url,
             'format' => $r->format, 'seconds' => (int) $r->seconds, 'bytes' => (int) $r->bytes, 'source' => $r->source,
             'active' => (bool) $r->active, 'sent' => (int) $r->sent,
+            'file_name' => $r->file_name ?? null, 'youtube_url' => $r->youtube_url ?? null, 'facebook_url' => $r->facebook_url ?? null,
         ];
+    }
+
+    /**
+     * The videos made in docs/tutorials, keyed by file name: title, about, audience, seconds.
+     * Read from the repository (never from the browser), so it says what each video really is.
+     *
+     * @return array<string, array{title:string, about:string, audience:string}>
+     */
+    public static function catalogue(): array
+    {
+        $path = resource_path(self::CATALOGUE);
+        if (! is_file($path)) return [];
+        $all = json_decode((string) file_get_contents($path), true);
+
+        return is_array($all['videos'] ?? null) ? $all['videos'] : [];
+    }
+
+    /** A link a person pasted (they may have posted it from the app themselves): only that platform's own address. */
+    public static function cleanLink(string $platform, ?string $url): ?string
+    {
+        $url = trim((string) $url);
+        if ($url === '') return null;
+        $ok = match ($platform) {
+            'youtube' => (bool) preg_match('~^https://(www\.|m\.)?(youtube\.com/(shorts/|watch\?v=)|youtu\.be/)[A-Za-z0-9_-]{6,}~', $url),
+            'facebook' => (bool) preg_match('~^https://(www\.|m\.|web\.)?(facebook\.com|fb\.watch)/\S+$~', $url),
+            default => false,
+        };
+
+        return $ok ? \Illuminate\Support\Str::limit($url, $platform === 'youtube' ? 200 : 300, '') : null;
+    }
+
+    /**
+     * Post one library video to YouTube (a Short when portrait) or Facebook (a Reel when portrait).
+     * A person's press; on YouTube they chose who can see it. Once: a video already posted there
+     * answers with its link. Returns the shaped row, or a sentence.
+     */
+    public static function publish(string $id, string $platform, string $privacy = ''): array|string
+    {
+        if (! isset(self::PLATFORMS[$platform])) return 'Choose YouTube or Facebook.';
+        $r = DB::table('tutorial_library')->where('id', $id)->first();
+        if (! $r) return 'That video is no longer in the library.';
+        $col = $platform . '_url';
+        if (! empty($r->$col)) return self::shape($r);
+        if ($platform === 'youtube' && ! isset(\App\Services\Agents\YouTube::PRIVACY[$privacy])) return 'Choose who can see it on YouTube.';
+
+        $lock = \Illuminate\Support\Facades\Cache::lock("tutorial-library:{$id}:{$platform}", 150);
+        if (! $lock->get()) return 'This video is being posted right now.';
+        try {
+            $portrait = $r->format !== 'landscape';
+            $words = self::caption($r);
+            if ($platform === 'youtube') {
+                $c = \App\Services\Agents\YouTube::connection();
+                if (! $c['connected']) return (string) $c['error'];
+                $bytes = Media::get((string) $r->url);
+                if (! $bytes) return 'The video file could not be read.';
+                [, $link] = \App\Services\Agents\YouTube::upload($bytes, [
+                    'title' => (string) $r->title, 'privacy' => $privacy, 'portrait' => $portrait,
+                    'description' => $words . ($portrait ? "\n\n#Shorts" : ''),
+                    'tags' => ['BLESSLUXE', 'fashion', 'Zimbabwe', 'how to', 'Harare'],
+                ]);
+            } else {
+                if (! \App\Services\Agents\Publisher::configured()) return 'The Facebook Page is not connected on this server.';
+                [, $link] = $portrait
+                    ? \App\Services\Agents\Publisher::reelToFacebookPage((string) $r->url, $words)
+                    : \App\Services\Agents\Publisher::videoToFacebook((string) $r->url, $words);
+                $link = $link ?: 'https://www.facebook.com/' . config('services.meta_social.page_id');
+            }
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::warning('[tutorial library] a post was refused', ['id' => $id, 'platform' => $platform, 'error' => $e->getMessage()]);
+
+            return \Illuminate\Support\Str::limit($e->getMessage(), 300, '…');
+        } finally {
+            $lock->release();
+        }
+        DB::table('tutorial_library')->where('id', $id)->update([$col => \Illuminate\Support\Str::limit((string) $link, $platform === 'youtube' ? 200 : 300, ''), 'updated_at' => now()]);
+
+        return self::shape(DB::table('tutorial_library')->where('id', $id)->first());
+    }
+
+    /** The words posted with it: what it answers, the address, the shop's WhatsApp, and that the voice is AI. */
+    public static function caption(object $r): string
+    {
+        $wa = ShopInfo::whatsappLink();
+
+        return trim($r->title . "\n\n" . $r->about . ".\n\n" . rtrim((string) config('app.url'), '/')
+            . ($wa ? "\nQuestions? WhatsApp us: {$wa}" : '') . "\n\nAn illustration with example pieces and names. Voice made with AI.");
+    }
+
+    /**
+     * The videos with a public link, for LUXE on every channel: [title, about, link].
+     *
+     * @return list<array{title:string, about:string, link:string, for:string}>
+     */
+    public static function links(array $audiences): array
+    {
+        return DB::table('tutorial_library')->where('active', true)->whereIn('audience', $audiences)
+            ->where(fn ($q) => $q->whereNotNull('youtube_url')->orWhereNotNull('facebook_url'))
+            ->orderBy('title')->limit(40)->get()
+            ->map(fn ($r) => ['title' => $r->title, 'about' => $r->about, 'link' => $r->youtube_url ?: $r->facebook_url, 'for' => $r->audience])->all();
     }
 
     /** An uploaded MP4. Refused (a sentence) when it isn't one WhatsApp will take. */
@@ -56,8 +165,10 @@ class TutorialLibrary
         $bytes = (int) $file->getSize();
         if ($bytes > self::MAX_BYTES) return 'That video is ' . round($bytes / 1048576, 1) . ' MB — WhatsApp takes at most 16 MB. Make it shorter or smaller.';
         if (self::count() >= self::MAX_ITEMS) return 'The library is full (' . self::MAX_ITEMS . ' videos). Remove one first.';
+        $name = Str::limit(basename((string) $file->getClientOriginalName()), 120, '');
+        if ($name !== '' && DB::table('tutorial_library')->where('file_name', $name)->exists()) return "{$name} is already in the library.";
 
-        return self::insert($data + ['url' => Media::upload($file, 'tutorials/library'), 'bytes' => $bytes, 'source' => 'upload']);
+        return self::insert($data + ['url' => Media::upload($file, 'tutorials/library'), 'bytes' => $bytes, 'source' => 'upload', 'file_name' => $name ?: null]);
     }
 
     /** A finished AI tutorial from /admin/tutorials. The file stays theirs; it is not copied. */
@@ -77,6 +188,9 @@ class TutorialLibrary
     public static function update(string $id, array $data): ?array
     {
         $patch = array_intersect_key($data, array_flip(['title', 'about', 'audience', 'active']));
+        foreach (self::PLATFORMS as $p => $_) {
+            if (array_key_exists($p . '_url', $data)) $patch[$p . '_url'] = self::cleanLink($p, $data[$p . '_url']);
+        }
         if ($patch) DB::table('tutorial_library')->where('id', $id)->update($patch + ['updated_at' => now()]);
         $r = DB::table('tutorial_library')->where('id', $id)->first();
 
@@ -117,7 +231,8 @@ class TutorialLibrary
     {
         return DB::table('tutorial_library')->where('active', true)->whereIn('audience', self::audiencesFor($phone))
             ->orderBy('title')->limit(30)->get()
-            ->map(fn ($r) => ['id' => $r->id, 'title' => $r->title, 'about' => $r->about, 'seconds' => (int) $r->seconds, 'for' => $r->audience])->all();
+            ->map(fn ($r) => ['id' => $r->id, 'title' => $r->title, 'about' => $r->about, 'seconds' => (int) $r->seconds, 'for' => $r->audience,
+                'link' => $r->youtube_url ?: $r->facebook_url])->all();
     }
 
     /** One line for LUXE's WhatsApp note, only when there is something she may send. */
@@ -136,11 +251,12 @@ class TutorialLibrary
         $r = DB::table('tutorial_library')->where('id', $id)->where('active', true)->first();
         if (! $r || ! in_array($r->audience, self::audiencesFor($phone), true)) return 'There is no such video for this person. Call send_tutorial with no id to see what you may send.';
         $q = self::$queued[$phone] ?? [];
-        if (in_array($id, $q, true)) return ['title' => $r->title];
+        $out = ['title' => $r->title, 'link' => $r->youtube_url ?: $r->facebook_url];
+        if (in_array($id, $q, true)) return $out;
         if (count($q) >= self::MAX_PER_REPLY) return 'That is enough videos for one reply.';
         self::$queued[$phone] = [...$q, $id];
 
-        return ['title' => $r->title];
+        return $out;
     }
 
     /** After her text: the queued videos, in order. Returns how many went. */
@@ -177,6 +293,7 @@ class TutorialLibrary
             'url' => $data['url'], 'bytes' => (int) ($data['bytes'] ?? 0), 'source' => $data['source'],
             'format' => ($data['format'] ?? 'portrait') === 'landscape' ? 'landscape' : 'portrait',
             'seconds' => max(0, min(3600, (int) ($data['seconds'] ?? 0))),
+            'file_name' => $data['file_name'] ?? null,
             'active' => true, 'sent' => 0, 'created_at' => now(), 'updated_at' => now(),
         ];
         DB::table('tutorial_library')->insert($row);

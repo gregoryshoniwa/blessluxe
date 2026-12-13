@@ -6,7 +6,9 @@ Each folder here is one process flow: a written guide for the people who use it,
 | Flow | For | Folder |
 |---|---|---|
 | Forward a supplier's post → a draft to publish (Telegram and WhatsApp) | Staff, affiliates | [forward-to-draft](forward-to-draft/) |
-| How buying works — hold a size, pay safely, if a series doesn't fill, getting your order (9:16 for TikTok, Reels, WhatsApp) | Customers | [how-to-buy](how-to-buy/) |
+| How buying works — hold a size, pay safely, if a series doesn't fill, getting your order, ask LUXE, updates as it fills, the Telegram channel, single pieces, the Fitting Room, returns (9:16 for TikTok, Reels, WhatsApp) | Customers | [how-to-buy](how-to-buy/) |
+| Adverts — meet BLESSLUXE, the group-chat way vs ours, a series filling, see it on you (Fitting Room), LUXE at any hour (9:16) | Everyone | [adverts](adverts/) |
+| Answers — one question a video: what a series is, paying when you hold, a taken size, shipping, how long, accounts, Bees, tracking, is it safe, your sizes, another phone, a person; affiliates: earning, getting paid, the rules (9:16) | Customers, affiliates | [answers](answers/) |
 
 ## What is in a flow folder
 
@@ -47,6 +49,34 @@ render time, install size, licence and reusing the HTML these pictures are drawn
 library at `/admin/tutorials` with the question it answers and who it is for. LUXE then sends it
 when someone asks how that works. Videos are build output and are not kept in git.
 
+## The library: every video under one name, then YouTube and Facebook
+
+A journey with a `"library"` block (`title`, `about` — the question it answers, which LUXE reads —
+and `audience`: customers · affiliates · staff) is a library video. After rendering:
+
+    python3 docs/tutorials/catalogue.py
+
+copies the best render of each into `docs/tutorials/library/<journey>.mp4` (out of git) and writes
+`resources/tutorials/catalogue.json` (committed). At /admin/tutorials → Library, **Add many** takes
+the whole `library/` folder and fills every video in from its file name; then **Post all not on
+YouTube** (choose who can see them) and **Post all not on Facebook** put them up as Shorts and Reels,
+and LUXE gives their links on every channel.
+
+## An advert
+
+A flow with `"style": "advert"` ([adverts](adverts/)) is a social video with louder pictures, each
+one full screen and wiping up over the last: `kinetic` (a few big words that land with the voice,
+`*word*` in gold, on `ink`, `cream` or `gold`), `cards` (three cards fanning in), `split` (the
+group-chat way ✕ against ours ✓ — the WAY group buying works, never a named rival; its facts are
+`ShopKnowledge::versusGroupChats`) and `board` (a size board filling, then a stamp), `ask` (the question as a big bubble) and `numbered` (the answer as steps). `shop`, `chat`
+and `end` steps work as in a social video. Same commands:
+
+    python3 docs/tutorials/video.py docs/tutorials/adverts
+    sh docs/tutorials/animated/hyperframes/render.sh docs/tutorials/adverts group-chat-way portrait
+
+An advert is held to the same rules as everything else: no testimonial, no fake urgency or count,
+never "free shipping" or "money back", and the Fitting Room one says aloud that it is made with AI.
+
 ## A social video (TikTok, Reels)
 
 A flow with `"style": "social"` (like `how-to-buy`) is made to be posted: big captions of what is
@@ -54,7 +84,7 @@ said, each word lighting as it is spoken (most people watch with the sound off),
 seven words on the title card, an `end` card with the address, a quicker pace (`lead`, `tail`,
 `seconds`) and livelier music. Its steps may show the SHOP on a phone (`"type": "shop"`: a product,
 the fill meter, the size board with a size being tapped, a hold form, checkout lines, payment
-choices, a collection code, a toast) — drawn only by the animation, so such a flow has no still
+choices, a collection code, a photo upload, pieces to pick, the Fitting Room's mirror, a toast; a chat step can also EDIT a channel post in place with `"edit": true` and the same `"post"` name) — drawn only by the animation, so such a flow has no still
 pictures and `video.py` makes just its sound and timing:
 
     python3 docs/tutorials/video.py docs/tutorials/how-to-buy

@@ -634,6 +634,7 @@ Route::middleware('web')->prefix('admin')->group(function () {
         Route::get   ('/tutorial-library',       [\App\Http\Controllers\Api\Admin\AdminTutorialLibraryController::class, 'index']);
         Route::post  ('/tutorial-library',       [\App\Http\Controllers\Api\Admin\AdminTutorialLibraryController::class, 'store'])->middleware('throttle:20,1');
         Route::put   ('/tutorial-library/{id}',  [\App\Http\Controllers\Api\Admin\AdminTutorialLibraryController::class, 'update']);
+        Route::post  ('/tutorial-library/{id}/publish', [\App\Http\Controllers\Api\Admin\AdminTutorialLibraryController::class, 'publish'])->middleware('throttle:30,1');
         Route::delete('/tutorial-library/{id}',  [\App\Http\Controllers\Api\Admin\AdminTutorialLibraryController::class, 'destroy']);
         Route::get   ('/agents/youtube',           [\App\Http\Controllers\Api\Admin\AdminYouTubeController::class, 'show']);
         // Reading Google Analytics back for the War Room's IT team (a person signs in with Google).

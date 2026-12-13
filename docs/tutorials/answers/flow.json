@@ -1,0 +1,935 @@
+{
+ "title": "BLESSLUXE answers",
+ "about": "Quick answers to the questions people actually ask, one question a video, made for TikTok, YouTube Shorts and LUXE's tutorial library. Each opens with the question as a big bubble, answers it in big words and numbered steps, and ends on the address. Every rule here is one the code keeps (ShopKnowledge is the source); never a figure a setting can change (no fee amounts, no Bees rate), never 'free shipping' or 'money back', never a testimonial. When a rule changes, its line here changes in the same commit and the video is made again.",
+ "style": "advert",
+ "formats": [
+  "portrait"
+ ],
+ "note": "Illustration · example piece and names",
+ "voice": "Zephyr",
+ "lead": 0.15,
+ "tail": 0.35,
+ "seconds": 1.8,
+ "music_volume": 0.17,
+ "music": "a bright, warm, modern Afro-pop instrumental for short fashion explainer videos: light log drums, guitar plucks, soft claps and an upbeat groove, friendly and confident",
+ "journeys": [
+  {
+   "id": "what-is-a-series",
+   "who": "Answers",
+   "channel": "Series",
+   "library": {
+    "title": "What is a series?",
+    "about": "What a series (group buy) is and how it works: hold a size, it is confirmed, everyone pays, it is ordered together",
+    "audience": "customers"
+   },
+   "steps": [
+    {
+     "title": "What's a series?",
+     "say": "What's a series? Here it is in fifteen seconds.",
+     "picture": {
+      "type": "ask",
+      "text": "What's a series?"
+     }
+    },
+    {
+     "title": "One piece, every size",
+     "say": "One piece. One of every size. Each person takes one.",
+     "picture": {
+      "type": "kinetic",
+      "bg": "ink",
+      "lines": [
+       "One piece.",
+       "*Every size.*",
+       "One each."
+      ]
+     }
+    },
+    {
+     "title": "How it goes",
+     "say": "You hold your size, for nothing. When every size is held, we confirm it with the supplier. Then everyone pays, and it's ordered together.",
+     "picture": {
+      "type": "numbered",
+      "title": null,
+      "items": [
+       "Hold your size — nothing to pay",
+       "Every size gets held",
+       "We confirm with the supplier",
+       "Everyone pays · it's ordered together"
+      ]
+     }
+    },
+    {
+     "title": "Why",
+     "say": "Ordering together is why the series price is lower.",
+     "picture": {
+      "type": "kinetic",
+      "bg": "gold",
+      "lines": [
+       "Ordered together.",
+       "*Lower price.*"
+      ]
+     }
+    },
+    {
+     "title": "Find a series.",
+     "do": "blessluxe.com/shop/series",
+     "say": "Find one at BLESSLUXE dot com.",
+     "picture": {
+      "type": "end"
+     }
+    }
+   ]
+  },
+  {
+   "id": "do-i-pay-now",
+   "who": "Answers",
+   "channel": "Series",
+   "library": {
+    "title": "Do I pay when I hold a size?",
+    "about": "Whether holding a size in a series costs anything, and when and how long you have to pay",
+    "audience": "customers"
+   },
+   "steps": [
+    {
+     "title": "Pay now?",
+     "say": "Do I pay when I hold a size?",
+     "picture": {
+      "type": "ask",
+      "text": "Do I pay when I hold a size?"
+     }
+    },
+    {
+     "title": "No",
+     "say": "No. Holding a size costs nothing.",
+     "picture": {
+      "type": "kinetic",
+      "bg": "ink",
+      "lines": [
+       "*No.*",
+       "Holding is free."
+      ]
+     }
+    },
+    {
+     "title": "When you pay",
+     "say": "You pay only after every size is held and the supplier has confirmed it. Then you get your link, and you have forty-eight hours.",
+     "picture": {
+      "type": "numbered",
+      "title": null,
+      "items": [
+       "You hold — nothing to pay",
+       "Every size is held",
+       "The supplier confirms",
+       "Your link arrives · 48 hours to pay"
+      ]
+     }
+    },
+    {
+     "title": "Nothing lost",
+     "say": "And if the supplier no longer has it, the series closes, and nobody has paid a thing.",
+     "picture": {
+      "type": "kinetic",
+      "bg": "cream",
+      "lines": [
+       "Not available?",
+       "*Nobody* has paid."
+      ]
+     }
+    },
+    {
+     "title": "Hold first. Pay last.",
+     "do": "blessluxe.com/shop/series",
+     "say": "Hold first, pay last. BLESSLUXE dot com.",
+     "picture": {
+      "type": "end"
+     }
+    }
+   ]
+  },
+  {
+   "id": "size-taken",
+   "who": "Answers",
+   "channel": "Series",
+   "library": {
+    "title": "My size is already taken",
+    "about": "What to do when the size you want in a series is taken: hold it in the next run of the same piece",
+    "audience": "customers"
+   },
+   "steps": [
+    {
+     "title": "Taken?",
+     "say": "Your size is already taken?",
+     "picture": {
+      "type": "ask",
+      "text": "My size is taken 😩"
+     }
+    },
+    {
+     "title": "Tap it",
+     "say": "Tap the taken size anyway. It's held for you in the next run of the same series.",
+     "picture": {
+      "type": "shop",
+      "page": "Linen Suit · series",
+      "product": {
+       "title": "Linen Suit",
+       "price": "$58",
+       "note": "Hold your size"
+      },
+      "sizes": [
+       {
+        "size": "44",
+        "state": "held",
+        "who": "RM"
+       },
+       {
+        "size": "46",
+        "state": "held",
+        "who": "TC",
+        "tap": true,
+        "becomes": "chosen",
+        "becomes_label": "Next run"
+       },
+       {
+        "size": "48",
+        "state": "open"
+       },
+       {
+        "size": "50",
+        "state": "open"
+       }
+      ],
+      "banner": {
+       "text": "Size 46 is yours in run 2",
+       "tone": "green",
+       "at": 0.8
+      }
+     }
+    },
+    {
+     "title": "Same piece",
+     "say": "Same piece. Same price. The next run opens by itself.",
+     "picture": {
+      "type": "kinetic",
+      "bg": "gold",
+      "lines": [
+       "Same piece.",
+       "*Same price.*",
+       "Next run."
+      ]
+     }
+    },
+    {
+     "title": "Your place",
+     "say": "And the page tells you where you are in line.",
+     "picture": {
+      "type": "kinetic",
+      "bg": "ink",
+      "lines": [
+       "You're *number 2*",
+       "in line for 46."
+      ]
+     }
+    },
+    {
+     "title": "Never turned away.",
+     "do": "blessluxe.com/shop/series",
+     "say": "Find your size at BLESSLUXE dot com.",
+     "picture": {
+      "type": "end"
+     }
+    }
+   ]
+  },
+  {
+   "id": "shipping",
+   "who": "Answers",
+   "channel": "Shipping",
+   "library": {
+    "title": "How does shipping work?",
+    "about": "How shipping is charged: nothing for pieces in Zimbabwe, added at checkout for imports with a weight, or paid on collection",
+    "audience": "customers"
+   },
+   "steps": [
+    {
+     "title": "Shipping?",
+     "say": "How much is shipping?",
+     "picture": {
+      "type": "ask",
+      "text": "How much is shipping?"
+     }
+    },
+    {
+     "title": "Three answers",
+     "say": "There are three answers, and every piece says which. Already in Zimbabwe: nothing to pay. Imported: the amount is added at checkout. Or, for some, it's paid when you collect.",
+     "picture": {
+      "type": "cards",
+      "items": [
+       "In Zimbabwe",
+       "Added at checkout",
+       "Paid on collection"
+      ],
+      "subs": [
+       "Nothing to pay",
+       "Shown before you pay",
+       "For some imports"
+      ]
+     }
+    },
+    {
+     "title": "Price",
+     "say": "The price you see is the piece. Shipping is its own line.",
+     "picture": {
+      "type": "kinetic",
+      "bg": "ink",
+      "lines": [
+       "The price is",
+       "the *piece*.",
+       "Shipping is its *own line*."
+      ]
+     }
+    },
+    {
+     "title": "Every piece says which.",
+     "do": "blessluxe.com",
+     "say": "Every piece says which. BLESSLUXE dot com.",
+     "picture": {
+      "type": "end"
+     }
+    }
+   ]
+  },
+  {
+   "id": "how-long",
+   "who": "Answers",
+   "channel": "Delivery",
+   "library": {
+    "title": "How long does it take?",
+    "about": "How long pieces take: in Zimbabwe ready in a day, imported about 7 days, a series once every size is paid",
+    "audience": "customers"
+   },
+   "steps": [
+    {
+     "title": "How long?",
+     "say": "How long does it take to get my piece?",
+     "picture": {
+      "type": "ask",
+      "text": "How long does it take?"
+     }
+    },
+    {
+     "title": "It depends",
+     "say": "It depends on the piece. In Zimbabwe: ready in a day. Imported: about seven days. A series is ordered once every size is paid, then it travels like any import.",
+     "picture": {
+      "type": "cards",
+      "items": [
+       "In Zimbabwe",
+       "Imported",
+       "Series"
+      ],
+      "subs": [
+       "Ready in a day",
+       "About 7 days",
+       "Once every size is paid"
+      ]
+     }
+    },
+    {
+     "title": "Told",
+     "say": "And you're told when it's ready.",
+     "picture": {
+      "type": "kinetic",
+      "bg": "gold",
+      "lines": [
+       "We *tell you*",
+       "when it's ready."
+      ]
+     }
+    },
+    {
+     "title": "Every piece says how long.",
+     "do": "blessluxe.com",
+     "say": "Every piece says how long. BLESSLUXE dot com.",
+     "picture": {
+      "type": "end"
+     }
+    }
+   ]
+  },
+  {
+   "id": "no-account",
+   "who": "Answers",
+   "channel": "Accounts",
+   "library": {
+    "title": "Do I need an account?",
+    "about": "Whether you need an account to buy or hold a size, and what a free account adds",
+    "audience": "customers"
+   },
+   "steps": [
+    {
+     "title": "Account?",
+     "say": "Do I need an account to buy?",
+     "picture": {
+      "type": "ask",
+      "text": "Do I need an account?"
+     }
+    },
+    {
+     "title": "No",
+     "say": "No. Hold a size with just a name, a phone and an email. Or buy a piece as a guest.",
+     "picture": {
+      "type": "kinetic",
+      "bg": "ink",
+      "lines": [
+       "*No.*",
+       "A name, a phone,",
+       "an email."
+      ]
+     }
+    },
+    {
+     "title": "What it adds",
+     "say": "A free account adds Bees on your orders, all your orders in one place, saved addresses, and a wishlist.",
+     "picture": {
+      "type": "numbered",
+      "title": "A free account adds",
+      "items": [
+       "Bees on your orders",
+       "Every order in one place",
+       "Saved addresses",
+       "A wishlist"
+      ]
+     }
+    },
+    {
+     "title": "Your choice.",
+     "do": "blessluxe.com/account/signup",
+     "say": "It's up to you. BLESSLUXE dot com.",
+     "picture": {
+      "type": "end"
+     }
+    }
+   ]
+  },
+  {
+   "id": "bees",
+   "who": "Answers",
+   "channel": "Bees",
+   "library": {
+    "title": "What are Bees?",
+    "about": "What Bees (loyalty points) are, how you earn them and how you spend them",
+    "audience": "customers"
+   },
+   "steps": [
+    {
+     "title": "Bees?",
+     "say": "What are Bees?",
+     "picture": {
+      "type": "ask",
+      "text": "What are Bees? 🐝"
+     }
+    },
+    {
+     "title": "Points",
+     "say": "Bees are our points, for account holders.",
+     "picture": {
+      "type": "kinetic",
+      "bg": "gold",
+      "lines": [
+       "Bees are",
+       "*our points*."
+      ]
+     }
+    },
+    {
+     "title": "Earn and spend",
+     "say": "You earn them when an order is paid, and a few more for rating or reviewing a piece. You spend them at the checkout.",
+     "picture": {
+      "type": "numbered",
+      "title": null,
+      "items": [
+       "Earn them when an order is paid",
+       "A few more for a rating or a review",
+       "Spend them at the checkout"
+      ]
+     }
+    },
+    {
+     "title": "Not money",
+     "say": "They can't be bought, and can't be cashed out. They're just for shopping here.",
+     "picture": {
+      "type": "kinetic",
+      "bg": "ink",
+      "lines": [
+       "Never bought.",
+       "*Never cashed out.*"
+      ]
+     }
+    },
+    {
+     "title": "Earn as you shop.",
+     "do": "blessluxe.com/account/signup",
+     "say": "Open a free account at BLESSLUXE dot com.",
+     "picture": {
+      "type": "end"
+     }
+    }
+   ]
+  },
+  {
+   "id": "track",
+   "who": "Answers",
+   "channel": "Tracking",
+   "library": {
+    "title": "Where is my order?",
+    "about": "How to follow an order: the tracking code at blessluxe.com/track, or your account's orders",
+    "audience": "customers"
+   },
+   "steps": [
+    {
+     "title": "Where is it?",
+     "say": "Where's my order?",
+     "picture": {
+      "type": "ask",
+      "text": "Where's my order? 📦"
+     }
+    },
+    {
+     "title": "Your code",
+     "say": "Your tracking code is on your receipt and your order page.",
+     "picture": {
+      "type": "shop",
+      "page": "Your order",
+      "code": {
+       "label": "Tracking code",
+       "value": "BLX-7Q2K9",
+       "at": 0.5
+      }
+     }
+    },
+    {
+     "title": "Track",
+     "say": "Put it in at BLESSLUXE dot com slash track, and follow it all the way.",
+     "picture": {
+      "type": "kinetic",
+      "bg": "ink",
+      "lines": [
+       "*blessluxe.com/track*"
+      ]
+     }
+    },
+    {
+     "title": "Or ask",
+     "say": "Or send LUXE your order number on WhatsApp, from the phone you ordered with.",
+     "picture": {
+      "type": "kinetic",
+      "bg": "cream",
+      "lines": [
+       "Or ask *LUXE*",
+       "on WhatsApp."
+      ]
+     }
+    },
+    {
+     "title": "Follow every order.",
+     "do": "blessluxe.com/track",
+     "say": "Follow it at BLESSLUXE dot com slash track.",
+     "picture": {
+      "type": "end"
+     }
+    }
+   ]
+  },
+  {
+   "id": "is-it-safe",
+   "who": "Answers",
+   "channel": "Trust",
+   "library": {
+    "title": "Is BLESSLUXE safe to buy from?",
+    "about": "Why it is safe to buy from BLESSLUXE: pay the checkout never a person, hold first pay last, tracking, returns",
+    "audience": "customers"
+   },
+   "steps": [
+    {
+     "title": "Safe?",
+     "say": "Is BLESSLUXE safe to buy from? Fair question.",
+     "picture": {
+      "type": "ask",
+      "text": "Is it safe to buy here?"
+     }
+    },
+    {
+     "title": "Why",
+     "say": "You pay the shop's checkout, never a person. Holding a size costs nothing. Every order has tracking. And ordinary orders can be returned within thirty days.",
+     "picture": {
+      "type": "numbered",
+      "title": null,
+      "items": [
+       "Pay the checkout — never a person",
+       "Holding a size costs nothing",
+       "Every order can be tracked",
+       "Returns on ordinary orders"
+      ]
+     }
+    },
+    {
+     "title": "Try it",
+     "say": "Don't take our word for it. Hold a size. It costs nothing.",
+     "picture": {
+      "type": "kinetic",
+      "bg": "gold",
+      "lines": [
+       "Don't take",
+       "our word.",
+       "*Hold a size.*"
+      ]
+     }
+    },
+    {
+     "title": "See for yourself.",
+     "do": "blessluxe.com",
+     "say": "See for yourself. BLESSLUXE dot com.",
+     "picture": {
+      "type": "end"
+     }
+    }
+   ]
+  },
+  {
+   "id": "my-sizes",
+   "who": "Answers",
+   "channel": "Series",
+   "library": {
+    "title": "Where can I see the sizes I'm holding?",
+    "about": "Where to see every size you are holding and what happens next: the wishlist page (the heart)",
+    "audience": "customers"
+   },
+   "steps": [
+    {
+     "title": "Where?",
+     "say": "Where can I see the sizes I'm holding?",
+     "picture": {
+      "type": "ask",
+      "text": "Where are my sizes?"
+     }
+    },
+    {
+     "title": "The heart",
+     "say": "Tap the heart at the top. Every size you're holding is there, with what happens next.",
+     "picture": {
+      "type": "shop",
+      "page": "Wishlist",
+      "lines": [
+       [
+        "Linen Suit · 46",
+        "Holding"
+       ],
+       [
+        "Wrap Dress · M",
+        "Pay by Fri"
+       ],
+       [
+        "Blazer · 44",
+        "Checking"
+       ]
+      ],
+      "toast": "Sizes to pay for come first"
+     }
+    },
+    {
+     "title": "What it says",
+     "say": "Holding, being checked, time to pay, or paid. Sizes to pay for come first.",
+     "picture": {
+      "type": "kinetic",
+      "bg": "ink",
+      "lines": [
+       "Holding.",
+       "Checking.",
+       "*Time to pay.*"
+      ]
+     }
+    },
+    {
+     "title": "All in one place.",
+     "do": "blessluxe.com/wishlist",
+     "say": "All in one place. BLESSLUXE dot com.",
+     "picture": {
+      "type": "end"
+     }
+    }
+   ]
+  },
+  {
+   "id": "other-phone",
+   "who": "Answers",
+   "channel": "Series",
+   "library": {
+    "title": "Can I pay from another phone?",
+    "about": "How a guest pays for a held size from another phone or computer: the link in their email",
+    "audience": "customers"
+   },
+   "steps": [
+    {
+     "title": "Another phone?",
+     "say": "Held a size on one phone, and want to pay on another?",
+     "picture": {
+      "type": "ask",
+      "text": "Can I pay on another phone?"
+     }
+    },
+    {
+     "title": "Your link",
+     "say": "Open the link in your email. It opens your sizes, on any phone or computer.",
+     "picture": {
+      "type": "kinetic",
+      "bg": "cream",
+      "lines": [
+       "The link in",
+       "*your email*.",
+       "Any phone."
+      ]
+     }
+    },
+    {
+     "title": "Only yours",
+     "say": "It only opens your own sizes.",
+     "picture": {
+      "type": "kinetic",
+      "bg": "ink",
+      "lines": [
+       "Only *your* sizes."
+      ]
+     }
+    },
+    {
+     "title": "Pay from anywhere.",
+     "do": "blessluxe.com",
+     "say": "Easy. BLESSLUXE dot com.",
+     "picture": {
+      "type": "end"
+     }
+    }
+   ]
+  },
+  {
+   "id": "talk-to-a-person",
+   "who": "Answers",
+   "channel": "WhatsApp",
+   "library": {
+    "title": "Can I talk to a person?",
+    "about": "How to reach a person from the team on WhatsApp",
+    "audience": "customers"
+   },
+   "steps": [
+    {
+     "title": "A person?",
+     "say": "Rather talk to a real person?",
+     "picture": {
+      "type": "ask",
+      "text": "Can I talk to a person?"
+     }
+    },
+    {
+     "title": "Just ask",
+     "say": "Just ask on WhatsApp. LUXE, our AI, passes you to the team.",
+     "picture": {
+      "type": "chat",
+      "app": "whatsapp",
+      "name": "BLESSLUXE",
+      "sub": "business account",
+      "messages": [
+       {
+        "from": "me",
+        "text": "Can I talk to a person please?"
+       },
+       {
+        "text": "Of course — I've asked someone from the team to pick this up 🙏",
+        "highlight": true
+       }
+      ]
+     }
+    },
+    {
+     "title": "LUXE",
+     "say": "Until then, LUXE answers straight away, any hour.",
+     "picture": {
+      "type": "kinetic",
+      "bg": "gold",
+      "lines": [
+       "LUXE answers",
+       "*any hour*."
+      ]
+     }
+    },
+    {
+     "title": "Message us.",
+     "do": "blessluxe.com",
+     "say": "Message BLESSLUXE on WhatsApp.",
+     "picture": {
+      "type": "end"
+     }
+    }
+   ]
+  },
+  {
+   "id": "affiliate-earn",
+   "who": "Affiliates",
+   "channel": "Affiliates",
+   "library": {
+    "title": "How do I earn as a BLESSLUXE affiliate?",
+    "about": "How the affiliate programme works: apply, share your shop link, earn a share of the profit plus your own markup",
+    "audience": "affiliates"
+   },
+   "steps": [
+    {
+     "title": "Earn?",
+     "say": "Can you earn with BLESSLUXE? Yes.",
+     "picture": {
+      "type": "ask",
+      "text": "Can I earn with BLESSLUXE?"
+     }
+    },
+    {
+     "title": "How",
+     "say": "Apply in one step. Share your own shop link. Earn a share of the profit on what sells, plus all of any markup you add.",
+     "picture": {
+      "type": "numbered",
+      "title": null,
+      "items": [
+       "Apply — one step",
+       "Share your own shop link",
+       "A share of the profit on what sells",
+       "Plus all of your own markup"
+      ]
+     }
+    },
+    {
+     "title": "Review",
+     "say": "We review applications within two working days.",
+     "picture": {
+      "type": "kinetic",
+      "bg": "ink",
+      "lines": [
+       "Reviewed within",
+       "*two working days*."
+      ]
+     }
+    },
+    {
+     "title": "Apply today.",
+     "do": "blessluxe.com/affiliate",
+     "say": "Apply at BLESSLUXE dot com slash affiliate.",
+     "picture": {
+      "type": "end"
+     }
+    }
+   ]
+  },
+  {
+   "id": "affiliate-paid",
+   "who": "Affiliates",
+   "channel": "Affiliates",
+   "library": {
+    "title": "How do affiliates get paid?",
+    "about": "How affiliate payouts work: the Getting paid tab, bank or EcoCash, an address and ID checked once",
+    "audience": "affiliates"
+   },
+   "steps": [
+    {
+     "title": "Paid?",
+     "say": "How do affiliates get paid?",
+     "picture": {
+      "type": "ask",
+      "text": "How do I get paid?"
+     }
+    },
+    {
+     "title": "Getting paid",
+     "say": "In your dashboard, open Getting paid. Add a bank account or EcoCash number, an address, and a copy of your ID.",
+     "picture": {
+      "type": "numbered",
+      "title": "Getting paid tab",
+      "items": [
+       "A bank account or EcoCash",
+       "An address",
+       "A copy of your ID"
+      ]
+     }
+    },
+    {
+     "title": "Checked",
+     "say": "We check it once. Payouts start after that, less the bank or EcoCash charge.",
+     "picture": {
+      "type": "kinetic",
+      "bg": "gold",
+      "lines": [
+       "Checked *once*.",
+       "Then payouts."
+      ]
+     }
+    },
+    {
+     "title": "Get set up.",
+     "do": "blessluxe.com/affiliate",
+     "say": "Set it up in your dashboard.",
+     "picture": {
+      "type": "end"
+     }
+    }
+   ]
+  },
+  {
+   "id": "affiliate-rules",
+   "who": "Affiliates",
+   "channel": "Affiliates",
+   "library": {
+    "title": "The affiliate rules",
+    "about": "The affiliate guidelines in short: disclose, say only what the shop says, no spam or fake reviews, never pose as BLESSLUXE",
+    "audience": "affiliates"
+   },
+   "steps": [
+    {
+     "title": "Rules",
+     "say": "The affiliate rules, in twenty seconds.",
+     "picture": {
+      "type": "ask",
+      "text": "What are the rules?"
+     }
+    },
+    {
+     "title": "Four",
+     "say": "Say you earn from the link. Say only what the shop says. No spam, and no fake reviews. And never pose as BLESSLUXE.",
+     "picture": {
+      "type": "numbered",
+      "title": null,
+      "items": [
+       "Say you earn from the link",
+       "Say only what the shop says",
+       "No spam · no fake reviews",
+       "Never pose as BLESSLUXE"
+      ]
+     }
+    },
+    {
+     "title": "Own orders",
+     "say": "Your own orders don't earn a share.",
+     "picture": {
+      "type": "kinetic",
+      "bg": "ink",
+      "lines": [
+       "Your own orders:",
+       "*no share*."
+      ]
+     }
+    },
+    {
+     "title": "Read the guide.",
+     "do": "blessluxe.com/affiliate/guidelines",
+     "say": "The full guide is at BLESSLUXE dot com.",
+     "picture": {
+      "type": "end"
+     }
+    }
+   ]
+  }
+ ]
+}

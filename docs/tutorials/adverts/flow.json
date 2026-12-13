@@ -1,0 +1,422 @@
+{
+  "title": "BLESSLUXE adverts",
+  "about": "Short, bold vertical adverts for TikTok, Reels and Facebook: big words that land with the voice, a side-by-side of the group-chat way and ours, a size board filling. Every claim is one the code keeps (ShopKnowledge::versusGroupChats is the source for the comparison): never a named rival, never a testimonial, never fake urgency, never 'free shipping' or 'money back', and the Fitting Room advert says aloud that it is made with AI. When a rule changes, its line here changes in the same commit.",
+  "style": "advert",
+  "formats": [
+    "portrait"
+  ],
+  "note": "Illustration · example piece and names",
+  "voice": "Zephyr",
+  "lead": 0.15,
+  "tail": 0.3,
+  "seconds": 1.8,
+  "music_volume": 0.2,
+  "music": "an energetic, stylish amapiano-inspired instrumental for a fashion advert: punchy log drums, crisp shakers, warm piano chords and a confident groove from the first second, polished and modern",
+  "journeys": [
+    {
+      "id": "meet-blessluxe",
+      "who": "Advert",
+      "channel": "Brand",
+      "steps": [
+        {
+          "title": "This is BLESSLUXE",
+          "say": "Okay, look. This is BLESSLUXE.",
+          "picture": {
+            "type": "kinetic",
+            "bg": "ink",
+            "lines": [
+              "This is",
+              "*BLESSLUXE*."
+            ]
+          }
+        },
+        {
+          "title": "For everyone",
+          "say": "Fashion for women, men and children, right here in Zimbabwe.",
+          "picture": {
+            "type": "kinetic",
+            "bg": "cream",
+            "lines": [
+              "Fashion for",
+              "*women*, *men*",
+              "and *children*."
+            ]
+          }
+        },
+        {
+          "title": "Here now, or brought in",
+          "say": "Pieces already here, ready now. And pieces brought in for you, in about seven days.",
+          "picture": {
+            "type": "cards",
+            "items": [
+              "In Zimbabwe",
+              "Imported",
+              "Series"
+            ],
+            "subs": [
+              "Available now",
+              "About 7 days",
+              "Hold your size"
+            ]
+          }
+        },
+        {
+          "title": "Hold first",
+          "say": "Join a series: hold your size for nothing, and pay only once it's confirmed.",
+          "picture": {
+            "type": "kinetic",
+            "bg": "gold",
+            "lines": [
+              "Hold your size.",
+              "*Pay last.*"
+            ]
+          }
+        },
+        {
+          "title": "Pay the shop",
+          "say": "And you pay the shop, at the checkout. Never a person in a chat.",
+          "picture": {
+            "type": "kinetic",
+            "bg": "ink",
+            "lines": [
+              "Pay the *shop*.",
+              "Never a *person*."
+            ]
+          }
+        },
+        {
+          "title": "Welcome to BLESSLUXE.",
+          "do": "blessluxe.com",
+          "say": "Welcome to BLESSLUXE dot com.",
+          "picture": {
+            "type": "end"
+          }
+        }
+      ],
+      "library": {
+        "title": "This is BLESSLUXE",
+        "about": "What BLESSLUXE is: fashion for women, men and children in Zimbabwe, single pieces and series",
+        "audience": "customers"
+      }
+    },
+    {
+      "id": "group-chat-way",
+      "who": "Advert",
+      "channel": "Series",
+      "steps": [
+        {
+          "title": "Group chat?",
+          "say": "Still buying series in a group chat?",
+          "picture": {
+            "type": "kinetic",
+            "bg": "ink",
+            "lines": [
+              "Still buying series",
+              "in a *group chat*?"
+            ]
+          }
+        },
+        {
+          "title": "Two ways",
+          "say": "The usual way: you pay someone first, keep asking if it's full, and wait. Our way: hold your size for nothing, see every size, and pay the shop only once it's confirmed.",
+          "picture": {
+            "type": "split",
+            "left": {
+              "title": "The group-chat way",
+              "items": [
+                "Pay a person first",
+                "Ask “is it full yet?”",
+                "Wait, and hope"
+              ]
+            },
+            "right": {
+              "title": "The BLESSLUXE way",
+              "items": [
+                "Hold your size — nothing to pay",
+                "See every size: open, held, paid",
+                "Pay the shop, once it's confirmed"
+              ]
+            }
+          }
+        },
+        {
+          "title": "Nobody pays early",
+          "say": "Nobody pays until every size is taken and the supplier has confirmed it.",
+          "picture": {
+            "type": "kinetic",
+            "bg": "gold",
+            "lines": [
+              "Nobody pays",
+              "until it's *confirmed*."
+            ]
+          }
+        },
+        {
+          "title": "If it falls through",
+          "say": "And if a confirmed series still falls through, what you paid comes back as BLESSLUXE credit, or a voucher.",
+          "picture": {
+            "type": "kinetic",
+            "bg": "cream",
+            "lines": [
+              "Falls through?",
+              "It comes back as",
+              "*credit or a voucher*."
+            ]
+          }
+        },
+        {
+          "title": "A better way to buy a series.",
+          "do": "blessluxe.com/shop/series",
+          "say": "The way you already buy, just done better. BLESSLUXE dot com.",
+          "picture": {
+            "type": "end"
+          }
+        }
+      ],
+      "library": {
+        "title": "BLESSLUXE vs buying in a group chat",
+        "about": "How buying a series at BLESSLUXE differs from buying in a WhatsApp group chat",
+        "audience": "customers"
+      }
+    },
+    {
+      "id": "it-filled",
+      "who": "Advert",
+      "channel": "Series",
+      "steps": [
+        {
+          "title": "Four sizes",
+          "say": "Four sizes. Four people.",
+          "picture": {
+            "type": "kinetic",
+            "bg": "ink",
+            "lines": [
+              "Four sizes.",
+              "*Four people.*"
+            ]
+          }
+        },
+        {
+          "title": "It fills",
+          "say": "Forty-four, held. Forty-six, held. Forty-eight, held. Fifty, held. It's full.",
+          "picture": {
+            "type": "board",
+            "sizes": [
+              [
+                "44",
+                "RM"
+              ],
+              [
+                "46",
+                "TC"
+              ],
+              [
+                "48",
+                "PN"
+              ],
+              [
+                "50",
+                "KD"
+              ]
+            ],
+            "stamp": "Full"
+          }
+        },
+        {
+          "title": "Confirm, then pay",
+          "say": "We confirm it with the supplier. Then everyone pays, at the checkout.",
+          "picture": {
+            "type": "kinetic",
+            "bg": "gold",
+            "lines": [
+              "We *confirm*.",
+              "Then you *pay*."
+            ]
+          }
+        },
+        {
+          "title": "Next run",
+          "say": "Missed it? Your size can go into the next run of the same piece.",
+          "picture": {
+            "type": "kinetic",
+            "bg": "cream",
+            "lines": [
+              "Missed it?",
+              "Hold your size in",
+              "the *next run*."
+            ]
+          }
+        },
+        {
+          "title": "Find your series.",
+          "do": "blessluxe.com/shop/series",
+          "say": "Find your series at BLESSLUXE dot com.",
+          "picture": {
+            "type": "end"
+          }
+        }
+      ],
+      "library": {
+        "title": "How a series fills",
+        "about": "How a series fills size by size, is confirmed, then paid, and what to do if you missed it",
+        "audience": "customers"
+      }
+    },
+    {
+      "id": "see-it-on-you",
+      "who": "Advert",
+      "channel": "Fitting Room",
+      "steps": [
+        {
+          "title": "Will it suit me?",
+          "say": "Will it suit me? Stop guessing.",
+          "picture": {
+            "type": "kinetic",
+            "bg": "ink",
+            "lines": [
+              "Will it",
+              "*suit me*?"
+            ]
+          }
+        },
+        {
+          "title": "Pick your pieces",
+          "say": "Add a photo of yourself, just you, eighteen or over, and pick up to three pieces.",
+          "picture": {
+            "type": "shop",
+            "page": "Pieces to try on",
+            "picks": [
+              {
+                "label": "Linen Suit",
+                "tap": true
+              },
+              {
+                "label": "Wrap Dress",
+                "tap": true
+              },
+              {
+                "label": "Silk Scarf"
+              },
+              {
+                "label": "Blazer"
+              },
+              {
+                "label": "Trousers"
+              },
+              {
+                "label": "Heels"
+              }
+            ],
+            "button": {
+              "label": "Fit",
+              "gold": true,
+              "tap": true,
+              "tap_at": 0.85
+            }
+          }
+        },
+        {
+          "title": "See them on you",
+          "say": "In about a minute, see them on you. Made with AI: a preview, not a photograph.",
+          "picture": {
+            "type": "shop",
+            "page": "Your fittings",
+            "mirror": {
+              "label": "Fitted with AI"
+            }
+          }
+        },
+        {
+          "title": "Try it on",
+          "say": "Try it on. Then decide.",
+          "picture": {
+            "type": "kinetic",
+            "bg": "gold",
+            "lines": [
+              "Try it on.",
+              "*Then decide.*"
+            ]
+          }
+        },
+        {
+          "title": "The Fitting Room.",
+          "do": "blessluxe.com/fitting-room",
+          "say": "The Fitting Room, at BLESSLUXE dot com.",
+          "picture": {
+            "type": "end"
+          }
+        }
+      ],
+      "library": {
+        "title": "See it on you — the Fitting Room",
+        "about": "Whether a piece will suit you: try it on your own photo in the Fitting Room, made with AI",
+        "audience": "customers"
+      }
+    },
+    {
+      "id": "luxe-any-hour",
+      "who": "Advert",
+      "channel": "WhatsApp",
+      "steps": [
+        {
+          "title": "Midnight question",
+          "say": "Got a question at midnight?",
+          "picture": {
+            "type": "kinetic",
+            "bg": "ink",
+            "lines": [
+              "A question",
+              "at *midnight*?"
+            ]
+          }
+        },
+        {
+          "title": "Ask LUXE",
+          "say": "Ask LUXE on WhatsApp. She answers at any hour, finds the pieces, and sends you the links.",
+          "picture": {
+            "type": "chat",
+            "app": "whatsapp",
+            "name": "BLESSLUXE",
+            "sub": "business account",
+            "messages": [
+              {
+                "from": "me",
+                "text": "Is size 46 still open?"
+              },
+              {
+                "text": "Yes — size 46 is open right now 🙌 Holding it costs nothing:\nblessluxe.com/shop/series/…",
+                "highlight": true
+              }
+            ]
+          }
+        },
+        {
+          "title": "She's an AI",
+          "say": "She's an AI, and she'll tell you so. Want a person? Just ask.",
+          "picture": {
+            "type": "kinetic",
+            "bg": "cream",
+            "lines": [
+              "She's an *AI*.",
+              "Want a person?",
+              "*Just ask.*"
+            ]
+          }
+        },
+        {
+          "title": "Ask LUXE.",
+          "do": "blessluxe.com",
+          "say": "Message BLESSLUXE on WhatsApp.",
+          "picture": {
+            "type": "end"
+          }
+        }
+      ],
+      "library": {
+        "title": "LUXE answers any hour",
+        "about": "Asking questions at any hour on WhatsApp, and how to reach a person",
+        "audience": "customers"
+      }
+    }
+  ]
+}

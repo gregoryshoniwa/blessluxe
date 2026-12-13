@@ -13,8 +13,12 @@ class AdminTutorialLibraryController extends Controller
     /** GET /api/admin/tutorial-library */
     public function index()
     {
+        $yt = \App\Services\Agents\YouTube::connection();
+
         return ['items' => TutorialLibrary::all(), 'audiences' => TutorialLibrary::AUDIENCES, 'max_bytes' => TutorialLibrary::MAX_BYTES,
-            'whatsapp' => \App\Services\WhatsApp::configured()];
+            'whatsapp' => \App\Services\WhatsApp::configured(), 'catalogue' => TutorialLibrary::catalogue(),
+            'youtube' => ['connected' => $yt['connected'], 'name' => $yt['name'], 'error' => $yt['error'], 'privacy' => \App\Services\Agents\YouTube::PRIVACY],
+            'facebook' => ['connected' => \App\Services\Agents\Publisher::configured()]];
     }
 
     /** POST /api/admin/tutorial-library — an MP4 (file) or a finished AI tutorial (tutorial_video_id). */
@@ -46,9 +50,29 @@ class AdminTutorialLibraryController extends Controller
             'about'    => ['sometimes', 'string', 'min:10', 'max:300'],
             'audience' => ['sometimes', Rule::in(array_keys(TutorialLibrary::AUDIENCES))],
             'active'   => ['sometimes', 'boolean'],
+            'youtube_url'  => ['sometimes', 'nullable', 'string', 'max:200'],
+            'facebook_url' => ['sometimes', 'nullable', 'string', 'max:300'],
         ]);
+        foreach (['youtube', 'facebook'] as $p) {
+            if (filled($data[$p . '_url'] ?? null) && ! TutorialLibrary::cleanLink($p, $data[$p . '_url'])) {
+                return response()->json(['error' => 'That is not a ' . TutorialLibrary::PLATFORMS[$p] . ' video link.'], 422);
+            }
+        }
         $r = TutorialLibrary::update($id, $data);
         if (! $r) abort(404);
+
+        return ['item' => $r];
+    }
+
+    /** POST /api/admin/tutorial-library/{id}/publish — {platform: youtube|facebook, privacy (YouTube: chosen by the person)} */
+    public function publish(Request $request, string $id)
+    {
+        $data = $request->validate([
+            'platform' => ['required', Rule::in(array_keys(TutorialLibrary::PLATFORMS))],
+            'privacy'  => ['nullable', 'string', 'max:20'],
+        ]);
+        $r = TutorialLibrary::publish($id, $data['platform'], (string) ($data['privacy'] ?? ''));
+        if (is_string($r)) return response()->json(['error' => $r], 422);
 
         return ['item' => $r];
     }

@@ -1,8 +1,10 @@
 {
   "title": "How buying from BLESSLUXE works",
-  "about": "Short vertical videos for TikTok, Reels and WhatsApp that answer what a stranger asks before buying a series: how holding a size works, how paying is safe, what happens if a series doesn't fill, and how the order reaches you. Every rule said here is one the code keeps — when a rule changes, its line here changes in the same commit.",
+  "about": "Short vertical videos for TikTok, Reels and WhatsApp that answer what a stranger asks before buying: holding a size, paying safely, a series that doesn't fill, getting the order, LUXE on WhatsApp, updates as a series fills, the Telegram channel, single pieces, the Fitting Room and returns. Every rule said here is one the code keeps — when a rule changes, its line here changes in the same commit.",
   "style": "social",
-  "formats": ["portrait"],
+  "formats": [
+    "portrait"
+  ],
   "note": "Illustration · example piece and names",
   "lead": 0.25,
   "tail": 0.45,
@@ -19,22 +21,56 @@
           "title": "Hold a size. Pay nothing yet.",
           "do": "How a BLESSLUXE series works",
           "say": "Want a piece from a series, but you don't want to send money to a stranger first? Watch this.",
-          "picture": {"type": "title", "chips": ["Series", "No money upfront"]}
+          "picture": {
+            "type": "title",
+            "chips": [
+              "Series",
+              "No money upfront"
+            ]
+          }
         },
         {
           "title": "Tap your size",
           "say": "Open the series on BLESSLUXE and tap the size you want. It's held for you, and you pay nothing.",
           "picture": {
             "type": "shop",
-            "product": {"title": "Linen Two-Piece Suit", "price": "$84.00", "note": "Imported · About 7 days"},
-            "meter": {"taken": 2, "of": 4, "to": 3},
+            "product": {
+              "title": "Linen Two-Piece Suit",
+              "price": "$84.00",
+              "note": "Imported · About 7 days"
+            },
+            "meter": {
+              "taken": 2,
+              "of": 4,
+              "to": 3
+            },
             "sizes": [
-              {"size": "44", "state": "held", "who": "RM"},
-              {"size": "46", "state": "open", "tap": true, "becomes": "held", "who": "You"},
-              {"size": "48", "state": "paid", "who": "TC"},
-              {"size": "50", "state": "open"}
+              {
+                "size": "44",
+                "state": "held",
+                "who": "RM"
+              },
+              {
+                "size": "46",
+                "state": "open",
+                "tap": true,
+                "becomes": "held",
+                "who": "You"
+              },
+              {
+                "size": "48",
+                "state": "paid",
+                "who": "TC"
+              },
+              {
+                "size": "50",
+                "state": "open"
+              }
             ],
-            "button": {"label": "Hold it — nothing to pay yet", "gold": true}
+            "button": {
+              "label": "Hold it — nothing to pay yet",
+              "gold": true
+            }
           }
         },
         {
@@ -42,15 +78,55 @@
           "say": "No account? Just leave your name, phone and email, so we can tell you the moment it's ready. You can even ask for WhatsApp updates.",
           "picture": {
             "type": "shop",
-            "product": {"title": "Linen Two-Piece Suit", "price": "$84.00", "note": "Imported · About 7 days"},
-            "meter": {"taken": 3, "of": 4},
+            "product": {
+              "title": "Linen Two-Piece Suit",
+              "price": "$84.00",
+              "note": "Imported · About 7 days"
+            },
+            "meter": {
+              "taken": 3,
+              "of": 4
+            },
             "sizes": [
-              {"size": "44", "state": "held", "who": "RM"},
-              {"size": "46", "state": "held", "who": "You"},
-              {"size": "48", "state": "paid", "who": "TC"},
-              {"size": "50", "state": "open"}
+              {
+                "size": "44",
+                "state": "held",
+                "who": "RM"
+              },
+              {
+                "size": "46",
+                "state": "held",
+                "who": "You"
+              },
+              {
+                "size": "48",
+                "state": "paid",
+                "who": "TC"
+              },
+              {
+                "size": "50",
+                "state": "open"
+              }
             ],
-            "sheet": {"title": "Hold size 46", "fields": [["Name", "Rudo Moyo"], ["Phone", "077 123 4567"], ["Email", "rudo@example.com"]], "tick": "Tell me on WhatsApp too", "button": "Hold it — nothing to pay yet"},
+            "sheet": {
+              "title": "Hold size 46",
+              "fields": [
+                [
+                  "Name",
+                  "Rudo Moyo"
+                ],
+                [
+                  "Phone",
+                  "077 123 4567"
+                ],
+                [
+                  "Email",
+                  "rudo@example.com"
+                ]
+              ],
+              "tick": "Tell me on WhatsApp too",
+              "button": "Hold it — nothing to pay yet"
+            },
             "toast": "Size 46 is yours — nothing to pay yet"
           }
         },
@@ -59,24 +135,59 @@
           "say": "As other people hold the other sizes, the series fills. When every size is taken, we check with the supplier before anyone pays.",
           "picture": {
             "type": "shop",
-            "product": {"title": "Linen Two-Piece Suit", "price": "$84.00", "note": "Imported · About 7 days"},
-            "meter": {"taken": 3, "of": 4, "to": 4},
+            "product": {
+              "title": "Linen Two-Piece Suit",
+              "price": "$84.00",
+              "note": "Imported · About 7 days"
+            },
+            "meter": {
+              "taken": 3,
+              "of": 4,
+              "to": 4
+            },
             "sizes": [
-              {"size": "44", "state": "held", "who": "RM"},
-              {"size": "46", "state": "held", "who": "You"},
-              {"size": "48", "state": "paid", "who": "TC"},
-              {"size": "50", "state": "open", "becomes": "held", "who": "PN", "at": 0.25}
+              {
+                "size": "44",
+                "state": "held",
+                "who": "RM"
+              },
+              {
+                "size": "46",
+                "state": "held",
+                "who": "You"
+              },
+              {
+                "size": "48",
+                "state": "paid",
+                "who": "TC"
+              },
+              {
+                "size": "50",
+                "state": "open",
+                "becomes": "held",
+                "who": "PN",
+                "at": 0.25
+              }
             ],
-            "banner": {"text": "Every size is held. We're confirming the run with the supplier.", "at": 0.55}
+            "banner": {
+              "text": "Every size is held. We're confirming the run with the supplier.",
+              "at": 0.55
+            }
           }
         },
         {
           "title": "Then you pay — 48 hours",
           "say": "Once it's confirmed, we tell you it's time to pay, and you have forty-eight hours. That's it.",
           "picture": {
-            "type": "chat", "app": "whatsapp", "name": "BLESSLUXE", "sub": "business account",
+            "type": "chat",
+            "app": "whatsapp",
+            "name": "BLESSLUXE",
+            "sub": "business account",
             "messages": [
-              {"text": "Hi Rudo — the Linen Two-Piece Suit series is confirmed 🎉\n\nPay for size 46 within 48 hours to keep it:\nblessluxe.com/shop/series/…", "highlight": true}
+              {
+                "text": "Hi Rudo — the Linen Two-Piece Suit series is confirmed 🎉\n\nPay for size 46 within 48 hours to keep it:\nblessluxe.com/shop/series/…",
+                "highlight": true
+              }
             ]
           }
         },
@@ -84,9 +195,16 @@
           "title": "Hold first. Pay last.",
           "do": "blessluxe.com/shop/series",
           "say": "Holding costs nothing. Find a series you love at BLESSLUXE dot com.",
-          "picture": {"type": "end"}
+          "picture": {
+            "type": "end"
+          }
         }
-      ]
+      ],
+      "library": {
+        "title": "How to hold a size in a series",
+        "about": "How to hold a size in a series without paying, and what happens next",
+        "audience": "customers"
+      }
     },
     {
       "id": "pay-safely",
@@ -97,26 +215,65 @@
           "title": "Never pay a stranger again.",
           "do": "How paying BLESSLUXE works",
           "say": "Sending money to someone in a group chat and just hoping? Here's how paying works with us.",
-          "picture": {"type": "title", "chips": ["EcoCash", "Card", "No transfers to people"]}
+          "picture": {
+            "type": "title",
+            "chips": [
+              "EcoCash",
+              "Card",
+              "No transfers to people"
+            ]
+          }
         },
         {
           "title": "Pay at the checkout",
           "say": "You pay BLESSLUXE at the checkout, never a person in a chat. You see everything, shipping included, before you pay.",
           "picture": {
-            "type": "shop", "page": "Checkout",
-            "lines": [["Linen Two-Piece Suit · size 46", "$84.00"], ["Shipping (added at checkout)", "$24.00"]],
-            "total": ["Total", "$108.00"],
-            "options": [{"label": "EcoCash or card", "sub": "On the bank's secure page — you choose there", "tap": true}],
-            "button": {"label": "Pay $108.00", "gold": true, "tap": true}
+            "type": "shop",
+            "page": "Checkout",
+            "lines": [
+              [
+                "Linen Two-Piece Suit · size 46",
+                "$84.00"
+              ],
+              [
+                "Shipping (added at checkout)",
+                "$24.00"
+              ]
+            ],
+            "total": [
+              "Total",
+              "$108.00"
+            ],
+            "options": [
+              {
+                "label": "EcoCash or card",
+                "sub": "On the bank's secure page — you choose there",
+                "tap": true
+              }
+            ],
+            "button": {
+              "label": "Pay $108.00",
+              "gold": true,
+              "tap": true
+            }
           }
         },
         {
           "title": "Approve it on your phone",
           "say": "With EcoCash, you approve the prompt on your own phone, with your own PIN. A card goes straight to the bank, never to us.",
           "picture": {
-            "type": "shop", "page": "Paying",
-            "banner": {"text": "EcoCash: approve the prompt on your phone with your PIN.", "tone": "green", "at": 0.05},
-            "code": {"label": "Waiting for your approval…", "value": "Check your phone", "at": 0.35},
+            "type": "shop",
+            "page": "Paying",
+            "banner": {
+              "text": "EcoCash: approve the prompt on your phone with your PIN.",
+              "tone": "green",
+              "at": 0.05
+            },
+            "code": {
+              "label": "Waiting for your approval…",
+              "value": "Check your phone",
+              "at": 0.35
+            },
             "toast": "Paid ✓"
           }
         },
@@ -124,20 +281,51 @@
           "title": "Your order, on record",
           "say": "Then you get your order number and a receipt by email, and you can follow your order until it reaches you.",
           "picture": {
-            "type": "shop", "page": "Your order",
-            "banner": {"text": "Paid ✓  Thank you, Rudo", "tone": "gold", "at": 0.05},
-            "lines": [["Order", "BL-1042"], ["Linen Two-Piece Suit · size 46", "$84.00"], ["Shipping", "$24.00"]],
-            "total": ["Paid", "$108.00"],
-            "button": {"label": "Track my order", "tap": true}
+            "type": "shop",
+            "page": "Your order",
+            "banner": {
+              "text": "Paid ✓  Thank you, Rudo",
+              "tone": "gold",
+              "at": 0.05
+            },
+            "lines": [
+              [
+                "Order",
+                "BL-1042"
+              ],
+              [
+                "Linen Two-Piece Suit · size 46",
+                "$84.00"
+              ],
+              [
+                "Shipping",
+                "$24.00"
+              ]
+            ],
+            "total": [
+              "Paid",
+              "$108.00"
+            ],
+            "button": {
+              "label": "Track my order",
+              "tap": true
+            }
           }
         },
         {
           "title": "Pay the shop. Not a person.",
           "do": "blessluxe.com",
           "say": "Pay the shop, never a person. That's BLESSLUXE dot com.",
-          "picture": {"type": "end"}
+          "picture": {
+            "type": "end"
+          }
         }
-      ]
+      ],
+      "library": {
+        "title": "How paying works",
+        "about": "How paying works: pay the shop's checkout, never a person; EcoCash on your own phone, cards go to the bank",
+        "audience": "customers"
+      }
     },
     {
       "id": "if-it-doesnt-fill",
@@ -148,31 +336,69 @@
           "title": "What if the series doesn't fill?",
           "do": "The question everyone asks",
           "say": "So what happens if a series doesn't fill? Honestly, this is the best part.",
-          "picture": {"type": "title", "chips": ["Series", "Nobody pays early"]}
+          "picture": {
+            "type": "title",
+            "chips": [
+              "Series",
+              "Nobody pays early"
+            ]
+          }
         },
         {
           "title": "Every series has a closing date",
           "say": "Every series has a real closing date, right there on the page. If it hasn't filled by then, it closes.",
           "picture": {
             "type": "shop",
-            "product": {"title": "Linen Two-Piece Suit", "price": "$84.00", "note": "Imported · About 7 days"},
-            "meter": {"taken": 3, "of": 4},
+            "product": {
+              "title": "Linen Two-Piece Suit",
+              "price": "$84.00",
+              "note": "Imported · About 7 days"
+            },
+            "meter": {
+              "taken": 3,
+              "of": 4
+            },
             "sizes": [
-              {"size": "44", "state": "held", "who": "RM"},
-              {"size": "46", "state": "held", "who": "You"},
-              {"size": "48", "state": "held", "who": "TC"},
-              {"size": "50", "state": "open"}
+              {
+                "size": "44",
+                "state": "held",
+                "who": "RM"
+              },
+              {
+                "size": "46",
+                "state": "held",
+                "who": "You"
+              },
+              {
+                "size": "48",
+                "state": "held",
+                "who": "TC"
+              },
+              {
+                "size": "50",
+                "state": "open"
+              }
             ],
-            "banner": {"text": "Closes Friday · 1 size still open", "tone": "grey", "at": 0.3}
+            "banner": {
+              "text": "Closes Friday · 1 size still open",
+              "tone": "grey",
+              "at": 0.3
+            }
           }
         },
         {
           "title": "And nobody has paid",
           "say": "But you only held a size, so you never paid anything. Nothing to chase, and nobody to chase.",
           "picture": {
-            "type": "chat", "app": "whatsapp", "name": "BLESSLUXE", "sub": "business account",
+            "type": "chat",
+            "app": "whatsapp",
+            "name": "BLESSLUXE",
+            "sub": "business account",
             "messages": [
-              {"text": "Hi Rudo — the Linen Two-Piece Suit series has closed before it filled.\n\nYou held size 46, so there was nothing to pay. Nothing has been taken from you.", "highlight": true}
+              {
+                "text": "Hi Rudo — the Linen Two-Piece Suit series has closed before it filled.\n\nYou held size 46, so there was nothing to pay. Nothing has been taken from you.",
+                "highlight": true
+              }
             ]
           }
         },
@@ -181,15 +407,43 @@
           "say": "And if your size is already taken, tap it anyway. We hold it for you in the next run of the same piece.",
           "picture": {
             "type": "shop",
-            "product": {"title": "Linen Two-Piece Suit", "price": "$84.00", "note": "Imported · About 7 days"},
-            "meter": {"taken": 4, "of": 4},
+            "product": {
+              "title": "Linen Two-Piece Suit",
+              "price": "$84.00",
+              "note": "Imported · About 7 days"
+            },
+            "meter": {
+              "taken": 4,
+              "of": 4
+            },
             "sizes": [
-              {"size": "44", "state": "held", "who": "RM"},
-              {"size": "46", "state": "held", "who": "TC", "tap": true},
-              {"size": "48", "state": "paid", "who": "PN"},
-              {"size": "50", "state": "held", "who": "KD"}
+              {
+                "size": "44",
+                "state": "held",
+                "who": "RM"
+              },
+              {
+                "size": "46",
+                "state": "held",
+                "who": "TC",
+                "tap": true
+              },
+              {
+                "size": "48",
+                "state": "paid",
+                "who": "PN"
+              },
+              {
+                "size": "50",
+                "state": "held",
+                "who": "KD"
+              }
             ],
-            "button": {"label": "Hold size 46 in the next run", "gold": true, "at": 0.5},
+            "button": {
+              "label": "Hold size 46 in the next run",
+              "gold": true,
+              "at": 0.5
+            },
             "toast": "Held in run 2 — nothing to pay yet"
           }
         },
@@ -197,18 +451,34 @@
           "title": "Already paid? It comes back",
           "say": "And if you'd already paid and a series can't go ahead, it comes back to you as BLESSLUXE credit or a voucher.",
           "picture": {
-            "type": "shop", "page": "Store credit",
-            "banner": {"text": "This series couldn't go ahead.", "tone": "grey", "at": 0.05},
-            "code": {"label": "Back to you as", "value": "Credit or a voucher", "at": 0.35}
+            "type": "shop",
+            "page": "Store credit",
+            "banner": {
+              "text": "This series couldn't go ahead.",
+              "tone": "grey",
+              "at": 0.05
+            },
+            "code": {
+              "label": "Back to you as",
+              "value": "Credit or a voucher",
+              "at": 0.35
+            }
           }
         },
         {
           "title": "Hold first. Pay last.",
           "do": "blessluxe.com/shop/series",
           "say": "No risk in holding a size. Have a look at BLESSLUXE dot com.",
-          "picture": {"type": "end"}
+          "picture": {
+            "type": "end"
+          }
         }
-      ]
+      ],
+      "library": {
+        "title": "What if a series doesn't fill?",
+        "about": "What happens if a series does not fill or the supplier no longer has it: nobody has paid, or it comes back as credit or a voucher",
+        "audience": "customers"
+      }
     },
     {
       "id": "get-your-order",
@@ -219,17 +489,35 @@
           "title": "Paid. So how do you get it?",
           "do": "Collect, or have it brought to you",
           "say": "You've paid. Now, how does it actually get to you? Three ways.",
-          "picture": {"type": "title", "chips": ["Collect", "Delivery", "Other towns"]}
+          "picture": {
+            "type": "title",
+            "chips": [
+              "Collect",
+              "Delivery",
+              "Other towns"
+            ]
+          }
         },
         {
           "title": "Choose at the checkout",
           "say": "Collect in Harare for nothing, a motorbike to your door in Harare for a flat fee, or another town, and we call you to arrange it.",
           "picture": {
-            "type": "shop", "page": "Collection or delivery",
+            "type": "shop",
+            "page": "Collection or delivery",
             "options": [
-              {"label": "Collect in Harare", "sub": "Nothing to pay", "tap": true},
-              {"label": "A motorbike to your door", "sub": "In Harare · a flat fee, shown here"},
-              {"label": "Another town", "sub": "We call you to agree the courier and its cost"}
+              {
+                "label": "Collect in Harare",
+                "sub": "Nothing to pay",
+                "tap": true
+              },
+              {
+                "label": "A motorbike to your door",
+                "sub": "In Harare · a flat fee, shown here"
+              },
+              {
+                "label": "Another town",
+                "sub": "We call you to agree the courier and its cost"
+              }
             ]
           }
         },
@@ -237,18 +525,33 @@
           "title": "Your collection code",
           "say": "Collecting? Your order page shows your collection code. Imported pieces take about seven days.",
           "picture": {
-            "type": "shop", "page": "Your order",
-            "banner": {"text": "Imported · About 7 days", "tone": "grey", "at": 0.05},
-            "code": {"label": "Your collection code", "value": "K7P2QX", "at": 0.25}
+            "type": "shop",
+            "page": "Your order",
+            "banner": {
+              "text": "Imported · About 7 days",
+              "tone": "grey",
+              "at": 0.05
+            },
+            "code": {
+              "label": "Your collection code",
+              "value": "K7P2QX",
+              "at": 0.25
+            }
           }
         },
         {
           "title": "We tell you it's ready",
           "say": "When it's ready, we message you. Read out your code at the desk, and it's yours.",
           "picture": {
-            "type": "chat", "app": "whatsapp", "name": "BLESSLUXE", "sub": "business account",
+            "type": "chat",
+            "app": "whatsapp",
+            "name": "BLESSLUXE",
+            "sub": "business account",
             "messages": [
-              {"text": "Hi Rudo — your order BL-1042 is ready to collect 🛍️\n\nYour collection reference is in your email and on your order page. Show it when you collect.", "highlight": true}
+              {
+                "text": "Hi Rudo — your order BL-1042 is ready to collect 🛍️\n\nYour collection reference is in your email and on your order page. Show it when you collect.",
+                "highlight": true
+              }
             ]
           }
         },
@@ -256,9 +559,680 @@
           "title": "Collect. Or have it brought.",
           "do": "blessluxe.com",
           "say": "That's how your order reaches you. BLESSLUXE dot com.",
-          "picture": {"type": "end"}
+          "picture": {
+            "type": "end"
+          }
         }
-      ]
+      ],
+      "library": {
+        "title": "How do I get my order?",
+        "about": "How a paid order reaches you: collect in Harare, a motorbike to your door in Harare, or another town by arrangement; the collection code",
+        "audience": "customers"
+      }
+    },
+    {
+      "id": "ask-luxe",
+      "who": "Customers",
+      "channel": "WhatsApp",
+      "steps": [
+        {
+          "title": "Got a question? Ask LUXE.",
+          "do": "Our assistant on WhatsApp",
+          "say": "Not sure about a size, a price, or how a series works? You don't have to wait for anyone. Ask LUXE.",
+          "picture": {
+            "type": "title",
+            "chips": [
+              "WhatsApp",
+              "Any hour"
+            ]
+          }
+        },
+        {
+          "title": "Ask in your own words",
+          "say": "LUXE is our AI assistant on WhatsApp. Ask her like you'd ask a friend, and she finds the pieces and sends you the links.",
+          "picture": {
+            "type": "chat",
+            "app": "whatsapp",
+            "name": "BLESSLUXE",
+            "sub": "business account",
+            "messages": [
+              {
+                "from": "me",
+                "text": "Do you have a suit for a wedding? Size 46"
+              },
+              {
+                "text": "Yes! The Linen Two-Piece Suit is in a series right now, and size 46 is still open 🙌\n\nblessluxe.com/shop/series/…",
+                "highlight": true
+              }
+            ]
+          }
+        },
+        {
+          "title": "She explains how it works",
+          "say": "Ask how a series works, and she walks you through it, step by step. Holding a size costs nothing.",
+          "picture": {
+            "type": "chat",
+            "app": "whatsapp",
+            "name": "BLESSLUXE",
+            "sub": "business account",
+            "messages": [
+              {
+                "from": "me",
+                "text": "Do I pay now?"
+              },
+              {
+                "text": "Not yet — holding a size is free. You pay only when every size is taken and we've confirmed it with the supplier. Then you have 48 hours.",
+                "highlight": true
+              }
+            ]
+          }
+        },
+        {
+          "title": "A person, whenever you want",
+          "say": "She's an AI, and she'll tell you so. Want a person instead? Just ask, and someone from the team takes over the chat.",
+          "picture": {
+            "type": "chat",
+            "app": "whatsapp",
+            "name": "BLESSLUXE",
+            "sub": "business account",
+            "messages": [
+              {
+                "from": "me",
+                "text": "Can I talk to a person?"
+              },
+              {
+                "text": "Of course — I've asked the team, and someone will reply right here in this chat.",
+                "highlight": true
+              }
+            ]
+          }
+        },
+        {
+          "title": "Ask LUXE on WhatsApp.",
+          "do": "blessluxe.com",
+          "say": "Just message LUXE on WhatsApp. The number's on BLESSLUXE dot com.",
+          "picture": {
+            "type": "end"
+          }
+        }
+      ],
+      "library": {
+        "title": "Ask LUXE on WhatsApp",
+        "about": "What LUXE, the shop's AI assistant on WhatsApp, can help with",
+        "audience": "customers"
+      }
+    },
+    {
+      "id": "updates",
+      "who": "Customers",
+      "channel": "WhatsApp",
+      "steps": [
+        {
+          "title": "Know the moment it moves.",
+          "do": "Updates on WhatsApp or Telegram",
+          "say": "Held a size and wondering what's happening? You don't have to keep checking. We tell you.",
+          "picture": {
+            "type": "title",
+            "chips": [
+              "WhatsApp",
+              "Telegram"
+            ]
+          }
+        },
+        {
+          "title": "Tick: tell me on WhatsApp",
+          "say": "When you hold a size, tick tell me on WhatsApp too. Or choose Telegram, if that's where you are.",
+          "picture": {
+            "type": "shop",
+            "product": {
+              "title": "Linen Two-Piece Suit",
+              "price": "$84.00",
+              "note": "Imported · About 7 days"
+            },
+            "meter": {
+              "taken": 2,
+              "of": 4
+            },
+            "sizes": [
+              {
+                "size": "44",
+                "state": "held",
+                "who": "RM"
+              },
+              {
+                "size": "46",
+                "state": "held",
+                "who": "You"
+              },
+              {
+                "size": "48",
+                "state": "open"
+              },
+              {
+                "size": "50",
+                "state": "open"
+              }
+            ],
+            "sheet": {
+              "title": "Hold size 46",
+              "fields": [
+                [
+                  "Name",
+                  "Rudo Moyo"
+                ],
+                [
+                  "Phone",
+                  "077 123 4567"
+                ]
+              ],
+              "tick": "Tell me on WhatsApp too",
+              "button": "Hold it — nothing to pay yet"
+            }
+          }
+        },
+        {
+          "title": "Your size is yours",
+          "say": "First, a message that your size is held. Then each time someone else takes a size, you see how full it is.",
+          "picture": {
+            "type": "chat",
+            "app": "whatsapp",
+            "name": "BLESSLUXE",
+            "sub": "business account",
+            "messages": [
+              {
+                "text": "Hi Rudo — size 46 of the Linen Two-Piece Suit is yours. Nothing to pay yet.",
+                "highlight": false
+              },
+              {
+                "text": "Another size was taken — 3 of 4 now.\n44 🟡 held · 46 🟡 held · 48 🟡 held · 50 🟢 open",
+                "highlight": true
+              }
+            ]
+          }
+        },
+        {
+          "title": "Time to pay, and one reminder",
+          "say": "When it's confirmed, we tell you it's time to pay. And if you haven't paid near the end of your time, one reminder. That's all.",
+          "picture": {
+            "type": "chat",
+            "app": "whatsapp",
+            "name": "BLESSLUXE",
+            "sub": "business account",
+            "messages": [
+              {
+                "text": "Hi Rudo — size 46 of the Linen Two-Piece Suit is yours. Nothing to pay yet."
+              },
+              {
+                "text": "Another size was taken — 3 of 4 now.\n44 🟡 held · 46 🟡 held · 48 🟡 held · 50 🟢 open"
+              },
+              {
+                "text": "It's confirmed 🎉 Pay for size 46 within 48 hours to keep it.",
+                "highlight": true
+              }
+            ]
+          }
+        },
+        {
+          "title": "Hold it. We'll keep you posted.",
+          "do": "blessluxe.com/shop/series",
+          "say": "Hold a size, tick the box, and we keep you posted. BLESSLUXE dot com.",
+          "picture": {
+            "type": "end"
+          }
+        }
+      ],
+      "library": {
+        "title": "Updates as a series fills",
+        "about": "How to get updates on WhatsApp or Telegram as your series fills, is confirmed and is ready to pay",
+        "audience": "customers"
+      }
+    },
+    {
+      "id": "telegram-channel",
+      "who": "Customers",
+      "channel": "Telegram",
+      "steps": [
+        {
+          "title": "Every series. One channel.",
+          "do": "BLESSLUXE series on Telegram",
+          "say": "Want to see every series we open, all in one place? There's a channel for that.",
+          "picture": {
+            "type": "title",
+            "chips": [
+              "Telegram",
+              "Every open series"
+            ]
+          }
+        },
+        {
+          "title": "A post for every series",
+          "say": "Every series we open goes up on our Telegram channel, with its photo, its price, and which sizes are still open.",
+          "picture": {
+            "type": "chat",
+            "app": "telegram",
+            "name": "BLESSLUXE Series",
+            "sub": "channel",
+            "messages": [
+              {
+                "post": "suit",
+                "photos": 1,
+                "text": "Linen Two-Piece Suit\n$84.00 · Imported · About 7 days\n\n44 🟡 held · RM\n46 🟢 open\n48 🟢 open\n50 🟢 open",
+                "button": "Hold your size",
+                "highlight": true
+              }
+            ]
+          }
+        },
+        {
+          "title": "The post keeps itself true",
+          "say": "And the post updates itself as sizes are taken. What you see there is what's really still open.",
+          "picture": {
+            "type": "chat",
+            "app": "telegram",
+            "name": "BLESSLUXE Series",
+            "sub": "channel",
+            "messages": [
+              {
+                "post": "suit",
+                "edit": true,
+                "text": "Linen Two-Piece Suit\n$84.00 · Imported · About 7 days\n\n44 🟡 held · RM\n46 🟡 held · TC\n48 ✅ paid · PN\n50 🟢 open",
+                "button": "Hold your size"
+              }
+            ]
+          }
+        },
+        {
+          "title": "Tap to hold your size",
+          "say": "See a size you want? Tap hold your size, and it opens the series right there on BLESSLUXE.",
+          "picture": {
+            "type": "shop",
+            "product": {
+              "title": "Linen Two-Piece Suit",
+              "price": "$84.00",
+              "note": "Imported · About 7 days"
+            },
+            "meter": {
+              "taken": 3,
+              "of": 4,
+              "to": 4
+            },
+            "sizes": [
+              {
+                "size": "44",
+                "state": "held",
+                "who": "RM"
+              },
+              {
+                "size": "46",
+                "state": "held",
+                "who": "TC"
+              },
+              {
+                "size": "48",
+                "state": "paid",
+                "who": "PN"
+              },
+              {
+                "size": "50",
+                "state": "open",
+                "tap": true,
+                "becomes": "held",
+                "who": "You"
+              }
+            ],
+            "button": {
+              "label": "Hold it — nothing to pay yet",
+              "gold": true
+            },
+            "toast": "Size 50 is yours — nothing to pay yet"
+          }
+        },
+        {
+          "title": "Follow the channel.",
+          "do": "t.me/blessluxe_series",
+          "say": "Follow BLESSLUXE series on Telegram. The link's on our page.",
+          "picture": {
+            "type": "end"
+          }
+        }
+      ],
+      "library": {
+        "title": "The BLESSLUXE Telegram channel",
+        "about": "What the Telegram channel is: every series the shop opens, kept up to date",
+        "audience": "customers"
+      }
+    },
+    {
+      "id": "buy-a-piece",
+      "who": "Customers",
+      "channel": "Shop",
+      "steps": [
+        {
+          "title": "Don't want to wait? Buy one.",
+          "do": "Single pieces",
+          "say": "Not everything is a group buy. Plenty of pieces you can just buy, on their own, right now.",
+          "picture": {
+            "type": "title",
+            "chips": [
+              "Single pieces",
+              "In Zimbabwe"
+            ]
+          }
+        },
+        {
+          "title": "Pick your size",
+          "say": "Open a piece, pick your size, and add it to your bag. In Zimbabwe means it's already here.",
+          "picture": {
+            "type": "shop",
+            "product": {
+              "title": "Satin Wrap Dress",
+              "price": "$46.00",
+              "note": "In Zimbabwe · Available now"
+            },
+            "sizes": [
+              {
+                "size": "S",
+                "state": "open",
+                "label": "In stock"
+              },
+              {
+                "size": "M",
+                "state": "open",
+                "label": "In stock",
+                "tap": true,
+                "becomes": "chosen",
+                "becomes_label": "Chosen"
+              },
+              {
+                "size": "L",
+                "state": "open",
+                "label": "In stock"
+              },
+              {
+                "size": "XL",
+                "state": "out",
+                "label": "Sold out"
+              }
+            ],
+            "button": {
+              "label": "Add to Bag",
+              "gold": true,
+              "tap": true
+            },
+            "toast": "Added to your bag"
+          }
+        },
+        {
+          "title": "Imported? About 7 days",
+          "say": "An imported piece is brought in for you, in about seven days. Its shipping is either added at the checkout or paid when you collect, and the piece tells you which.",
+          "picture": {
+            "type": "shop",
+            "page": "Checkout",
+            "lines": [
+              [
+                "Satin Wrap Dress · M",
+                "$46.00"
+              ],
+              [
+                "Linen Two-Piece Suit · 46",
+                "$84.00"
+              ],
+              [
+                "Shipping (added at checkout)",
+                "$24.00"
+              ]
+            ],
+            "total": [
+              "Total",
+              "$154.00"
+            ],
+            "banner": {
+              "text": "Imported · About 7 days",
+              "tone": "grey",
+              "at": 0.35
+            }
+          }
+        },
+        {
+          "title": "Then collect it, or get it brought",
+          "say": "Then pay at the checkout, and collect it in Harare, or have it brought to your door.",
+          "picture": {
+            "type": "shop",
+            "page": "Collection or delivery",
+            "options": [
+              {
+                "label": "Collect in Harare",
+                "sub": "Nothing to pay"
+              },
+              {
+                "label": "A motorbike to your door",
+                "sub": "In Harare · a flat fee, shown here",
+                "tap": true
+              },
+              {
+                "label": "Another town",
+                "sub": "We call you to agree the courier and its cost"
+              }
+            ]
+          }
+        },
+        {
+          "title": "Shop single pieces.",
+          "do": "blessluxe.com/shop",
+          "say": "Have a look at what's here now. BLESSLUXE dot com.",
+          "picture": {
+            "type": "end"
+          }
+        }
+      ],
+      "library": {
+        "title": "How to buy a single piece",
+        "about": "How to buy one piece on its own without waiting for a series, and how its shipping is shown",
+        "audience": "customers"
+      }
+    },
+    {
+      "id": "fitting-room",
+      "who": "Customers",
+      "channel": "Fitting Room",
+      "steps": [
+        {
+          "title": "Try it on before you buy.",
+          "do": "The Fitting Room",
+          "say": "What if you could see a piece on you before you buy it? That's the Fitting Room.",
+          "picture": {
+            "type": "title",
+            "chips": [
+              "Fitting Room",
+              "Made with AI"
+            ]
+          }
+        },
+        {
+          "title": "Add a photo of yourself",
+          "say": "Add a photo of yourself, facing the camera, in good light. It has to be just you, and you have to be eighteen or over.",
+          "picture": {
+            "type": "shop",
+            "page": "Fitting Room",
+            "upload": {
+              "text": "Drop it here, or tap to choose one.",
+              "tick": "This is a photo of me, and I'm 18 or over"
+            }
+          }
+        },
+        {
+          "title": "Pick up to three pieces",
+          "say": "Pick up to three pieces, single pieces or series, and choose a setting.",
+          "picture": {
+            "type": "shop",
+            "page": "Pieces to try on",
+            "picks": [
+              {
+                "label": "Linen Suit",
+                "tap": true
+              },
+              {
+                "label": "Wrap Dress"
+              },
+              {
+                "label": "Silk Scarf",
+                "tap": true
+              },
+              {
+                "label": "Blazer"
+              },
+              {
+                "label": "Trousers"
+              },
+              {
+                "label": "Heels"
+              }
+            ],
+            "button": {
+              "label": "Fit",
+              "gold": true,
+              "tap": true,
+              "tap_at": 0.85
+            }
+          }
+        },
+        {
+          "title": "See them on you",
+          "say": "In about a minute, there you are, wearing them. It's made with AI, so it's a preview, not a photograph.",
+          "picture": {
+            "type": "shop",
+            "page": "Your fittings",
+            "mirror": {
+              "label": "Fitted with AI"
+            },
+            "toast": "Saved to your fittings"
+          }
+        },
+        {
+          "title": "Try it on. Then decide.",
+          "do": "blessluxe.com/fitting-room",
+          "say": "Try it on, then decide. The Fitting Room, on BLESSLUXE dot com.",
+          "picture": {
+            "type": "end"
+          }
+        }
+      ],
+      "library": {
+        "title": "The Fitting Room",
+        "about": "How the Fitting Room works: see pieces on your own photo, made with AI",
+        "audience": "customers"
+      }
+    },
+    {
+      "id": "returns",
+      "who": "Customers",
+      "channel": "Returns",
+      "steps": [
+        {
+          "title": "Doesn't fit? Here's what to do.",
+          "do": "Returns",
+          "say": "It arrived, and it's not quite right? Don't worry. Here's what you do.",
+          "picture": {
+            "type": "title",
+            "chips": [
+              "30 days",
+              "From your account"
+            ]
+          }
+        },
+        {
+          "title": "Open Returns in your account",
+          "say": "You have thirty days from a paid order. Open your account, and go to Returns.",
+          "picture": {
+            "type": "shop",
+            "page": "My account",
+            "options": [
+              {
+                "label": "Orders",
+                "sub": "BL-1042 · Paid"
+              },
+              {
+                "label": "Returns",
+                "sub": "Send something back",
+                "tap": true
+              },
+              {
+                "label": "Wishlist",
+                "sub": "Saved pieces and held sizes"
+              }
+            ]
+          }
+        },
+        {
+          "title": "Choose what, and why",
+          "say": "Choose the order and the piece, and tell us why. A few words is enough.",
+          "picture": {
+            "type": "shop",
+            "page": "Returns",
+            "lines": [
+              [
+                "Order",
+                "BL-1042"
+              ],
+              [
+                "Satin Wrap Dress · M",
+                "× 1"
+              ]
+            ],
+            "sheet": {
+              "title": "Why are you returning it?",
+              "fields": [
+                [
+                  "Reason",
+                  "Too small — I need an L"
+                ]
+              ],
+              "button": "Send my return"
+            },
+            "toast": "Return sent — we'll be in touch"
+          }
+        },
+        {
+          "title": "We look at it and tell you",
+          "say": "We look at your return, and let you know what happens next. No account? Just message us on WhatsApp.",
+          "picture": {
+            "type": "shop",
+            "page": "Returns",
+            "banner": {
+              "text": "Return requested · we'll let you know what happens next",
+              "tone": "gold",
+              "at": 0.1
+            },
+            "lines": [
+              [
+                "Order",
+                "BL-1042"
+              ],
+              [
+                "Satin Wrap Dress · M",
+                "× 1"
+              ],
+              [
+                "Status",
+                "Requested"
+              ]
+            ]
+          }
+        },
+        {
+          "title": "Thirty days. No stress.",
+          "do": "blessluxe.com/help/returns",
+          "say": "Thirty days, from your account. BLESSLUXE dot com.",
+          "picture": {
+            "type": "end"
+          }
+        }
+      ],
+      "library": {
+        "title": "How returns work",
+        "about": "How to return an order that doesn't fit: start it from your account within the return window",
+        "audience": "customers"
+      }
     }
   ]
 }

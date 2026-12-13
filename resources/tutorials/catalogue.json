@@ -1,0 +1,243 @@
+{
+ "about": "Written by docs/tutorials/catalogue.py — do not edit by hand.",
+ "videos": {
+  "meet-blessluxe.mp4": {
+   "title": "This is BLESSLUXE",
+   "about": "What BLESSLUXE is: fashion for women, men and children in Zimbabwe, single pieces and series",
+   "audience": "customers",
+   "flow": "adverts",
+   "seconds": 26
+  },
+  "group-chat-way.mp4": {
+   "title": "BLESSLUXE vs buying in a group chat",
+   "about": "How buying a series at BLESSLUXE differs from buying in a WhatsApp group chat",
+   "audience": "customers",
+   "flow": "adverts",
+   "seconds": 33
+  },
+  "it-filled.mp4": {
+   "title": "How a series fills",
+   "about": "How a series fills size by size, is confirmed, then paid, and what to do if you missed it",
+   "audience": "customers",
+   "flow": "adverts",
+   "seconds": 24
+  },
+  "see-it-on-you.mp4": {
+   "title": "See it on you — the Fitting Room",
+   "about": "Whether a piece will suit you: try it on your own photo in the Fitting Room, made with AI",
+   "audience": "customers",
+   "flow": "adverts",
+   "seconds": 21
+  },
+  "luxe-any-hour.mp4": {
+   "title": "LUXE answers any hour",
+   "about": "Asking questions at any hour on WhatsApp, and how to reach a person",
+   "audience": "customers",
+   "flow": "adverts",
+   "seconds": 16
+  },
+  "what-is-a-series.mp4": {
+   "title": "What is a series?",
+   "about": "What a series (group buy) is and how it works: hold a size, it is confirmed, everyone pays, it is ordered together",
+   "audience": "customers",
+   "flow": "answers",
+   "seconds": 24
+  },
+  "do-i-pay-now.mp4": {
+   "title": "Do I pay when I hold a size?",
+   "about": "Whether holding a size in a series costs anything, and when and how long you have to pay",
+   "audience": "customers",
+   "flow": "answers",
+   "seconds": 22
+  },
+  "size-taken.mp4": {
+   "title": "My size is already taken",
+   "about": "What to do when the size you want in a series is taken: hold it in the next run of the same piece",
+   "audience": "customers",
+   "flow": "answers",
+   "seconds": 20
+  },
+  "shipping.mp4": {
+   "title": "How does shipping work?",
+   "about": "How shipping is charged: nothing for pieces in Zimbabwe, added at checkout for imports with a weight, or paid on collection",
+   "audience": "customers",
+   "flow": "answers",
+   "seconds": 23
+  },
+  "how-long.mp4": {
+   "title": "How long does it take?",
+   "about": "How long pieces take: in Zimbabwe ready in a day, imported about 7 days, a series once every size is paid",
+   "audience": "customers",
+   "flow": "answers",
+   "seconds": 22
+  },
+  "no-account.mp4": {
+   "title": "Do I need an account?",
+   "about": "Whether you need an account to buy or hold a size, and what a free account adds",
+   "audience": "customers",
+   "flow": "answers",
+   "seconds": 21
+  },
+  "bees.mp4": {
+   "title": "What are Bees?",
+   "about": "What Bees (loyalty points) are, how you earn them and how you spend them",
+   "audience": "customers",
+   "flow": "answers",
+   "seconds": 20
+  },
+  "track.mp4": {
+   "title": "Where is my order?",
+   "about": "How to follow an order: the tracking code at blessluxe.com/track, or your account's orders",
+   "audience": "customers",
+   "flow": "answers",
+   "seconds": 20
+  },
+  "is-it-safe.mp4": {
+   "title": "Is BLESSLUXE safe to buy from?",
+   "about": "Why it is safe to buy from BLESSLUXE: pay the checkout never a person, hold first pay last, tracking, returns",
+   "audience": "customers",
+   "flow": "answers",
+   "seconds": 24
+  },
+  "my-sizes.mp4": {
+   "title": "Where can I see the sizes I'm holding?",
+   "about": "Where to see every size you are holding and what happens next: the wishlist page (the heart)",
+   "audience": "customers",
+   "flow": "answers",
+   "seconds": 18
+  },
+  "other-phone.mp4": {
+   "title": "Can I pay from another phone?",
+   "about": "How a guest pays for a held size from another phone or computer: the link in their email",
+   "audience": "customers",
+   "flow": "answers",
+   "seconds": 16
+  },
+  "talk-to-a-person.mp4": {
+   "title": "Can I talk to a person?",
+   "about": "How to reach a person from the team on WhatsApp",
+   "audience": "customers",
+   "flow": "answers",
+   "seconds": 15
+  },
+  "affiliate-earn.mp4": {
+   "title": "How do I earn as a BLESSLUXE affiliate?",
+   "about": "How the affiliate programme works: apply, share your shop link, earn a share of the profit plus your own markup",
+   "audience": "affiliates",
+   "flow": "answers",
+   "seconds": 20
+  },
+  "affiliate-paid.mp4": {
+   "title": "How do affiliates get paid?",
+   "about": "How affiliate payouts work: the Getting paid tab, bank or EcoCash, an address and ID checked once",
+   "audience": "affiliates",
+   "flow": "answers",
+   "seconds": 19
+  },
+  "affiliate-rules.mp4": {
+   "title": "The affiliate rules",
+   "about": "The affiliate guidelines in short: disclose, say only what the shop says, no spam or fake reviews, never pose as BLESSLUXE",
+   "audience": "affiliates",
+   "flow": "answers",
+   "seconds": 20
+  },
+  "admin-telegram.mp4": {
+   "title": "Staff: a supplier's post to a draft on Telegram",
+   "about": "How staff forward a supplier's post to the Telegram bot to make a draft series",
+   "audience": "staff",
+   "flow": "forward-to-draft",
+   "seconds": 58
+  },
+  "admin-whatsapp.mp4": {
+   "title": "Staff: a supplier's post to a draft on WhatsApp",
+   "about": "How staff forward a supplier's post to the shop's WhatsApp to make a draft series",
+   "audience": "staff",
+   "flow": "forward-to-draft",
+   "seconds": 62
+  },
+  "affiliate-telegram.mp4": {
+   "title": "Affiliates: list from Telegram",
+   "about": "How an affiliate forwards a supplier's post to the Telegram bot to draft their own piece",
+   "audience": "affiliates",
+   "flow": "forward-to-draft",
+   "seconds": 56
+  },
+  "affiliate-whatsapp.mp4": {
+   "title": "Affiliates: list from WhatsApp",
+   "about": "How an affiliate forwards a supplier's post to WhatsApp to draft their own piece",
+   "audience": "affiliates",
+   "flow": "forward-to-draft",
+   "seconds": 59
+  },
+  "hold-a-size.mp4": {
+   "title": "How to hold a size in a series",
+   "about": "How to hold a size in a series without paying, and what happens next",
+   "audience": "customers",
+   "flow": "how-to-buy",
+   "seconds": 40
+  },
+  "pay-safely.mp4": {
+   "title": "How paying works",
+   "about": "How paying works: pay the shop's checkout, never a person; EcoCash on your own phone, cards go to the bank",
+   "audience": "customers",
+   "flow": "how-to-buy",
+   "seconds": 34
+  },
+  "if-it-doesnt-fill.mp4": {
+   "title": "What if a series doesn't fill?",
+   "about": "What happens if a series does not fill or the supplier no longer has it: nobody has paid, or it comes back as credit or a voucher",
+   "audience": "customers",
+   "flow": "how-to-buy",
+   "seconds": 37
+  },
+  "get-your-order.mp4": {
+   "title": "How do I get my order?",
+   "about": "How a paid order reaches you: collect in Harare, a motorbike to your door in Harare, or another town by arrangement; the collection code",
+   "audience": "customers",
+   "flow": "how-to-buy",
+   "seconds": 31
+  },
+  "ask-luxe.mp4": {
+   "title": "Ask LUXE on WhatsApp",
+   "about": "What LUXE, the shop's AI assistant on WhatsApp, can help with",
+   "audience": "customers",
+   "flow": "how-to-buy",
+   "seconds": 36
+  },
+  "updates.mp4": {
+   "title": "Updates as a series fills",
+   "about": "How to get updates on WhatsApp or Telegram as your series fills, is confirmed and is ready to pay",
+   "audience": "customers",
+   "flow": "how-to-buy",
+   "seconds": 34
+  },
+  "telegram-channel.mp4": {
+   "title": "The BLESSLUXE Telegram channel",
+   "about": "What the Telegram channel is: every series the shop opens, kept up to date",
+   "audience": "customers",
+   "flow": "how-to-buy",
+   "seconds": 30
+  },
+  "buy-a-piece.mp4": {
+   "title": "How to buy a single piece",
+   "about": "How to buy one piece on its own without waiting for a series, and how its shipping is shown",
+   "audience": "customers",
+   "flow": "how-to-buy",
+   "seconds": 34
+  },
+  "fitting-room.mp4": {
+   "title": "The Fitting Room",
+   "about": "How the Fitting Room works: see pieces on your own photo, made with AI",
+   "audience": "customers",
+   "flow": "how-to-buy",
+   "seconds": 32
+  },
+  "returns.mp4": {
+   "title": "How returns work",
+   "about": "How to return an order that doesn't fit: start it from your account within the return window",
+   "audience": "customers",
+   "flow": "how-to-buy",
+   "seconds": 27
+  }
+ }
+}

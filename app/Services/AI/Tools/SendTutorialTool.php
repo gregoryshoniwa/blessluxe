@@ -41,6 +41,7 @@ class SendTutorialTool extends AiTool
         $r = TutorialLibrary::queue($phone, $id);
         if (is_string($r)) return $this->fail($r);
 
-        return $this->ok(['queued' => true, 'title' => $r['title'], 'note' => 'It goes out right after your reply. Tell them a short video is coming; do not paste a link to it.']);
+        return $this->ok(['queued' => true, 'title' => $r['title'], 'link' => $r['link'],
+            'note' => 'The video itself goes out right after your reply — tell them a short video is coming.' . ($r['link'] ? ' You may also give the link, for watching again or sharing with someone.' : ' Do not invent a link to it.')]);
     }
 }

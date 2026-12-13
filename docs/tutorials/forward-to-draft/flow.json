@@ -174,7 +174,12 @@
             ]
           }
         }
-      ]
+      ],
+      "library": {
+        "title": "Staff: a supplier's post to a draft on Telegram",
+        "about": "How staff forward a supplier's post to the Telegram bot to make a draft series",
+        "audience": "staff"
+      }
     },
     {
       "id": "admin-whatsapp",
@@ -349,7 +354,12 @@
             ]
           }
         }
-      ]
+      ],
+      "library": {
+        "title": "Staff: a supplier's post to a draft on WhatsApp",
+        "about": "How staff forward a supplier's post to the shop's WhatsApp to make a draft series",
+        "audience": "staff"
+      }
     },
     {
       "id": "affiliate-telegram",
@@ -527,7 +537,12 @@
             ]
           }
         }
-      ]
+      ],
+      "library": {
+        "title": "Affiliates: list from Telegram",
+        "about": "How an affiliate forwards a supplier's post to the Telegram bot to draft their own piece",
+        "audience": "affiliates"
+      }
     },
     {
       "id": "affiliate-whatsapp",
@@ -706,7 +721,12 @@
             ]
           }
         }
-      ]
+      ],
+      "library": {
+        "title": "Affiliates: list from WhatsApp",
+        "about": "How an affiliate forwards a supplier's post to WhatsApp to draft their own piece",
+        "audience": "affiliates"
+      }
     }
   ]
 }

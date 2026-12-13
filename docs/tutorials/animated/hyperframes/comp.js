@@ -8,13 +8,17 @@
   const PORTRAIT = document.body.classList.contains('portrait');
   const W = PORTRAIT ? 1080 : 1920;
   // A social video (TikTok, Reels): captions of what is said take the place of the written steps.
-  const SOCIAL = T.style === 'social';
+  // An advert is a social video with louder pictures: full-screen words, a side-by-side, a board filling.
+  const ADVERT = T.style === 'advert';
+  const SOCIAL = T.style === 'social' || ADVERT;
   if (SOCIAL) document.body.classList.add('social');
+  if (ADVERT) document.body.classList.add('advert');
+  const FULL = ['kinetic', 'split', 'board', 'cards', 'ask', 'numbered'];
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const el = (html) => { const d = document.createElement('div'); d.innerHTML = html.trim(); return d.firstChild; };
 
   const steps = T.steps;
-  const isCard = (s) => s.picture.type === 'title' || s.picture.type === 'end';
+  const isCard = (s) => s.picture.type === 'title' || s.picture.type === 'end' || FULL.includes(s.picture.type);
   const shown = steps.filter((s) => !isCard(s));
   const end = (s) => s.start + s.hold;
   // A moment inside a step, as a share of its spoken line (0 = first word, 1 = last word).
@@ -101,7 +105,7 @@
   // ---------- the words on the left, one block a step ----------
   shown.forEach((s, n) => {
     if (SOCIAL) {
-      const b = el('<div class="lt"><div class="kicker">Step ' + (n + 1) + ' · ' + esc(s.title) + '</div><div class="cap"></div></div>');
+      const b = el('<div class="lt"><div class="kicker">' + (ADVERT ? '' : 'Step ' + (n + 1) + ' · ') + esc(s.title) + '</div><div class="cap"></div></div>');
       left.appendChild(b);
       const k = b.querySelector('.kicker');
       tl.set(k, { opacity: 0, y: 30 }, 0).to(k, { opacity: 1, y: 0, duration: 0.5 }, s.start + 0.1);
@@ -119,7 +123,7 @@
   });
 
   // ---------- the title card, and an end card ----------
-  steps.filter(isCard).forEach((s) => {
+  steps.filter(isCard).filter((s) => !FULL.includes(s.picture.type)).forEach((s) => {
     const isEnd = s.picture.type === 'end';
     const words = s.title.split(' ').map((w) => '<span>' + esc(w) + ' </span>').join('');
     const card = el('<div class="titlecard' + (isEnd ? ' endcard' : '') + '"><div class="brand">BLESSLUXE</div><div class="rule"></div><h1>' + words + '</h1><p>' + esc(s.do || '') + '</p>' +
@@ -171,12 +175,14 @@
     right.appendChild(slot);
     phone = { slot, body: slot.querySelector('.phone'), area: slot.querySelector('.msgs'), inner: slot.querySelector('.inner'), field: slot.querySelector('.type') };
   }
+  const posts = {};   // a channel's posts by name, so a later step can EDIT one in place
   function bubble(m) {
     const mine = m.from === 'me';
     const b = el('<div class="m ' + (mine ? 'me' : 'them') + '">' + (m.forwarded ? '<span class="fw">Forwarded</span>' : '') +
-      (m.photos ? '<div class="ph">' + '<span></span>'.repeat(m.photos) + '</div>' : '') + esc(m.text || '') +
+      (m.photos ? '<div class="ph' + (m.photos === 1 ? ' one' : '') + '">' + '<span></span>'.repeat(m.photos) + '</div>' : '') + esc(m.text || '') +
       (m.button ? '<span class="mbtn">' + esc(m.button) + '</span>' : '') + '</div>');
     phone.inner.appendChild(b);
+    if (m.post) posts[m.post] = b;
     return b;
   }
   function scrollTo(bottom, t) {
@@ -223,12 +229,27 @@
   let said = [];
   const isNew = (m) => !said.some((o) => (o.from || '') === (m.from || '') && (o.photos || 0) === (m.photos || 0) && (m.text || '').slice(0, 24) === (o.text || '').slice(0, 24));
   const chatPlan = chatSteps.map((s) => {
-    const fresh = s.picture.messages.filter(isNew);
+    // An edit changes a post already on the phone (a channel keeps one post per series true).
+    const edits = s.picture.messages.filter((m) => m.edit && posts[m.post]).map((m) => {
+      const b = posts[m.post];
+      const ed = el('<div class="ed">' + esc(m.text || '') + (m.button ? '<span class="mbtn">' + esc(m.button) + '</span>' : '') + '<small>edited</small></div>');
+      b.appendChild(ed);
+      // the photo stays; only the words under it change
+      const ph = b.querySelector('.ph');
+      if (ph) ed.style.top = (ph.offsetTop + ph.offsetHeight + 4) + 'px';
+      return { b, ed };
+    });
+    const fresh = s.picture.messages.filter((m) => !m.edit).filter(isNew);
     said = said.concat(fresh);
-    return { s, fresh: fresh.map((m) => ({ m, b: bubble(m) })), typed: s.picture.typing ? fresh.find((m) => m.from === 'me' && m.text) : null };
+    return { s, edits, fresh: fresh.map((m) => ({ m, b: bubble(m) })), typed: s.picture.typing ? fresh.find((m) => m.from === 'me' && m.text) : null };
   });
 
-  chatPlan.forEach(({ s, fresh, typed }, k) => {
+  chatPlan.forEach(({ s, edits, fresh, typed }, k) => {
+    edits.forEach(({ b, ed }) => {
+      const t = at(s, 0.3);
+      tl.set(ed, { opacity: 0 }, 0).to(ed, { opacity: 1, duration: 0.45 }, t);
+      outline(b, t + 0.4, end(s) - 0.25);
+    });
     const mine = fresh.filter((x) => x.m.from === 'me'), theirs = fresh.filter((x) => x.m.from !== 'me');
     const off = end(s) - 0.25;
     let tMine = at(s, mine.length && theirs.length ? 0.2 : 0.5), tTheirs = at(s, 0.78);
@@ -250,7 +271,7 @@
     });
     theirs.forEach(({ m, b }) => {
       const dotsFrom = Math.max(mine.length ? tMine + 0.7 : s.start + 0.3, tTheirs - 1.5);
-      typing(b, dotsFrom, tTheirs);
+      if (s.picture.sub !== 'channel' && tTheirs - dotsFrom > 0.5) typing(b, dotsFrom, tTheirs);   // a channel posts; it doesn't type
       pop(b, tTheirs);
       if (m.highlight) outline(b, tTheirs + 0.5, off);
     });
@@ -266,8 +287,8 @@
     tl.fromTo(touch.querySelector('i'), { opacity: 0.8, scale: 1 }, { opacity: 0, scale: 2.2, duration: 0.5, ease: 'power2.out' }, t + 0.02);
     tl.to(touch, { opacity: 0, duration: 0.25 }, t + 0.45);
   }
-  const SIZE_WORD = { open: 'Open', held: 'Held', paid: 'Paid' };
-  const sizeFace = (z, state, who) => '<b>' + esc(z.size) + '</b><i>' + SIZE_WORD[state] + (who && state !== 'open' ? ' · ' + esc(who) : '') + '</i>';
+  const SIZE_WORD = { open: 'Open', held: 'Held', paid: 'Paid', chosen: 'Chosen', out: 'Sold out' };
+  const sizeFace = (z, state, who, label) => '<b>' + esc(z.size) + '</b><i>' + esc(label || SIZE_WORD[state]) + (who && (state === 'held' || state === 'paid') ? ' · ' + esc(who) : '') + '</i>';
 
   const shopSteps = steps.filter((s) => s.picture.type === 'shop');
   let shop = null;
@@ -281,9 +302,12 @@
     let h = '';
     if (p.page) h += '<div class="ptitle">' + esc(p.page) + '</div>';
     if (p.product) h += '<div class="prod blk"><div class="photo"></div><div class="pinfo"><h3>' + esc(p.product.title) + '</h3><div class="price">' + esc(p.product.price || '') + '</div><div class="pnote">' + esc(p.product.note || '') + '</div></div></div>';
+    if (p.upload) h += '<div class="upload blk"><div class="drop"><span>' + esc(p.upload.text) + '</span><div class="shot"></div></div>' + (p.upload.tick ? '<div class="tick"><u><i>✓</i></u>' + esc(p.upload.tick) + '</div>' : '') + '</div>';
+    if (p.picks) h += '<div class="picks blk">' + p.picks.map((k, i) => '<div class="pick" data-i="' + i + '"><div class="pp pp' + (i % 3) + '"></div><span>' + esc(k.label) + '</span><em>✓</em></div>').join('') + '</div>';
+    if (p.mirror) h += '<div class="mirror"><div class="glass"></div><div class="sweep"></div><span>' + esc(p.mirror.label || '') + '</span></div>';
     if (p.meter) h += '<div class="meter blk"><div class="mlabel"><span class="mnum"><b class="was">' + p.meter.taken + '</b>' + (p.meter.to != null ? '<b class="now">' + p.meter.to + '</b>' : '') + '</span> of ' + p.meter.of + ' sizes taken</div><div class="mtrack"><div class="mfill"></div></div></div>';
-    if (p.sizes) h += '<div class="sizes blk">' + p.sizes.map((z, i) => '<div class="sz s-' + z.state + '" data-i="' + i + '">' + sizeFace(z, z.state, z.who) +
-      (z.becomes ? '<div class="szb s-' + z.becomes + '">' + sizeFace(z, z.becomes, z.who) + '</div>' : '') + '</div>').join('') + '</div>';
+    if (p.sizes) h += '<div class="sizes blk">' + p.sizes.map((z, i) => '<div class="sz s-' + z.state + '" data-i="' + i + '">' + sizeFace(z, z.state, z.who, z.label) +
+      (z.becomes ? '<div class="szb s-' + z.becomes + '">' + sizeFace(z, z.becomes, z.who, z.becomes_label) + '</div>' : '') + '</div>').join('') + '</div>';
     if (p.banner) h += '<div class="banner tone-' + (p.banner.tone || 'gold') + '">' + esc(p.banner.text) + '</div>';
     if (p.lines) h += '<div class="lines blk">' + p.lines.map((l) => '<div class="ln"><span>' + esc(l[0]) + '</span><span>' + esc(l[1]) + '</span></div>').join('') +
       (p.total ? '<div class="ln tot"><span>' + esc(p.total[0]) + '</span><span>' + esc(p.total[1]) + '</span></div>' : '') + '</div>';
@@ -344,6 +368,27 @@
       tl.set(c, { opacity: 0, y: 24 }, 0).to(c, { opacity: 1, y: 0, duration: 0.45 }, t);
       tl.fromTo(c.querySelector('b'), { letterSpacing: '0.5em', opacity: 0 }, { letterSpacing: '0.12em', opacity: 1, duration: 0.7, ease: 'power3.out' }, t + 0.2);
     }
+    // a photo is chosen, then the 18+ box ticked
+    if (p.upload) {
+      const drop = q('.drop'), shot = q('.shot'), t = at(s, 0.25);
+      tapAt(drop, t);
+      tl.set(shot, { opacity: 0, scale: 0.9 }, 0).to(shot, { opacity: 1, scale: 1, duration: 0.5, ease: 'power3.out' }, t + 0.2);
+      const tk = page.querySelector('.upload .tick');
+      if (tk) { const tt = at(s, 0.75); tapAt(tk.querySelector('u'), tt); tl.set(tk.querySelector('i'), { scale: 0 }, 0).to(tk.querySelector('i'), { scale: 1, duration: 0.25, ease: 'back.out(3)' }, tt + 0.1); }
+    }
+    // pieces picked one after another
+    (p.picks || []).filter((k) => k.tap).forEach((k, n) => {
+      const i = p.picks.indexOf(k), card = q('.pick[data-i="' + i + '"]'), t = at(s, 0.2 + n * 0.25);
+      tapAt(card, t);
+      tl.set(card.querySelector('em'), { scale: 0 }, 0).to(card.querySelector('em'), { scale: 1, duration: 0.25, ease: 'back.out(3)' }, t + 0.1);
+      tl.to(card, { borderColor: '#B8963E', duration: 0.2 }, t + 0.1);
+    });
+    // the mirror: the fitting appears, light passing across it
+    if (p.mirror) {
+      const m = q('.mirror'), t = at(s, 0.15);
+      tl.set(m, { opacity: 0, scale: 0.94 }, 0).to(m, { opacity: 1, scale: 1, duration: 0.7, ease: 'power3.out' }, t);
+      tl.fromTo(m.querySelector('.sweep'), { xPercent: -120 }, { xPercent: 220, duration: 1.4, ease: 'power2.inOut' }, t + 0.4);
+    }
     // the button: appears when its moment comes, and is pressed when the step says so
     let after = null;
     if (p.button) {
@@ -374,6 +419,123 @@
     if (p.toast) {
       const t = q('.toast'), when = after != null ? after : at(s, 0.85);
       tl.set(t, { opacity: 0, y: -30 }, 0).to(t, { opacity: 1, y: 0, duration: 0.4, ease: 'back.out(1.8)' }, when);
+    }
+  });
+
+  // ---------- an advert's full-screen pictures ----------
+  // Each wipes up over whatever was there, does its one thing in time with the voice, and leaves.
+  function full(s, cls, html) {
+    const card = el('<div class="full ' + cls + '">' + html + '</div>');
+    film.appendChild(card);
+    const t0 = s.start;
+    tl.set(card, { visibility: 'hidden' }, 0);
+    tl.set(card, { visibility: 'visible', clipPath: 'inset(100% 0% 0% 0%)' }, t0);
+    tl.to(card, { clipPath: 'inset(0% 0% 0% 0%)', duration: t0 ? 0.38 : 0.01, ease: 'power3.inOut' }, t0);
+    if (end(s) < T.total - 0.01) tl.set(card, { visibility: 'hidden' }, end(s) + 0.4);
+    return card;
+  }
+  // "*word*" is said with weight: gold on dark, white on gold.
+  const words = (line) => line.split(/\s+/).filter(Boolean).map((w) => {
+    const strong = w.startsWith('*');
+    return '<span class="kw' + (strong ? ' em' : '') + '">' + esc(w.replace(/\*/g, '')) + '</span>';
+  }).join(' ');
+
+  steps.filter((s) => FULL.includes(s.picture.type)).forEach((s) => {
+    const p = s.picture;
+    if (p.type === 'kinetic') {
+      // a sentence that is "*open*" carries on: emphasis may span words written "*women*, *men*"
+      const lines = (p.lines || []).map((l) => l.replace(/\*([^*]+)\*/g, (m, x) => x.split(' ').map((w) => '*' + w + '*').join(' ')));
+      const longest = Math.max(...lines.map((l) => l.replace(/\*/g, '').length), 4);
+      const size = Math.max(84, Math.min(170, Math.round((PORTRAIT ? 900 : 1500) / (0.52 * longest))));
+      const card = full(s, 'kinetic bg-' + (p.bg || 'ink'),
+        '<div class="kbrand">BLESSLUXE</div><div class="kblock" style="font-size:' + size + 'px">' + lines.map((l) => '<div class="kl">' + words(l) + '</div>').join('') + '<i class="kbar"></i></div>');
+      const ws = Array.from(card.querySelectorAll('.kw')), block = card.querySelector('.kblock');
+      const span = Math.min(0.8, 0.25 + ws.length * 0.08);
+      ws.forEach((w, i) => {
+        const t = at(s, ws.length > 1 ? (i / (ws.length - 1)) * span : 0) - 0.05;
+        const em = w.classList.contains('em');
+        tl.set(w, { opacity: 0, y: em ? 0 : 70, scale: em ? 1.9 : 1, filter: 'blur(10px)' }, 0);
+        tl.to(w, { opacity: 1, y: 0, scale: 1, filter: 'blur(0px)', duration: em ? 0.32 : 0.36, ease: em ? 'back.out(2.4)' : 'power3.out' }, t);
+        if (em) tl.fromTo(block, { x: 0 }, { keyframes: [{ x: -7 }, { x: 6 }, { x: -3 }, { x: 0 }], duration: 0.22, ease: 'none' }, t + 0.18);
+      });
+      tl.fromTo(block, { scale: 1 }, { scale: 1.05, duration: s.hold, ease: 'none' }, s.start);
+      tl.fromTo(card.querySelector('.kbar'), { scaleX: 0 }, { scaleX: 1, duration: 0.5, ease: 'power2.inOut' }, at(s, span) + 0.2);
+      tl.fromTo(card.querySelector('.kbrand'), { opacity: 0, letterSpacing: '0.1em' }, { opacity: 1, letterSpacing: '0.34em', duration: 0.8 }, s.start + 0.1);
+    }
+    if (p.type === 'ask') {
+      // The question, as someone would type it: a big bubble pops up, a "?" swings behind it.
+      const card = full(s, 'askcard', '<div class="kbrand">BLESSLUXE</div><div class="qmark">?</div><div class="qb"><span class="qtxt">' + esc(p.text) + '</span><i class="qtail"></i></div><div class="qdots"><u></u><u></u><u></u></div>');
+      const qb = card.querySelector('.qb'), qm = card.querySelector('.qmark'), dots = card.querySelectorAll('.qdots u');
+      tl.set(qb, { opacity: 0, scale: 0.4, y: 120, transformOrigin: '15% 100%' }, 0).set(qm, { opacity: 0, rotation: -30, scale: 0.6 }, 0).set(dots, { opacity: 0 }, 0);
+      tl.to(qm, { opacity: 0.16, rotation: 8, scale: 1, duration: 0.9, ease: 'elastic.out(1, 0.5)' }, s.start + 0.05);
+      tl.to(qb, { opacity: 1, scale: 1, y: 0, duration: 0.55, ease: 'back.out(2.2)' }, s.start + 0.12);
+      tl.to(qm, { rotation: -6, duration: s.hold, ease: 'sine.inOut' }, s.start + 0.9);
+      tl.to(dots, { opacity: 1, duration: 0.2, stagger: 0.12 }, at(s, 0.75));
+      dots.forEach((d, i) => tl.fromTo(d, { y: 0 }, { keyframes: [{ y: -14 }, { y: 0 }], duration: 0.45, repeat: 3, ease: 'sine.inOut' }, at(s, 0.75) + i * 0.12));
+    }
+    if (p.type === 'numbered') {
+      // The answer as steps: each big gold number lands with the voice, its words slide in beside it.
+      const items = p.items || [];
+      const card = full(s, 'numcard', '<div class="kbrand">BLESSLUXE</div>' + (p.title ? '<div class="ntitle">' + esc(p.title) + '</div>' : '') + '<div class="nlist">' +
+        items.map((x, i) => '<div class="ni"><b>' + (i + 1) + '</b><span>' + esc(x) + '</span></div>').join('') + '</div>');
+      const rows = Array.from(card.querySelectorAll('.ni')), title = card.querySelector('.ntitle');
+      if (title) tl.fromTo(title, { opacity: 0, y: 30 }, { opacity: 1, y: 0, duration: 0.45 }, s.start + 0.15);
+      rows.forEach((r, i) => {
+        const t = at(s, 0.02 + i * (0.86 / rows.length));
+        const b = r.querySelector('b'), sp = r.querySelector('span');
+        tl.set(b, { opacity: 0, scale: 2.4 }, 0).set(sp, { opacity: 0, x: 80 }, 0).set(r, { opacity: 0.0 }, 0);
+        tl.set(r, { opacity: 1 }, t);
+        tl.to(b, { opacity: 1, scale: 1, duration: 0.35, ease: 'back.out(2.6)' }, t);
+        tl.to(sp, { opacity: 1, x: 0, duration: 0.45 }, t + 0.1);
+        if (i) tl.to(rows[i - 1], { opacity: 0.55, duration: 0.3 }, t);
+      });
+      if (rows.length) tl.to(rows.slice(0, -1), { opacity: 1, duration: 0.3 }, end(s) - 1);
+    }
+    if (p.type === 'cards') {
+      const subs = p.subs || [];
+      const card = full(s, 'cardsfan', '<div class="kbrand">BLESSLUXE</div><div class="fan">' + (p.items || []).map((x, i) =>
+        '<div class="fc fc' + i + '"><div class="fpic"></div><b>' + esc(x) + '</b><i>' + esc(subs[i] || '') + '</i></div>').join('') + '</div>');
+      const cs = Array.from(card.querySelectorAll('.fc'));
+      cs.forEach((c, i) => {
+        const rot = (i - (cs.length - 1) / 2) * 7, t = at(s, 0.04 + i * (0.8 / cs.length));
+        tl.set(c, { opacity: 0, y: 500, rotation: rot * 3, scale: 0.8 }, 0);
+        tl.to(c, { opacity: 1, y: 0, rotation: rot, scale: 1, duration: 0.6, ease: 'back.out(1.6)' }, t);
+      });
+      tl.fromTo(card.querySelector('.fan'), { y: 0 }, { y: -30, duration: s.hold, ease: 'none' }, s.start);
+    }
+    if (p.type === 'split') {
+      const side = (x, cls, mark) => '<div class="sp ' + cls + '"><h3>' + esc(x.title) + '</h3>' + x.items.map((it) => '<div class="si"><u>' + mark + '</u><span>' + esc(it) + '</span></div>').join('') + '</div>';
+      const card = full(s, 'splitcard', side(p.left, 'them', '✕') + '<div class="vs">vs</div>' + side(p.right, 'us', '✓'));
+      const L = Array.from(card.querySelectorAll('.them .si')), R = Array.from(card.querySelectorAll('.us .si'));
+      const [hl, hr] = card.querySelectorAll('h3'), vs = card.querySelector('.vs'), them = card.querySelector('.them'), us = card.querySelector('.us');
+      tl.set([hl, hr, ...L, ...R], { opacity: 0, x: -60 }, 0).set(vs, { opacity: 0, scale: 0.3 }, 0).set(us, { opacity: 0, y: 40 }, 0);
+      tl.to(hl, { opacity: 1, x: 0, duration: 0.4 }, s.start + 0.2);
+      L.forEach((r, i) => tl.to(r, { opacity: 1, x: 0, duration: 0.4 }, at(s, 0.04 + i * 0.13)));
+      tl.to(vs, { opacity: 1, scale: 1, duration: 0.4, ease: 'back.out(3)' }, at(s, 0.43));
+      tl.to(them, { opacity: 0.45, duration: 0.5 }, at(s, 0.47)).to(us, { opacity: 1, y: 0, duration: 0.45 }, at(s, 0.47));
+      tl.to(hr, { opacity: 1, x: 0, duration: 0.4 }, at(s, 0.48));
+      R.forEach((r, i) => {
+        const t = at(s, 0.52 + i * 0.15);
+        tl.to(r, { opacity: 1, x: 0, duration: 0.4 }, t);
+        tl.fromTo(r.querySelector('u'), { scale: 0.2 }, { scale: 1, duration: 0.4, ease: 'back.out(3)' }, t + 0.1);
+      });
+    }
+    if (p.type === 'board') {
+      const sz = p.sizes || [];
+      const card = full(s, 'boardcard', '<div class="kbrand">BLESSLUXE</div><div class="bcount"><b>0</b> of ' + sz.length + ' sizes taken</div><div class="bmeter"><i></i></div><div class="bgrid">' +
+        sz.map(([z, who]) => '<div class="bt"><b>' + esc(z) + '</b><em>Open</em><span class="held"><b>' + esc(z) + '</b><em>Held · ' + esc(who) + '</em></span></div>').join('') +
+        '</div><div class="stamp">' + esc(p.stamp || 'Full') + '</div>');
+      const tiles = Array.from(card.querySelectorAll('.bt')), count = card.querySelector('.bcount b'), fill = card.querySelector('.bmeter i'), stamp = card.querySelector('.stamp');
+      tl.set(fill, { scaleX: 0 }, 0).set(stamp, { opacity: 0, scale: 3, rotation: -14 }, 0);
+      tiles.forEach((t, i) => {
+        const h = t.querySelector('.held'), when = at(s, 0.04 + i * (0.72 / tiles.length));
+        tl.set(t, { opacity: 0, y: 60 }, 0).to(t, { opacity: 1, y: 0, duration: 0.4 }, s.start + 0.15 + i * 0.07);
+        tl.set(h, { opacity: 0, scale: 0.6 }, 0).to(h, { opacity: 1, scale: 1, duration: 0.35, ease: 'back.out(2.6)' }, when);
+        tl.set(count, { textContent: String(i + 1) }, when);
+        tl.to(fill, { scaleX: (i + 1) / tiles.length, duration: 0.35 }, when);
+      });
+      tl.to(stamp, { opacity: 1, scale: 1, duration: 0.3, ease: 'power4.in' }, at(s, 0.9));
+      tl.fromTo(card.querySelector('.bgrid'), { x: 0 }, { keyframes: [{ x: -12 }, { x: 10 }, { x: -5 }, { x: 0 }], duration: 0.25, ease: 'none' }, at(s, 0.9) + 0.3);
     }
   });
 

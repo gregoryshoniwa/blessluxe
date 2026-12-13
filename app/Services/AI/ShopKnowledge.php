@@ -32,7 +32,7 @@ class ShopKnowledge
             return implode("\n\n", array_filter([
                 "## HOW BLESSLUXE WORKS — the shop's own rules, read live from its settings.\nAnswer sales and support questions from this. If something isn't covered here or by a tool, say you'll check and (on WhatsApp) call ask_for_person, or point them to the contact details below. Never invent a policy, a fee, a date or a phone number.",
                 self::who(), self::aims(), self::buying(), self::delivery(), self::paying(), self::refunds(), self::credit(), self::fittingRoom(), self::bees(),
-                self::tracking(), self::alerts(), self::accounts(), self::affiliates(), self::contact(),
+                self::tracking(), self::alerts(), self::accounts(), self::affiliates(), self::videos(), self::contact(),
             ]));
         } catch (\Throwable $e) {
             // A settings read must never take the assistant down with it.
@@ -292,6 +292,26 @@ class ShopKnowledge
             . "- The form's AI helpers (reading a supplier's post, finding colours, estimating weight) cost an affiliate {$ai} a use — from their free AI credit first, then their store credit; everything can be typed by hand for free.\n"
             . "- A return or refund on one of their pieces: the affiliate opens an issue on that sale in My shop and the team follows it up. The sale is held while the issue is open.\n"
             . "- TO A BUYER: every piece is sold by BLESSLUXE, whoever supplies it — same checkout, same returns. If their order shows a 6-digit COLLECTION REFERENCE, the piece is handed over in person: they give that reference ONLY once the piece is in their hands, never before and never to anyone on the phone. You cannot see or look up a reference — it is on their order page and receipt.\n";
+    }
+
+    /**
+     * Short how-to videos the team posted to YouTube / Facebook from the tutorial library — a
+     * link she can give on ANY channel when someone asks how something works. Only videos a
+     * person left switched on, for audiences anyone may see (staff guides never).
+     */
+    private static function videos(): string
+    {
+        $aud = ['customers'];
+        if (SiteLinks::shows('affiliate')) $aud[] = 'affiliates';
+        $v = \App\Services\TutorialLibrary::links($aud);
+        if (! $v) return '';
+        $lines = array_map(fn ($x) => "- {$x['title']} — answers: {$x['about']}" . ($x['for'] === 'affiliates' ? ' (for affiliates)' : '') . ": {$x['link']}", $v);
+
+        return "### Short how-to videos you can link to
+"
+            . "When someone asks one of these questions, answer in a sentence or two AND give the matching video's link (copy it exactly — never make one up). One video per answer, only when it fits what they asked. On WhatsApp you can send the video itself with send_tutorial.
+"
+            . implode("\n", $lines);
     }
 
     private static function contact(): string
