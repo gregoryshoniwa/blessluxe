@@ -1,0 +1,19 @@
+{
+  "name": "blessluxe-tutorial-hyperframes",
+  "version": "1.0.0",
+  "description": "The staff-on-WhatsApp tutorial, animated with HyperFrames",
+  "scripts": {
+    "render": "sh render.sh",
+    "check": "hyperframes check",
+    "preview": "hyperframes preview"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "UNLICENSED",
+  "type": "commonjs",
+  "dependencies": {
+    "gsap": "^3.15.1",
+    "hyperframes": "^0.10.41"
+  },
+  "private": true
+}

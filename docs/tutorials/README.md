@@ -14,15 +14,37 @@ Each folder here is one process flow: a written guide for the people who use it,
 - `frames/` — the pictures, named `<journey>-<step>.png`. Step `00` is the title card.
 - `flow.json` — what the pictures are drawn from. Change the words here, never in a picture.
 
-## Making the video
+## Making the video — on this Mac, free apart from the voice
 
-1. Open any editor (CapCut, Canva, DaVinci Resolve, iMovie) and make a 16:9 project at 1920×1080.
-2. Add one journey's frames in order and hold each for the seconds in `storyboard.md`.
-3. Record or generate the narration from the same table, one line per frame.
-4. A soft cross-fade between frames is enough. A journey runs a little under a minute.
+Two commands, both with Google's key from `.env` (`GOOGLE_AI_API_KEY`):
 
-For a vertical (9:16) video, put the frame in the middle of a 1080×1920 canvas on a black or
-cream background, or crop to the right half — the phone or screen sits there on its own.
+    python3 docs/tutorials/video.py docs/tutorials/forward-to-draft admin-whatsapp
+    sh docs/tutorials/animated/hyperframes/render.sh docs/tutorials/forward-to-draft admin-whatsapp portrait
+
+1. **`video.py`** makes the voice (Google's text-to-speech, voice Kore) and the music (Lyria, an
+   original instrumental), and writes into the flow's `video/` folder: `<journey>.mp4` — the
+   pictures as a slideshow — and `<journey>.timeline.json`, when each step starts and its line is
+   said. Each line and the music are paid calls (about 1.5 cents a minute of voice, 4 cents a
+   music clip) and are kept in `video/.cache`, so they are only made again when their words change.
+   Leave out the journey to do every one. **Only the line itself goes to the voice**: a direction
+   in front of it ("say warmly: …") is read aloud by this model.
+2. **`animated/hyperframes/render.sh`** draws the same journey ANIMATED — messages popping into
+   the chat, words typing themselves, a cursor pressing the buttons — with
+   [HyperFrames](https://github.com/heygen-com/hyperframes) (Apache-2.0, HTML + GSAP captured by
+   headless Chrome), on the same voice and music. Free, about 30 seconds a render. Add `portrait`
+   for 9:16 (TikTok, Reels, WhatsApp): words on top, the phone or screen below, and TikTok's and
+   Reels' own buttons and caption kept clear of anything that matters. It writes
+   `<journey>-animated.mp4` / `<journey>-animated-9x16.mp4`. The first render downloads
+   HyperFrames' own browser (about 200 MB, once).
+
+The look is `animated/hyperframes/style.css`; the choreography is `comp.js`, worked out from each
+step's picture type and timed against its spoken line — a new flow needs no new animation code.
+(Remotion and Motion Canvas were tried beside it, Dec 2026: all three looked good; HyperFrames won on
+render time, install size, licence and reusing the HTML these pictures are drawn with.)
+
+**Sending them on WhatsApp**: upload the MP4 (at most 16 MB — a minute is about 4 MB) to the
+library at `/admin/tutorials` with the question it answers and who it is for. LUXE then sends it
+when someone asks how that works. Videos are build output and are not kept in git.
 
 ## Redrawing, and adding another flow
 

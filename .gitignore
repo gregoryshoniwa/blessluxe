@@ -31,3 +31,12 @@ Thumbs.db
 /public/uploads/affiliate-messages/
 /public/uploads/affiliate-hero/
 /public/ai/affiliate-hero/
+
+# Tutorial videos are made from docs/tutorials (video.py, animated/hyperframes) and uploaded to the
+# library at /admin/tutorials — the MP4s, the paid voice cache and the timing are build output.
+/docs/tutorials/*/video/
+/docs/tutorials/__pycache__/
+# The two animation tools tried beside HyperFrames (Dec 2026); kept locally for comparison only.
+/docs/tutorials/animated/remotion/
+/docs/tutorials/animated/motion-canvas/
+/docs/tutorials/animated/shared/

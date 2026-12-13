@@ -51,7 +51,7 @@ class WhatsApp
      * anything that needs a bag, a wishlist or a signed-in account is left out —
      * she sends the link and the shopper finishes on the site.
      */
-    public const LUXE_TOOLS = ['search_products', 'view_product', 'check_inventory', 'get_recommendations', 'browse_website', 'check_order_status', 'set_reminder', 'ask_for_person', 'remember_customer', 'search_web'];
+    public const LUXE_TOOLS = ['search_products', 'view_product', 'check_inventory', 'get_recommendations', 'browse_website', 'check_order_status', 'set_reminder', 'ask_for_person', 'remember_customer', 'search_web', 'send_tutorial'];
 
     /** After a person replies from the inbox LUXE stays out of that chat this long (or until handed back). */
     public const LUXE_PAUSE_HOURS = 12;
@@ -223,6 +223,23 @@ class WhatsApp
         return self::send($phone, ['type' => 'image', 'image' => array_filter(['id' => $mediaId, 'caption' => $caption])], [
             'kind' => 'image', 'body' => $caption !== '' ? $caption : null, 'media_url' => Media::upload($file, 'whatsapp/out'), 'media_mime' => $mime, 'admin_id' => $adminId,
         ], null);
+    }
+
+    /**
+     * A video by its public address (Meta fetches it): an MP4, H.264 + AAC, at most 16 MB. Used for
+     * the tutorial library — always a reply inside the 24-hour window, never sent first.
+     */
+    public static function video(string $phone, string $url, string $caption = '', ?string $idem = null): bool
+    {
+        if (! str_starts_with($url, 'https://')) {
+            Log::info('[whatsapp] a video needs a public https address — not sent', ['url' => Str::limit($url, 120)]);
+            return false;
+        }
+        $caption = Str::limit(trim($caption), 1000, '…');
+
+        return self::send($phone, ['type' => 'video', 'video' => array_filter(['link' => $url, 'caption' => $caption])], [
+            'kind' => 'video', 'body' => $caption !== '' ? $caption : null, 'media_url' => $url, 'media_mime' => 'video/mp4',
+        ], $idem);
     }
 
     /** A question with up to three answers to tap. Their tap comes back as an ordinary message. */
@@ -432,6 +449,7 @@ class WhatsApp
     {
         return match ($log['kind'] ?? 'text') {
             'image'    => '📷 ' . ($log['body'] ?? 'Photo'),
+            'video'    => '🎬 ' . ($log['body'] ?? 'Video'),
             'template' => (string) ($log['body'] ?? ('Template: ' . ($log['template'] ?? ''))),
             default    => (string) ($log['body'] ?? ''),
         };
@@ -611,7 +629,7 @@ class WhatsApp
                 'whatsapp_phone' => $phone,
                 'tools'          => self::LUXE_TOOLS,
                 'history'        => self::history($phone, $m['id']),
-                'note'           => self::luxeNote(),
+                'note'           => self::luxeNote() . TutorialLibrary::noteFor($phone),
             ]);
             // The advert's words go in with the message: "more info on this" means the advert.
             $said = empty($m['ad']) ? $m['text'] : self::fromAdvert($m['ad'], $m['text']);
@@ -632,7 +650,10 @@ class WhatsApp
                 $withLinks = self::reply((string) $result['text'], $found);
                 if (! self::cards($phone, $ids) && $withLinks !== $plain) self::text($phone, trim(Str::after($withLinks, $plain)));
             }
+            // A how-to video she chose (send_tutorial) follows her words, never comes before them.
+            TutorialLibrary::sendQueued($phone);
         } catch (\Throwable $e) {
+            TutorialLibrary::clear($phone);
             Log::warning('[whatsapp] LUXE could not answer', ['error' => self::scrub($e->getMessage())]);
             self::text($phone, 'Sorry — I couldn\'t answer that just now. Please try again in a moment, or browse at ' . self::link('/shop'));
         }

@@ -630,6 +630,11 @@ Route::middleware('web')->prefix('admin')->group(function () {
         Route::post  ('/tutorials/videos/{videoId}/post',     [\App\Http\Controllers\Api\Admin\AdminTutorialsController::class, 'post'])->middleware('throttle:20,1');
         Route::post  ('/tutorials/videos/{videoId}/tiktok',   [\App\Http\Controllers\Api\Admin\AdminTutorialsController::class, 'tiktok'])->middleware('throttle:10,1');
         Route::get   ('/tutorials/videos/{videoId}/posts',    [\App\Http\Controllers\Api\Admin\AdminTutorialsController::class, 'posts']);
+        // The tutorial library: finished how-to videos LUXE may send on WhatsApp.
+        Route::get   ('/tutorial-library',       [\App\Http\Controllers\Api\Admin\AdminTutorialLibraryController::class, 'index']);
+        Route::post  ('/tutorial-library',       [\App\Http\Controllers\Api\Admin\AdminTutorialLibraryController::class, 'store'])->middleware('throttle:20,1');
+        Route::put   ('/tutorial-library/{id}',  [\App\Http\Controllers\Api\Admin\AdminTutorialLibraryController::class, 'update']);
+        Route::delete('/tutorial-library/{id}',  [\App\Http\Controllers\Api\Admin\AdminTutorialLibraryController::class, 'destroy']);
         Route::get   ('/agents/youtube',           [\App\Http\Controllers\Api\Admin\AdminYouTubeController::class, 'show']);
         // Reading Google Analytics back for the War Room's IT team (a person signs in with Google).
         Route::get   ('/war-room/analytics',          [\App\Http\Controllers\Api\Admin\AdminAnalyticsController::class, 'show']);

@@ -150,6 +150,7 @@ class AdminTutorialsController extends Controller
     {
         TutorialVideos::delete($videoId);
         DB::table('tutorial_posts')->where('tutorial_video_id', $videoId)->delete();
+        \App\Services\TutorialLibrary::forgetTutorialVideo($videoId);
 
         return ['ok' => true];
     }

@@ -18,6 +18,7 @@ import { api } from '../../lib/api.js';
 import { confirmDialog, toast } from '../../lib/dialog.js';
 import { Check, ChevronDown, Clapperboard, Copy, Download, ExternalLink, RefreshCw, Send, Trash2 } from 'lucide-vue-next';
 import TikTokPost from '../components/TikTokPost.vue';
+import TutorialLibrary from '../components/TutorialLibrary.vue';
 
 const STYLES = [
     { id: 'presenter', label: 'Presenter', hint: 'A real-looking presenter (your stylist, if you have one) shows it while a narrator explains.' },
@@ -28,7 +29,7 @@ const STYLES = [
 
 export default {
     name: 'AdminTutorials',
-    components: { Check, ChevronDown, Clapperboard, Copy, Download, ExternalLink, RefreshCw, Send, Trash2, TikTokPost },
+    components: { Check, ChevronDown, Clapperboard, Copy, Download, ExternalLink, RefreshCw, Send, Trash2, TikTokPost, TutorialLibrary },
     data() {
         return { tutorials: [], enabled: true, left: 0, loading: true, error: '', note: '', open: {}, editing: {}, choose: {}, busy: {}, timers: {}, STYLES,
             // Posting: the channels' connections, the one open posting panel, and what is being sent.
@@ -203,6 +204,8 @@ export default {
         <p v-if="error" class="bg-red-50 border border-red-200 text-red-800 text-sm px-4 py-3 mb-4" role="alert">{{ error }}</p>
         <p v-if="note" class="bg-emerald-50 border border-emerald-200 text-emerald-900 text-sm px-4 py-3 mb-4">{{ note }}</p>
         <p v-if="loading" class="text-sm text-zinc-500">Loading…</p>
+
+        <TutorialLibrary v-if="!loading" :tutorials="tutorials" />
 
         <!-- Where a finished video can be posted -->
         <section v-if="channels" class="bg-white border border-zinc-200 mb-4">
