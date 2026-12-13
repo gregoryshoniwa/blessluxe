@@ -59,8 +59,18 @@ class AffiliateStorefrontController extends Controller
             ->get()
             ->keyBy('product_id');
 
+        // The piece's cheapest price, for the price filter and the price sorts (the shop's own rule).
+        $minPrice = DB::table('variant_prices as vp')->join('product_variants as pv', 'pv.id', '=', 'vp.variant_id')
+            ->whereColumn('pv.product_id', 'products.id')->where('vp.currency_code', 'usd')->selectRaw('MIN(vp.amount)');
+        $priceWhere = fn ($qq, string $op, int $cents) => $qq->whereRaw('(' . $minPrice->toSql() . ') ' . $op . ' ?', array_merge($minPrice->getBindings(), [$cents]));
+        $seriesOnly = fn ($qq) => $qq->where('metadata->created_by', 'quick_series');
+        $heading = (string) $request->query('heading', '');
+
         $q = Product::withoutGlobalScope(ExclusivityScope::class)
             ->where('status', 'published')
+            // BLESSLUXE's range only — another affiliate's own stock is theirs, not ours to resell.
+            ->whereNull('owner_affiliate_id')
+            ->select('products.*')->selectSub($minPrice, 'min_price')
             ->with([
                 'variants.prices',
                 'catalogues:id,name',
@@ -70,7 +80,22 @@ class AffiliateStorefrontController extends Controller
             ->when($request->query('q'), fn ($qq, $term) => $qq->where('title', 'like', "%{$term}%"))
             ->when($request->query('catalogue'), fn ($qq, $c) => $qq
                 ->whereHas('catalogues', fn ($qc) => $qc->where('catalogues.id', $c)))
-            ->orderBy('title');
+            ->when($heading !== '', fn ($qq) => $qq->whereHas('catalogues', fn ($qc) => $qc->where('heading_id', $heading)))
+            // The same quick filters as the shop and the series page.
+            ->when($request->query('kind') === 'series', $seriesOnly)
+            ->when($request->query('kind') === 'single', fn ($qq) => $qq->soldSingly())
+            ->when($request->query('where') === 'import', fn ($qq) => $qq->where('sourcing', \App\Services\Couriers::IMPORT))
+            ->when($request->query('where') === 'local', fn ($qq) => $qq->where(fn ($w) => $w->whereNull('sourcing')->orWhere('sourcing', '!=', \App\Services\Couriers::IMPORT)))
+            ->when($request->query('picked') === 'mine', fn ($qq) => $qq->whereIn('id', $mine->filter(fn ($r) => $r->is_active)->keys()->all() ?: ['']))
+            ->when($request->query('picked') === 'not', fn ($qq) => $qq->whereNotIn('id', $mine->filter(fn ($r) => $r->is_active)->keys()->all() ?: ['']))
+            ->when((int) $request->query('min_price') > 0, fn ($qq) => $priceWhere($qq, '>=', (int) $request->query('min_price')))
+            ->when((int) $request->query('max_price') > 0, fn ($qq) => $priceWhere($qq, '<=', (int) $request->query('max_price')));
+        match ((string) $request->query('sort', 'newest')) {
+            'price-asc'  => $q->orderBy('min_price')->orderBy('title'),
+            'price-desc' => $q->orderByDesc('min_price')->orderBy('title'),
+            'title'      => $q->orderBy('title'),
+            default      => $q->orderByDesc('created_at')->orderBy('id'),
+        };
 
         $paginator = $q->paginate((int) min(60, max(12, (int) $request->query('limit', 24))));
 
@@ -132,7 +157,23 @@ class AffiliateStorefrontController extends Controller
                 'total' => $paginator->total(),
             ],
             'catalogues' => DB::table('catalogues')->orderBy('name')->get(['id', 'name']),
+            // Departments → their categories, only where something published is filed (no filter that leads nowhere).
+            'headings'   => $this->galleryHeadings(),
+            'picked'     => $mine->filter(fn ($r) => $r->is_active)->count(),
         ];
+    }
+
+    /** Women · Men · Children → categories, each with how many of our published pieces are in it. */
+    private function galleryHeadings(): array
+    {
+        $counts = DB::table('product_catalogue_map as m')->join('products as p', 'p.id', '=', 'm.product_id')
+            ->where('p.status', 'published')->whereNull('p.owner_affiliate_id')
+            ->groupBy('m.catalogue_id')->selectRaw('m.catalogue_id, COUNT(DISTINCT p.id) as n')->pluck('n', 'catalogue_id');
+        $cats = DB::table('catalogues')->whereIn('id', $counts->keys())->orderBy('name')->get(['id', 'name', 'heading_id'])->groupBy('heading_id');
+
+        return DB::table('headings')->where(fn ($w) => $w->whereNull('is_sale')->orWhere('is_sale', false))->orderBy('rank')->get(['id', 'name'])
+            ->map(fn ($h) => ['id' => $h->id, 'name' => $h->name, 'catalogues' => collect($cats->get($h->id, []))->map(fn ($c) => ['id' => $c->id, 'name' => $c->name, 'count' => (int) $counts[$c->id]])->values()->all()])
+            ->filter(fn ($h) => $h['catalogues'])->values()->all();
     }
 
     /**
