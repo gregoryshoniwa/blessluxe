@@ -73,7 +73,7 @@ class QuickEditController extends Controller
         ]);
 
         try {
-            $draft = QuickDrafts::find($product->id);
+            $draft = QuickDrafts::find($product->id, $product->owner_affiliate_id);
             $out = QuickEdit::update($product, $d, $request->file('images') ?? []);
             if ($draft) {
                 if (! empty($d['size_runs'])) QuickDrafts::setRuns($product->fresh(), $d['size_runs']);

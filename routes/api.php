@@ -372,6 +372,13 @@ Route::middleware('web')->prefix('account')->group(function () {
     Route::post('/affiliate/own/quick/series/read',    [\App\Http\Controllers\Api\AffiliateOwnController::class, 'read'])->middleware('throttle:own-ai');
     Route::post('/affiliate/own/quick/series/weight',  [\App\Http\Controllers\Api\AffiliateOwnController::class, 'weight'])->middleware('throttle:own-ai');
     Route::post('/affiliate/own/quick/series/colours', [\App\Http\Controllers\Api\AffiliateOwnController::class, 'colours'])->middleware('throttle:own-ai');
+    Route::get   ('/affiliate/own/drafts',                [\App\Http\Controllers\Api\AffiliateOwnController::class, 'drafts']);
+    Route::post  ('/affiliate/own/drafts/{id}/publish',   [\App\Http\Controllers\Api\AffiliateOwnController::class, 'publishDraft'])->middleware('throttle:own-list');
+    Route::delete('/affiliate/own/drafts/{id}',           [\App\Http\Controllers\Api\AffiliateOwnController::class, 'deleteDraft']);
+    Route::get   ('/affiliate/own/quick/form/{id}',       [\App\Http\Controllers\Api\AffiliateOwnController::class, 'draftForm']);
+    Route::post  ('/affiliate/own/quick/edit/{id}',       [\App\Http\Controllers\Api\AffiliateOwnController::class, 'draftSave'])->middleware('throttle:own-list');
+    Route::post  ('/affiliate/own/telegram/link',         [\App\Http\Controllers\Api\AffiliateOwnController::class, 'telegramLink'])->middleware('throttle:10,1');
+    Route::delete('/affiliate/own/telegram',              [\App\Http\Controllers\Api\AffiliateOwnController::class, 'telegramUnlink']);
     Route::put ('/affiliate/own/pieces/{id}',          [\App\Http\Controllers\Api\AffiliateOwnController::class, 'setPiece']);
     Route::get ('/affiliate/own/collect',              [\App\Http\Controllers\Api\AffiliateOwnController::class, 'collectDesk']);
     Route::post('/affiliate/own/collect/find',         [\App\Http\Controllers\Api\AffiliateOwnController::class, 'collectFind'])->middleware('throttle:own-claim');

@@ -53,7 +53,7 @@ class QuickSeriesController extends Controller
     /** GET /api/admin/quick/telegram/drafts — whose Telegram may forward supplier posts to the bot to draft a series. */
     public function telegramDrafts()
     {
-        $chats = \Illuminate\Support\Facades\DB::table('telegram_staff_chats as t')->leftJoin('users as u', 'u.id', '=', 't.user_id')
+        $chats = \Illuminate\Support\Facades\DB::table('telegram_staff_chats as t')->leftJoin('users as u', 'u.id', '=', 't.user_id')->whereNull('t.affiliate_id')
             ->orderByDesc('t.created_at')->get(['t.id', 't.first_name', 't.created_at', 't.last_draft_at', 'u.name', 'u.email']);
 
         return [
@@ -76,7 +76,7 @@ class QuickSeriesController extends Controller
     /** DELETE /api/admin/quick/telegram/drafts/{id} */
     public function telegramDraftsUnlink(int $id)
     {
-        \Illuminate\Support\Facades\DB::table('telegram_staff_chats')->where('id', $id)->delete();
+        \Illuminate\Support\Facades\DB::table('telegram_staff_chats')->where('id', $id)->whereNull('affiliate_id')->delete();
 
         return $this->telegramDrafts();
     }

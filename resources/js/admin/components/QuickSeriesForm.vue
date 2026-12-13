@@ -210,7 +210,7 @@ export default {
         async fillFrom(id) {
             this.loadingSource = true;
             try {
-                const { form: s } = await api.get(`/api/admin/quick/form/${id}`);
+                const { form: s } = await api.get(`${this.api}/form/${id}`);
                 this.source = s;
                 const f = this.form;
                 for (const k of ['title', 'description', 'reference', 'catalogue_ids', 'cost', 'single_price', 'margin', 'fixed', 'origin', 'weight', 'ship_rate']) f[k] = s[k] ?? f[k];
@@ -958,7 +958,7 @@ export default {
                     {{ saving ? 'Saving…' : seriesCount > 1 ? `Publish ${seriesCount} series` : 'Publish series' }}
                 </button>
                 <button @click="save(false)" :disabled="saving || loadingSource || !form.title.trim()" class="border border-zinc-300 px-5 py-2.5 text-xs font-semibold tracking-[0.2em] uppercase hover:border-zinc-500 disabled:opacity-40">Save, keep as draft</button>
-                <router-link :to="`/admin/products/${editId}`" class="text-xs text-zinc-600 underline">Open the full product editor</router-link>
+                <router-link v-if="!seller" :to="`/admin/products/${editId}`" class="text-xs text-zinc-600 underline">Open the full product editor</router-link>
             </div>
             <div v-else-if="editing" class="flex flex-col gap-2">
                 <button @click="save(false)" :disabled="saving || loadingSource || !form.title.trim()" class="bg-gold text-white px-5 py-3 text-xs font-semibold tracking-[0.3em] uppercase hover:bg-gold-dark disabled:opacity-50">

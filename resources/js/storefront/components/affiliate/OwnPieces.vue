@@ -2,7 +2,8 @@
 import { api } from '../../../lib/api.js';
 import { toast, confirmDialog } from '../../../lib/dialog.js';
 import QuickSeriesForm from '../../../admin/components/QuickSeriesForm.vue';
-import { Plus, ArrowLeft, KeyRound, ExternalLink, AlertCircle, Sparkles, Shirt, Users } from 'lucide-vue-next';
+import QuickDraftsPanel from '../../../admin/components/QuickDraftsPanel.vue';
+import { Plus, ArrowLeft, KeyRound, ExternalLink, AlertCircle, Sparkles, Shirt, Users, Send } from 'lucide-vue-next';
 
 /**
  * The dashboard's "My pieces" tab. An affiliate lists their own stock with the same quick form
@@ -15,16 +16,17 @@ import { Plus, ArrowLeft, KeyRound, ExternalLink, AlertCircle, Sparkles, Shirt, 
  */
 export default {
     name: 'OwnPieces',
-    components: { QuickSeriesForm, Plus, ArrowLeft, KeyRound, ExternalLink, AlertCircle, Sparkles, Shirt, Users },
+    components: { QuickSeriesForm, QuickDraftsPanel, Plus, ArrowLeft, KeyRound, ExternalLink, AlertCircle, Sparkles, Shirt, Users, Send },
     emits: ['changed', 'loaded', 'collect'],
     data() {
-        return { d: null, adding: '', choosing: false, view: 'pieces', code: '', claiming: false, claimError: '', issueFor: null, issue: { kind: 'return', note: '' }, sending: false };
+        return { d: null, adding: '', editing: '', linking: false, choosing: false, view: this.$route?.query?.drafts ? 'drafts' : 'pieces', code: '', claiming: false, claimError: '', issueFor: null, issue: { kind: 'return', note: '' }, sending: false };
     },
     computed: {
         waitingSales() { return (this.d?.sales || []).filter((s) => s.status === 'awaiting_collection'); },
         openIssues() { return (this.d?.issues || []).filter((i) => i.status === 'open').length; },
         views() {
             return [
+                { id: 'drafts', name: 'Drafts', count: this.d.drafts || 0 },
                 { id: 'pieces', name: 'Pieces', count: this.d.pieces.length },
                 { id: 'sales', name: 'Sales', count: this.d.sales.length },
                 { id: 'issues', name: 'Issues', count: this.openIssues },
@@ -44,11 +46,32 @@ export default {
             try { this.d = await api.get('/api/account/affiliate/own'); } catch { this.d = null; }
             this.$emit('loaded', this.d);
         },
-        saved() { this.adding = ''; this.view = 'pieces'; this.load(); this.$emit('changed'); },
+        saved(r) {
+            const wasDraft = !!this.editing;
+            this.adding = ''; this.editing = '';
+            this.view = wasDraft && !r?.published ? 'drafts' : 'pieces';
+            this.load(); this.$emit('changed');
+        },
+        editDraft(id) { this.editing = id; this.$nextTick(() => this.$el?.scrollIntoView?.({ behavior: 'smooth', block: 'start' })); },
+        /** Opens Telegram on a one-time link; pressing Start there links it. */
+        async linkTelegram() {
+            const win = window.open('', '_blank');
+            this.linking = true;
+            try {
+                const r = await api.post('/api/account/affiliate/own/telegram/link');
+                if (win) win.location.href = r.url; else window.location.href = r.url;
+                window.addEventListener('focus', this.load, { once: true });
+            } catch (e) { win?.close(); toast(e.message || 'Could not make the link.', { tone: 'error' }); }
+            finally { this.linking = false; }
+        },
+        async unlinkTelegram() {
+            if (!(await confirmDialog({ title: 'Unlink your Telegram?', body: 'Posts you forward to the bot will no longer make drafts. Drafts already saved stay.', confirmLabel: 'Unlink' }))) return;
+            try { this.d = await api.del('/api/account/affiliate/own/telegram'); } catch (e) { toast(e.message || 'Could not unlink.', { tone: 'error' }); }
+        },
         start(kind) { this.choosing = false; this.adding = kind; this.$nextTick(() => this.$el?.scrollIntoView?.({ behavior: 'smooth', block: 'start' })); },
         /** Leaving the form throws away what was typed — ask first. */
         async leave() {
-            if (await confirmDialog({ title: 'Leave without saving?', body: 'What you have filled in will be lost.', confirmLabel: 'Leave', cancelLabel: 'Keep going' })) this.adding = '';
+            if (await confirmDialog({ title: 'Leave without saving?', body: 'What you have filled in will be lost.', confirmLabel: 'Leave', cancelLabel: 'Keep going' })) { this.adding = ''; this.editing = ''; }
         },
         async claim() {
             if (!this.code.trim() || this.claiming) return;
@@ -87,12 +110,12 @@ export default {
 <template>
     <section v-if="d && d.enabled" class="scroll-mt-32">
         <!-- ── Adding: the form, one step at a time ── -->
-        <div v-if="adding">
+        <div v-if="adding || editing">
             <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
                 <button @click="leave" class="inline-flex items-center gap-2 text-xs tracking-widest uppercase min-h-11 text-black/70 hover:text-black"><ArrowLeft class="w-4 h-4" /> My pieces</button>
-                <h2 class="font-display text-sm tracking-widest uppercase">{{ adding === 'series' ? 'New series' : 'New piece' }}</h2>
+                <h2 class="font-display text-sm tracking-widest uppercase">{{ editing ? 'Check your draft' : adding === 'series' ? 'New series' : 'New piece' }}</h2>
             </div>
-            <QuickSeriesForm :key="adding" :mode="adding" api="/api/account/affiliate/own/quick" seller stepper
+            <QuickSeriesForm :key="editing || adding" :mode="editing ? 'series' : adding" :edit-id="editing" api="/api/account/affiliate/own/quick" seller stepper
                 :ai-price="d.ai.price_label" :ai-note="aiNote" @saved="saved" @ai="load" />
         </div>
 
@@ -126,6 +149,17 @@ export default {
                 <button @click="choosing = true" class="bg-gold text-white px-5 min-h-11 text-xs tracking-widest uppercase inline-flex items-center gap-2 w-full sm:w-auto justify-center"><Plus class="w-4 h-4" /> Add a piece or series</button>
             </header>
 
+            <!-- Forward a supplier's post to the bot → a draft of their own piece. -->
+            <div v-if="d.telegram && d.telegram.bot" class="bg-white border border-gold/15 p-4 mb-4 flex flex-wrap items-center gap-3">
+                <Send class="w-5 h-5 text-sky-600 shrink-0" />
+                <p class="flex-1 min-w-[14rem] text-sm text-black/70">
+                    <template v-if="d.telegram.linked">Your Telegram is linked. Forward a supplier's post (photos and caption) to <strong class="text-black">@{{ d.telegram.bot }}</strong> and it waits under <button @click="view = 'drafts'" class="underline text-gold-dark">Drafts</button> for you to check and publish. Each post read costs {{ d.ai.price_label }}.</template>
+                    <template v-else><strong class="text-black">List from Telegram.</strong> Link your Telegram, then forward a supplier's post to our bot — the AI reads the photos, price and sizes and saves a draft here for you to check. {{ d.ai.price_label }} a post.</template>
+                </p>
+                <button v-if="d.telegram.linked" @click="unlinkTelegram" class="text-xs underline text-black/50 hover:text-red-600 min-h-11">Unlink</button>
+                <button v-else @click="linkTelegram" :disabled="linking" class="border border-gold text-gold-dark px-4 min-h-11 text-xs tracking-widest uppercase hover:bg-gold/5 disabled:opacity-50">Link my Telegram</button>
+            </div>
+
             <!-- First: what needs doing. The hand-over is the only thing that pays out a local sale. -->
             <div v-if="waitingSales.length" class="border border-gold/40 bg-gold/5 p-4 mb-4">
                 <p class="text-sm"><strong>{{ d.waiting.collection }}</strong> is waiting on {{ d.waiting.collection_count }} hand-over{{ d.waiting.collection_count === 1 ? '' : 's' }}.
@@ -137,7 +171,7 @@ export default {
             </div>
 
             <!-- Nothing yet: say how it works, once. -->
-            <div v-if="!d.pieces.length && !d.sales.length" class="bg-white border border-gold/15 p-6 md:p-10 text-center">
+            <div v-if="!d.pieces.length && !d.sales.length && !d.drafts" class="bg-white border border-gold/15 p-6 md:p-10 text-center">
                 <p class="font-display text-lg tracking-widest uppercase">Sell your own stock here</p>
                 <ol class="mt-4 grid sm:grid-cols-3 gap-4 text-sm text-black/65 text-left max-w-3xl mx-auto">
                     <li><strong class="block text-black">1 · List it</strong>Photos, a price and the sizes — five short steps, or let the AI read your supplier's post.</li>
@@ -156,8 +190,13 @@ export default {
                     </button>
                 </nav>
 
+                <!-- Drafts: forwarded to the bot, or saved as a draft — nothing on sale until published. -->
+                <div v-if="view === 'drafts'" class="p-3">
+                    <QuickDraftsPanel api="/api/account/affiliate/own/drafts" seller @edit="editDraft" @count="d.drafts = $event" />
+                </div>
+
                 <!-- What they listed -->
-                <template v-if="view === 'pieces'">
+                <template v-else-if="view === 'pieces'">
                     <p v-if="!d.pieces.length" class="px-5 py-8 text-sm text-black/50 text-center">Nothing listed at the moment.</p>
                     <ul v-else class="divide-y divide-gold/10">
                         <li v-for="p in d.pieces" :key="p.id" class="px-4 sm:px-5 py-3 flex items-center gap-3 flex-wrap sm:flex-nowrap">

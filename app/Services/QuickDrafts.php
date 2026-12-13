@@ -20,15 +20,15 @@ use Illuminate\Support\Str;
  *
  * A draft is a product (`status = draft`, `metadata.created_by = quick_series`) with its series
  * definition and NO series yet. Publishing opens one series per size run exactly as the Quick form's
- * Publish does; until then nothing about it is on the shop. Only the shop's own drafts — an
- * affiliate's are theirs.
+ * Publish does; until then nothing about it is on the shop. Each shop sees its own: `$owner` null is
+ * the shop's, an affiliate id is that affiliate's (My pieces → Drafts).
  */
 class QuickDrafts
 {
     /** The draft series, newest first, each with what it still needs before it can go on sale. */
-    public static function list(int $page = 1, int $per = 25): array
+    public static function list(int $page = 1, int $per = 25, ?string $owner = null): array
     {
-        $q = self::query();
+        $q = self::query($owner);
         $total = (clone $q)->count();
         $rows = $q->with(['variants.prices' => fn ($p) => $p->where('currency_code', 'usd'), 'catalogues:id,name', 'images' => fn ($i) => $i->orderBy('rank')])
             ->orderByDesc('created_at')->forPage($page, $per)->get();
@@ -57,23 +57,24 @@ class QuickDrafts
         ];
     }
 
-    public static function count(): int
+    public static function count(?string $owner = null): int
     {
-        return self::query()->count();
+        return self::query($owner)->count();
     }
 
-    private static function query()
+    private static function query(?string $owner = null)
     {
-        return Product::withoutGlobalScopes()->where('status', 'draft')->whereNull('owner_affiliate_id')
+        return Product::withoutGlobalScopes()->where('status', 'draft')
+            ->when($owner, fn ($q) => $q->where('owner_affiliate_id', $owner), fn ($q) => $q->whereNull('owner_affiliate_id'))
             ->where('metadata->created_by', 'quick_series')
             ->whereExists(fn ($d) => $d->from('pack_definitions')->whereColumn('pack_definitions.product_id', 'products.id')->whereNull('pack_definitions.deleted_at'))
             ->whereNotExists(fn ($c) => $c->from('pack_campaigns')->join('pack_definitions', 'pack_definitions.id', '=', 'pack_campaigns.pack_definition_id')
                 ->whereColumn('pack_definitions.product_id', 'products.id')->whereNull('pack_campaigns.deleted_at'));
     }
 
-    public static function find(string $id): ?Product
+    public static function find(string $id, ?string $owner = null): ?Product
     {
-        return self::query()->find($id);
+        return self::query($owner)->find($id);
     }
 
     /** Where it came from, in words. */
@@ -176,7 +177,7 @@ class QuickDrafts
                 foreach ($runs as $run) {
                     $code = AdminPackController::makePublicCode();
                     $camp = PackCampaign::create([
-                        'id' => 'pcam_' . Str::random(16), 'pack_definition_id' => $def->id, 'host_kind' => 'admin', 'public_code' => $code, 'status' => 'open',
+                        'id' => 'pcam_' . Str::random(16), 'pack_definition_id' => $def->id, 'host_kind' => 'admin', 'owner_affiliate_id' => $p->owner_affiliate_id, 'public_code' => $code, 'status' => 'open',
                         'title' => $p->title . ($colour ? " · {$colour}" : '') . (count($runs) > 1 ? " · sizes {$run[0]}–" . end($run) : ''),
                         'expires_at' => $days > 0 ? now()->addDays($days) : null,
                         'colour' => $colour, 'colours' => $pick ? array_map(fn ($c) => ['name' => $c, 'cover' => null], $colours) : null,

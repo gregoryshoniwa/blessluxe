@@ -305,10 +305,13 @@ class AffiliateOwn
                     ->whereNull('c.deleted_at')->orderByDesc('c.created_at')->get(['c.public_code', 'c.status'])->map(fn ($c) => ['code' => $c->public_code, 'status' => $c->status])->all() : [];
                 $price = DB::table('variant_prices as vp')->join('product_variants as v', 'v.id', '=', 'vp.variant_id')->where('v.product_id', $p->id)->min('vp.amount');
 
+                // A draft that has never opened a series waits under Drafts, not here.
+                if ($series && ! $codes && $p->status === 'draft') return null;
+
                 return ['id' => $p->id, 'title' => $p->title, 'thumbnail' => $p->thumbnail, 'status' => $p->status, 'where' => $p->sourcing === Couriers::IMPORT ? 'import' : 'local',
                     'series' => $series, 'runs' => $codes, 'price' => $price !== null ? self::money((int) $price) : null, 'sold' => (int) $p->purchases_count,
                     'link' => $series ? (($codes[0]['code'] ?? null) ? '/shop/series/' . $codes[0]['code'] : null) : '/shop/' . $p->handle];
-            })->all();
+            })->filter()->values()->all();
         $sales = DB::table('affiliate_own_sales')->where('affiliate_id', $a->id)->orderByDesc('id')->limit(100)->get();
         $sum = fn (array $st) => (int) $sales->whereIn('status', $st)->sum('amount');
 
@@ -320,6 +323,9 @@ class AffiliateOwn
                     ? (fn ($w) => ['balance' => $w['total'], 'balance_label' => $w['total_label'], 'free' => $w['free'], 'free_label' => $w['free_label'], 'paid_label' => $w['paid_label'], 'verify_for' => $w['verify_for']])(AiCredit::wallet($me))
                     : ['balance' => 0, 'balance_label' => self::money(0), 'free' => 0, 'free_label' => self::money(0), 'paid_label' => self::money(0), 'verify_for' => null]),
             'pieces' => $pieces,
+            'drafts' => QuickDrafts::count($a->id),
+            // Forward a supplier's post to the bot → a draft of their own piece.
+            'telegram' => ['bot' => TelegramTell::bot(), 'linked' => DB::table('telegram_staff_chats')->where('affiliate_id', $a->id)->exists()],
             // To hand a piece over the affiliate has to reach the buyer: first name and phone, for a piece in
             // Zimbabwe, only until it is collected. Nothing else about the buyer is ever shown (privacy page §4).
             'sales' => $sales->map(fn ($x) => self::saleShape($x) + ['buyer' => $x->status === 'awaiting_collection' ? self::buyerOf($x->order_id) : null])->all(),

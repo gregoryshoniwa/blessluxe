@@ -60,9 +60,9 @@ class TelegramDraftsTest extends TestCase
         return (string) ob_get_clean();
     }
 
-    private function webhook(array $message)
+    private function webhook(array $message, int $chat = 555)
     {
-        return $this->postJson('/api/store/telegram/webhook', ['message' => $message + ['chat' => ['id' => 555, 'type' => 'private'], 'from' => ['first_name' => 'Greg']]],
+        return $this->postJson('/api/store/telegram/webhook', ['message' => $message + ['chat' => ['id' => $chat, 'type' => 'private'], 'from' => ['first_name' => 'Greg']]],
             ['X-Telegram-Bot-Api-Secret-Token' => TelegramTell::secret()])->assertOk();
     }
 
@@ -150,6 +150,54 @@ class TelegramDraftsTest extends TestCase
 
         $this->webhook(['text' => '/unlink']);
         $this->assertSame(0, DB::table('telegram_staff_chats')->count());
+    }
+
+    #[Test]
+    public function an_affiliate_links_their_telegram_and_a_forward_becomes_a_draft_of_their_own_piece_paid_like_their_ai_helpers(): void
+    {
+        DB::table('customers')->insert(['id' => 'cust_jane', 'email' => 'jane@test.test', 'password' => bcrypt('x'), 'first_name' => 'Jane', 'last_name' => 'Moyo', 'loyalty_points' => 0, 'created_at' => now(), 'updated_at' => now()]);
+        \App\Models\Affiliate::create(['id' => 'aff_1', 'code' => 'JANE10', 'email' => 'jane@test.test', 'first_name' => 'Jane', 'commission_rate' => 20, 'status' => 'active', 'customer_id' => 'cust_jane']);
+        \App\Services\AffiliateOwn::setConfig(['enabled' => true, 'ai_cents' => 10]);
+        \App\Services\StoreCredit::setConfig(['enabled' => true]);
+        \App\Services\StoreCredit::credit('cust_jane', 100, 'topup', 'test:1');
+        $jane = fn () => $this->actingAs(\App\Models\Customer::find('cust_jane'), 'customer');
+
+        $this->assertFalse($jane()->getJson('/api/account/affiliate/own')->json('telegram.linked'));
+        $url = $jane()->postJson('/api/account/affiliate/own/telegram/link')->assertOk()->json('url');
+        $this->webhook(['text' => '/start ' . substr($url, strlen('https://t.me/BlessluxeBot?start='))], 777);
+        $this->assertStringContainsString('Linked to your BLESSLUXE shop', collect($this->said())->last());
+        $this->assertTrue($jane()->getJson('/api/account/affiliate/own')->json('telegram.linked'));
+
+        // A forward: photo + caption → HER draft, at her markup, her supplier, 10 cents of her credit.
+        $this->webhook($this->forward('a1', ['caption' => "Seri \$60\n46-48-50-52"]), 777);
+        $p = DB::table('products')->where('owner_affiliate_id', 'aff_1')->first();
+        $this->assertSame('draft', $p->status);
+        $this->assertSame(7800, (int) DB::table('variant_prices as vp')->join('product_variants as v', 'v.id', '=', 'vp.variant_id')->where('v.product_id', $p->id)->min('vp.amount'));   // $60 + 30%
+        $this->assertSame('aff_1', DB::table('suppliers')->where('id', $p->supplier_id)->value('affiliate_id'));
+        $this->assertSame(90, \App\Services\StoreCredit::balance('cust_jane'));
+        $this->assertStringContainsString('/affiliate/JANE10/dashboard?tab=own&drafts=1', json_decode(collect($this->calls)->last(fn ($c) => $c[0] === 'sendMessage')[1]['reply_markup'], true)['inline_keyboard'][0][0]['url']);
+
+        // It waits in HER drafts — not the shop's, not her pieces — and she can open, publish it as hers.
+        $this->assertSame(1, $jane()->getJson('/api/account/affiliate/own/drafts')->json('total'));
+        $dash = $jane()->getJson('/api/account/affiliate/own')->json();
+        $this->assertSame([1, []], [$dash['drafts'], $dash['pieces']]);
+        $jane()->putJson("/api/account/affiliate/own/pieces/{$p->id}", ['status' => 'published'])->assertStatus(422);
+        $jane()->getJson("/api/account/affiliate/own/quick/form/{$p->id}")->assertOk()->assertJsonPath('form.status', 'draft');
+        $this->actingAs(User::factory()->create(), 'web');
+        $this->assertSame(0, $this->getJson('/api/admin/quick/drafts')->json('total'));
+        $jane()->postJson("/api/account/affiliate/own/drafts/{$p->id}/publish")->assertOk();
+        $this->assertSame(['aff_1'], DB::table('pack_campaigns')->pluck('owner_affiliate_id')->unique()->values()->all());
+
+        // A post the reader can't price costs her nothing.
+        $this->read['cost'] = null;
+        $this->webhook(['message_id' => 9, 'photo' => [['file_id' => 'a9', 'width' => 500, 'height' => 500]], 'caption' => 'New in!'], 777);
+        $this->assertStringContainsString('Nothing was charged', collect($this->said())->last());
+        $this->assertSame(90, \App\Services\StoreCredit::balance('cust_jane'));
+
+        // Switched off: forwards stop making drafts.
+        \App\Services\AffiliateOwn::setConfig(['enabled' => false]);
+        $this->webhook(['message_id' => 10, 'photo' => [['file_id' => 'a10', 'width' => 500, 'height' => 500]], 'caption' => 'Seri $50 S-XL'], 777);
+        $this->assertStringContainsString("open at the moment", collect($this->said())->last());
     }
 
     #[Test]

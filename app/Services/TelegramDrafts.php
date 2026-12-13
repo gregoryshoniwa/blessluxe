@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\Affiliate;
 use App\Models\Product;
 use App\Models\User;
 use Illuminate\Http\UploadedFile;
@@ -18,9 +19,13 @@ use Illuminate\Support\Str;
  * `QuickSeries::create(... publish: false)` — never published from here; they check and publish at
  * /admin/quick?edit=.
  *
- * Only a chat linked to a STAFF account may draft: linked by pressing Start on a one-time link made
- * on the admin page (`linkFor`), never by anything the chat itself says. Anyone else's photos are
- * ignored, as before.
+ * Only a LINKED chat may draft: a staff account (link made on the admin page, `linkFor`) or an
+ * active AFFILIATE while their own pieces are switched on (link made in My pieces,
+ * `linkForAffiliate`) — linked by pressing Start on a one-time link, never by anything the chat
+ * itself says. Anyone else's photos are ignored. An affiliate's draft is THEIR piece
+ * (`QuickSeries::$seller`), with their own suppliers and markup, read at the same price as their
+ * other AI helpers (free AI credit first, then store credit — given back if nothing comes of it),
+ * and it waits in My pieces → Drafts.
  *
  * A post comes in pieces: each photo of an album is its own message, and the caption is often a
  * separate message after them. Everything a staff chat sends is gathered (`receive`) and drafted as
@@ -34,6 +39,8 @@ class TelegramDrafts
     /** Minutes before photos nobody sent words for are drafted from the photos alone. */
     public const GIVE_UP = 3;
     public const PER_HOUR = 20;
+    /** An affiliate's starting markup on a forwarded draft — the same as their quick form's default. */
+    public const AFFILIATE_SUMS = ['margin' => 30, 'fixed' => 0];
 
     /** The address that links THIS staff member's Telegram: pressing Start there is the proof. */
     public static function linkFor(int $userId): ?string
@@ -47,11 +54,43 @@ class TelegramDrafts
         return "https://t.me/{$bot}?start={$code}";
     }
 
-    /** "/start staff…" — true when it was a staff link (answered here), false when it is someone else's /start. */
+    /** The address that links an AFFILIATE's Telegram, for drafts of their own pieces. */
+    public static function linkForAffiliate(string $affiliateId): ?string
+    {
+        $bot = TelegramTell::bot();
+        if (! $bot) return null;
+        TelegramTell::ensureWebhook();
+        $code = 'staff' . Str::random(32);
+        Cache::put('telegram.staff:' . $code, ['affiliate' => $affiliateId], now()->addMinutes(30));
+
+        return "https://t.me/{$bot}?start={$code}";
+    }
+
+    /** Is this affiliate allowed to draft right now? Null = yes, else why not. */
+    private static function affiliateProblem(?Affiliate $a): ?string
+    {
+        if (! $a || $a->status !== 'active') return 'Your affiliate account is not active, so forwards no longer make drafts.';
+        if (! AffiliateOwn::settings()['enabled']) return 'Adding your own pieces isn\'t open at the moment.';
+
+        return null;
+    }
+
+    /** "/start staff…" — true when it was a drafting link (answered here), false when it is someone else's /start. */
     public static function start(string $chat, string $code, string $first): bool
     {
         if (! str_starts_with($code, 'staff')) return false;
-        $userId = Cache::pull('telegram.staff:' . $code);
+        $who = Cache::pull('telegram.staff:' . $code);
+        if (is_array($who) && isset($who['affiliate'])) {
+            $a = Affiliate::find($who['affiliate']);
+            if ($why = self::affiliateProblem($a)) { TelegramPosts::direct($chat, null, e($why), null); return true; }
+            DB::table('telegram_staff_chats')->updateOrInsert(['chat_id' => $chat], [
+                'user_id' => null, 'affiliate_id' => $a->id, 'first_name' => $first ?: null, 'updated_at' => now(), 'created_at' => now(),
+            ]);
+            TelegramPosts::direct($chat, null, "Linked to your BLESSLUXE shop <b>" . e($a->name ?: $a->code) . "</b> ✅\n\nForward me a supplier's post — its photos and its caption (they can come as separate messages) — and I'll save it as a <b>draft</b> of your own piece, in My pieces → Drafts. Nothing goes on sale until you publish it.\n\nEach post read costs " . AffiliateOwn::money(AffiliateOwn::settings()['ai_cents']) . " from your AI credit, like the form's AI helpers. Send /unlink to stop.", null);
+
+            return true;
+        }
+        $userId = is_array($who) ? ($who['user'] ?? null) : $who;
         $user = $userId ? User::find($userId) : null;
         if (! $user || ! ($user->is_active ?? true)) {
             TelegramPosts::direct($chat, null, 'That link has expired. Make a new one on the admin page: Quick process → Series → Link my Telegram.', null);
@@ -59,7 +98,7 @@ class TelegramDrafts
             return true;
         }
         DB::table('telegram_staff_chats')->updateOrInsert(['chat_id' => $chat], [
-            'user_id' => $user->id, 'first_name' => $first ?: null, 'updated_at' => now(), 'created_at' => now(),
+            'user_id' => $user->id, 'affiliate_id' => null, 'first_name' => $first ?: null, 'updated_at' => now(), 'created_at' => now(),
         ]);
         TelegramPosts::direct($chat, null, "Linked to " . e($user->name ?: $user->email) . " ✅\n\nForward me a supplier's post — its photos and its caption (they can come as separate messages), from any channel or group — and I'll save it as a <b>draft series</b> for you to check and publish. Nothing goes on sale from here.\n\nSend /unlink to stop.", null);
 
@@ -235,12 +274,16 @@ class TelegramDrafts
     {
         $chat = (string) $staff->chat_id;
         $site = rtrim((string) config('app.url'), '/');
+        $affiliate = ($staff->affiliate_id ?? null) ? Affiliate::find($staff->affiliate_id) : null;
+        if (($staff->affiliate_id ?? null) && ($why = self::affiliateProblem($affiliate))) { TelegramPosts::direct($chat, null, e($why), null); return; }
+        $open = fn (string $id) => $affiliate ? "{$site}/affiliate/{$affiliate->code}/dashboard?tab=own&drafts=1" : "{$site}/admin/quick?edit={$id}";
 
-        // The same post forwarded twice opens the first draft.
+        // The same post forwarded twice opens the first draft (each shop's own).
         if ($origin['ref'] ?? null) {
-            $had = Product::withoutGlobalScopes()->where('metadata->telegram_post', $origin['ref'])->value('id');
+            $had = Product::withoutGlobalScopes()->where('metadata->telegram_post', $origin['ref'])
+                ->when($affiliate, fn ($q) => $q->where('owner_affiliate_id', $affiliate->id), fn ($q) => $q->whereNull('owner_affiliate_id'))->value('id');
             if ($had) {
-                TelegramPosts::direct($chat, null, 'That post is already a draft.', ['text' => 'Open it', 'url' => "{$site}/admin/quick?edit={$had}"]);
+                TelegramPosts::direct($chat, null, 'That post is already a draft.', ['text' => 'Open it', 'url' => $open($had)]);
 
                 return;
             }
@@ -263,16 +306,39 @@ class TelegramDrafts
             return;
         }
 
+        // An affiliate pays for the read as for any AI helper; given back below if nothing comes of it.
+        $charge = null;
+        if ($affiliate) {
+            try {
+                $charge = AffiliateOwn::chargeAi($affiliate, 'telegram');
+            } catch (NotEnoughCredit $e) {
+                TelegramPosts::direct($chat, null, e($e->getMessage()), ['text' => 'My pieces', 'url' => "{$site}/affiliate/{$affiliate->code}/dashboard?tab=own"]);
+
+                return;
+            }
+        }
+
         // Their number: the caption, else the channel's own description (where suppliers put their WhatsApp).
         $phone = self::phoneIn($text) ?? (($origin['username'] ?? null) ? self::phoneIn(TelegramChannels::about($origin['username'])['description']) : null);
         $supplier = ['name' => $origin['name'] ?? '', 'link' => ($origin['username'] ?? null) ? 'https://t.me/' . $origin['username'] : null, 'phone' => $phone];
-        $r = self::fromPhotos($images, $text, $supplier, array_filter([
-            'telegram_post' => $origin['ref'] ?? null,
-            'telegram_forward' => ['by' => (int) $staff->user_id, 'at' => now()->toIso8601String(), 'from' => $origin['name'] ?? null],
-        ]));
+        if ($affiliate) {
+            QuickSeries::$seller = ['affiliate_id' => $affiliate->id, 'courier_id' => null];
+            if (trim((string) $supplier['name']) === '') $supplier['name'] = 'Telegram supplier';
+        }
+        try {
+            $r = self::fromPhotos($images, $text, $supplier, array_filter([
+                'telegram_post' => $origin['ref'] ?? null,
+                'telegram_forward' => array_filter(['by' => $staff->user_id ? (int) $staff->user_id : null, 'affiliate' => $affiliate?->id, 'at' => now()->toIso8601String(), 'from' => $origin['name'] ?? null]),
+            ]), $affiliate ? self::AFFILIATE_SUMS : null);
+        } catch (\Throwable $e) {
+            $r = ['ok' => false, 'error' => 'That could not be drafted just now. Try again in a minute.'];
+        } finally {
+            QuickSeries::$seller = null;
+        }
         DB::table('telegram_staff_chats')->where('chat_id', $chat)->update(['last_draft_at' => now(), 'updated_at' => now()]);
         if (! $r['ok']) {
-            TelegramPosts::direct($chat, null, e($r['error']), null);
+            if ($charge) AffiliateOwn::refundAi($affiliate, $charge);
+            TelegramPosts::direct($chat, null, e($r['error']) . ($charge ? "\n\nNothing was charged for it." : ''), null);
 
             return;
         }
@@ -281,8 +347,9 @@ class TelegramDrafts
             . "\nSizes " . e(implode(' · ', array_map(fn ($run) => $run[0] . '–' . end($run), $r['runs'])))
             . ($r['supplier'] ? "\nSupplier " . e($r['supplier']) . ($r['phone'] ? ' · ' . e($r['phone']) : ' · no number found — add it in the draft') : '')
             . ($r['note'] ? "\n\n<i>The reader was unsure: " . e($r['note']) . '</i>' : '')
+            . ($affiliate ? "\nYour markup " . self::AFFILIATE_SUMS['margin'] . "% — change it in the draft." : '')
             . "\n\nCheck it, then publish.",
-            ['text' => 'Check and publish', 'url' => "{$site}/admin/quick?edit={$r['product_id']}"]);
+            ['text' => 'Check and publish', 'url' => $open($r['product_id'])]);
     }
 
     private static function bump(string $chat): int
@@ -301,7 +368,7 @@ class TelegramDrafts
      * @param array{name?: string, link?: ?string, phone?: ?string} $supplier  where it came from, used when the reader finds no supplier
      * @return array{ok: true, product_id: string, title: string, cost: float, price: int, runs: array, supplier: ?string, note: ?string}|array{ok: false, error: string}
      */
-    public static function fromPhotos(array $photos, string $text, array $supplier = [], array $meta = []): array
+    public static function fromPhotos(array $photos, string $text, array $supplier = [], array $meta = [], ?array $sums = null): array
     {
         $files = [];
         $temp = [];
@@ -336,7 +403,7 @@ class TelegramDrafts
             if ($read['title'] === '' || ! $read['cost'] || ! $runs) {
                 return ['ok' => false, 'error' => 'The post could not be read well enough to draft it (' . implode(', ', array_filter([$read['title'] === '' ? 'no name' : null, ! $read['cost'] ? 'no price' : null, ! $runs ? 'no size run' : null])) . '). Screenshot it into Quick process → Series instead, or forward a post whose caption says the price and sizes.'];
             }
-            $defaults = QuickSeries::settings();
+            $defaults = array_merge(QuickSeries::settings(), $sums ?? []);
             $supplierName = $read['supplier']['name'] ?: ($supplier['name'] ?? '') ?: null;
             $r = QuickSeries::create([
                 'title' => $read['title'], 'description' => $read['description'], 'cost' => $read['cost'], 'margin' => $defaults['margin'], 'fixed' => $defaults['fixed'],

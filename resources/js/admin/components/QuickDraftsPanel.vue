@@ -13,6 +13,11 @@ import { Pencil, Trash2, Rocket, LoaderCircle, Send, TriangleAlert, ExternalLink
 export default {
     name: 'QuickDraftsPanel',
     components: { QuickPager, Pencil, Trash2, Rocket, LoaderCircle, Send, TriangleAlert, ExternalLink, Inbox },
+    props: {
+        // Where the drafts live: the shop's (admin), or an affiliate's own (My pieces).
+        api: { type: String, default: '/api/admin/quick/drafts' },
+        seller: { type: Boolean, default: false },
+    },
     emits: ['edit', 'count'],
     data() {
         return { drafts: [], total: 0, page: 1, lastPage: 1, per: 25, loading: true, busy: null, photo: {} };
@@ -22,7 +27,7 @@ export default {
         async load(page = 1) {
             this.loading = true;
             try {
-                const r = await api.get(`/api/admin/quick/drafts?page=${page}&per=${this.per}`);
+                const r = await api.get(`${this.api}?page=${page}&per=${this.per}`);
                 Object.assign(this, { drafts: r.drafts, total: r.total, page: r.page, lastPage: r.last_page });
                 this.$emit('count', r.total);
             } catch { toast('Could not load the drafts.', { tone: 'error' }); }
@@ -43,13 +48,13 @@ export default {
             const n = d.runs.length;
             const ok = await confirmDialog({
                 title: `Publish “${d.title}”?`,
-                body: `${n === 1 ? 'One series opens' : `${n} series open`} (${d.runs.map(this.runLabel).join(' · ')}) at ${this.money(d.price)} a piece and go on the shop now. New series follow the Telegram pace.`,
+                body: `${n === 1 ? 'One series opens' : `${n} series open`} (${d.runs.map(this.runLabel).join(' · ')}) at ${this.money(d.price)} a piece and go on the shop now. ${this.seller ? 'They show in your shop.' : 'New series follow the Telegram pace.'}`,
                 confirmLabel: n === 1 ? 'Publish series' : `Publish ${n} series`,
             });
             if (!ok) return;
             this.busy = d.id;
             try {
-                const r = await api.post(`/api/admin/quick/drafts/${d.id}/publish`);
+                const r = await api.post(`${this.api}/${d.id}/publish`);
                 toast(`Published — ${r.codes.length === 1 ? 'series ' + r.codes[0] : r.codes.length + ' series'} open at ${this.money(r.price)}`);
                 this.drafts = this.drafts.filter((x) => x.id !== d.id);
                 this.total -= 1; this.$emit('count', this.total);
@@ -60,7 +65,7 @@ export default {
             if (!(await confirmDialog({ title: `Delete “${d.title}”?`, body: 'The draft and its photos are thrown away. Nothing on the shop is touched.', confirmLabel: 'Delete draft', tone: 'danger' }))) return;
             this.busy = d.id;
             try {
-                await api.del(`/api/admin/quick/drafts/${d.id}`);
+                await api.del(`${this.api}/${d.id}`);
                 this.drafts = this.drafts.filter((x) => x.id !== d.id);
                 this.total -= 1; this.$emit('count', this.total);
             } catch (e) { toast(e.message || 'Could not delete it.', { tone: 'error' }); }
@@ -133,7 +138,7 @@ export default {
                         <button @click="$emit('edit', d.id)" class="border border-zinc-300 px-3 py-2 text-xs font-medium hover:border-zinc-500 inline-flex items-center gap-1.5">
                             <Pencil class="w-3.5 h-3.5" /> Check &amp; edit
                         </button>
-                        <router-link :to="`/admin/products/${d.id}`" class="text-xs text-zinc-500 underline inline-flex items-center gap-1 hover:text-black"><ExternalLink class="w-3 h-3" /> Full editor</router-link>
+                        <router-link v-if="!seller" :to="`/admin/products/${d.id}`" class="text-xs text-zinc-500 underline inline-flex items-center gap-1 hover:text-black"><ExternalLink class="w-3 h-3" /> Full editor</router-link>
                         <button @click="remove(d)" :disabled="busy === d.id" class="ml-auto w-9 h-9 inline-flex items-center justify-center text-zinc-400 hover:text-red-600 disabled:opacity-40" title="Delete the draft" aria-label="Delete the draft">
                             <Trash2 class="w-4 h-4" />
                         </button>

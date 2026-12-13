@@ -138,8 +138,81 @@ class AffiliateOwnController extends Controller
     {
         $a = $this->me();
         $d = $request->validate(['status' => ['required', Rule::in(['published', 'draft'])]]);
+        if (\App\Services\QuickDrafts::find($id, $a->id)) return response()->json(['error' => 'That is a draft — publish it from Drafts so its series opens.'], 422);
         $n = DB::table('products')->where('id', $id)->where('owner_affiliate_id', $a->id)->update(['status' => $d['status'], 'updated_at' => now()]);
         if (! $n && ! DB::table('products')->where('id', $id)->where('owner_affiliate_id', $a->id)->exists()) return response()->json(['error' => 'That is not one of your pieces.'], 404);
+
+        return AffiliateOwn::dashboard($a);
+    }
+
+    // ─── Drafts: forwarded to the Telegram bot, or saved as a draft in the form ─────
+
+    /** GET …/own/drafts */
+    public function drafts(Request $request)
+    {
+        $a = $this->seller();
+
+        return \App\Services\QuickDrafts::list(max(1, (int) $request->query('page', 1)), min(50, max(5, (int) $request->query('per', 25))), $a->id);
+    }
+
+    /** POST …/own/drafts/{id}/publish */
+    public function publishDraft(string $id)
+    {
+        $a = $this->seller();
+        $p = \App\Services\QuickDrafts::find($id, $a->id);
+        if (! $p) return response()->json(['error' => 'That draft is no longer waiting.'], 404);
+        try {
+            return \App\Services\QuickDrafts::publish($p);
+        } catch (\InvalidArgumentException $e) {
+            return response()->json(['error' => $e->getMessage()], 422);
+        }
+    }
+
+    /** DELETE …/own/drafts/{id} */
+    public function deleteDraft(string $id)
+    {
+        $a = $this->seller();
+        $p = \App\Services\QuickDrafts::find($id, $a->id);
+        if (! $p) return response()->json(['error' => 'That draft is no longer waiting.'], 404);
+        \App\Services\QuickDrafts::delete($p);
+
+        return ['ok' => true];
+    }
+
+    /** GET …/own/quick/form/{id} — one of THEIR drafts, to check in the form. */
+    public function draftForm(string $id)
+    {
+        $a = $this->seller();
+        $p = \App\Services\QuickDrafts::find($id, $a->id);
+        if (! $p) return response()->json(['error' => 'Only your drafts can be opened here.'], 404);
+
+        return ['form' => \App\Services\QuickEdit::formFor($p)];
+    }
+
+    /** POST …/own/quick/edit/{id} — save (and maybe publish) one of THEIR drafts. Published pieces are not edited here. */
+    public function draftSave(Request $request, string $id)
+    {
+        $a = $this->seller();
+        if (! \App\Services\QuickDrafts::find($id, $a->id)) return response()->json(['error' => 'Only your drafts can be changed here.'], 404);
+
+        return $this->asSeller($request, fn () => app(\App\Http\Controllers\Api\Admin\QuickEditController::class)->update($request, $id));
+    }
+
+    /** POST …/own/telegram/link — a one-time link that ties their Telegram to the bot, for drafts from forwards. */
+    public function telegramLink()
+    {
+        $a = $this->seller();
+        $url = \App\Services\TelegramDrafts::linkForAffiliate($a->id);
+        if (! $url) return response()->json(['error' => 'Telegram is not set up just now.'], 422);
+
+        return ['url' => $url];
+    }
+
+    /** DELETE …/own/telegram */
+    public function telegramUnlink()
+    {
+        $a = $this->me();
+        DB::table('telegram_staff_chats')->where('affiliate_id', $a->id)->delete();
 
         return AffiliateOwn::dashboard($a);
     }
