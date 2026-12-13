@@ -500,6 +500,9 @@ class AffiliateController extends Controller
             // of looking broken.
             'curated'       => $curated !== null,
             'product_count' => $curated === null ? null : count($curated),
+            // Open series this shop lists (its own, and those of the pieces it picked) — the header
+            // shows Series only when that is more than none, so the link never opens an empty page.
+            'series_count'  => \App\Http\Controllers\Api\PackController::openInShop($affiliate, $curated)->count(),
             // Accent colour + top-bar messages, when they've set their own.
             // Rides on this payload because every page already fetches it —
             // theming the shop costs no extra request.

@@ -18,7 +18,7 @@
 import { reactive } from 'vue';
 
 const state = reactive({
-    affiliate: null,   // { code, name, curated, product_count } | null
+    affiliate: null,   // { code, name, curated, product_count, series_count } | null
     loaded: false,
 });
 
@@ -105,6 +105,8 @@ export const affiliateStore = {
     isCurated() { return Boolean(state.affiliate?.curated); },
     /** …and they haven't picked anything yet. */
     isEmptyCurated() { return Boolean(state.affiliate?.curated) && state.affiliate.product_count === 0; },
+    /** Whether this shop lists any open series (BLESSLUXE's own shop always may). */
+    showsSeries() { return !state.affiliate?.curated || (state.affiliate.series_count || 0) > 0; },
     /** Their own top-bar lines, or null for BLESSLUXE's. */
     topBar() { return state.affiliate?.look?.top_bar || null; },
     /** Preview a palette without saving (the design editor). */

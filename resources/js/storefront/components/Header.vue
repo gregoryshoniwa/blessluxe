@@ -40,6 +40,8 @@ export default {
     computed: {
         affiliate() { return this.shop.affiliate; },
         curated() { return affiliateStore.isCurated(); },
+        // A curated shop lists the series of the pieces its affiliate picked (and their own): the link shows while there are any.
+        shopSeries() { return this.shop.affiliate ? affiliateStore.showsSeries() : true; },
         /** Staff switch these on at /admin/content; until then the menu hasn't got them. */
         showsLink() {
             const on = new Set([...this.nav.header].map((l) => l.key));
@@ -161,7 +163,7 @@ export default {
 
 <template>
     <SearchOverlay :open="searchOpen" @close="closeSearch" />
-    <MobileNavDrawer :open="mobileNavOpen" :nav-links="navLinks" :show-packs="!curated" :show-showroom="signedIn" @close="closeMobileNav" @open-search="openSearch" />
+    <MobileNavDrawer :open="mobileNavOpen" :nav-links="navLinks" :show-packs="shopSeries" :show-showroom="signedIn" @close="closeMobileNav" @open-search="openSearch" />
 
     <header
         :class="[
@@ -200,10 +202,9 @@ export default {
                 </router-link>
 
                 <nav class="hidden lg:flex items-center gap-8">
-                    <!-- Not in a curated affiliate shop: packs are BLESSLUXE's
-                         own drops, never part of someone's hand-picked line. -->
+                    <!-- In a curated affiliate shop only while it lists a series (one of its picked pieces, or its own). -->
                     <router-link
-                        v-if="!curated && showsLink('series')"
+                        v-if="shopSeries && showsLink('series')"
                         to="/shop/series"
                         active-class="!text-gold"
                         exact-active-class="!text-gold"

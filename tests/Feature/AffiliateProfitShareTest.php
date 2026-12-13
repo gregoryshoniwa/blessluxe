@@ -108,8 +108,11 @@ class AffiliateProfitShareTest extends TestCase
         $this->postJson('/api/store/affiliate/resolve', ['code' => 'JANE10'])->assertOk();
         Affiliate::where('id', 'aff_1')->update(['storefront_mode' => 'curated']);
         $this->getJson('/api/store/series')->assertOk()->assertJsonPath('hidden_by_storefront', true)->assertJsonCount(0, 'packs');
+        // …and the header's Series link follows the same count, so it never opens an empty page.
+        $this->getJson('/api/store/affiliate/active')->assertOk()->assertJsonPath('affiliate.series_count', 0);
         DB::table('affiliate_products')->insert(['id' => 'ap_1', 'affiliate_id' => 'aff_1', 'product_id' => 'prod_1', 'is_active' => true, 'created_at' => now(), 'updated_at' => now()]);
         $this->getJson('/api/store/series')->assertOk()->assertJsonCount(1, 'packs');
+        $this->getJson('/api/store/affiliate/active')->assertOk()->assertJsonPath('affiliate.series_count', 1);
 
         $this->takeSize('GOWN1', 'slot_M');
         $meta = json_decode(DB::table('cart_line_items')->value('metadata'), true);

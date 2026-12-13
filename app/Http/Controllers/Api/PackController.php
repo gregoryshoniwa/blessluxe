@@ -224,6 +224,22 @@ class PackController extends Controller
     }
 
     /**
+     * The open series a shop lists: BLESSLUXE's own, plus — inside an affiliate's shop — their
+     * own series, narrowed to the pieces they picked when the shop is curated. The listing and the
+     * header's Series link (the affiliate payload's `series_count`) ask the same question.
+     */
+    public static function openInShop(?\App\Models\Affiliate $viewing, ?array $picked = null)
+    {
+        return PackCampaign::query()
+            ->where('status', 'open')
+            ->whereNull('deleted_at')
+            ->where(fn ($q) => $q->whereNull('expires_at')->orWhere('expires_at', '>', now()))
+            // An affiliate's own series is listed in their shop only.
+            ->where(fn ($w) => $w->whereNull('owner_affiliate_id')->when($viewing, fn ($q) => $q->orWhere('owner_affiliate_id', $viewing->id)))
+            ->when($picked !== null, fn ($q) => $q->whereHas('slots', fn ($s) => $s->whereNull('deleted_at')->whereHas('variant', fn ($v) => $v->whereIn('product_id', $picked))));
+    }
+
+    /**
      * GET /api/store/packs
      *
      * Public catalogue of open campaigns. Closed/filled/cancelled campaigns
@@ -231,21 +247,13 @@ class PackController extends Controller
      */
     public function index(Request $request)
     {
-        // A curated affiliate shop sells only what that affiliate chose, and a
-        // pack is never something they chose — so their shop lists none. (A
-        // direct link to a pack still opens: that is someone following a link
-        // they were sent, not this shop advertising it.)
-        // …unless they picked the series' piece in "My shop": then its open series are part of their line.
+        // A curated affiliate shop sells only what that affiliate chose: the open series of the
+        // pieces they picked in "My shop" (and their own), nothing else. (A direct link to any
+        // series still opens: that is someone following a link they were sent.)
         $viewing = \App\Services\AffiliatePricing::viewing($request);
         $picked = \App\Services\AffiliatePricing::curatedProductIds($viewing);
 
-        $open = fn () => PackCampaign::query()
-            ->where('status', 'open')
-            ->whereNull('deleted_at')
-            ->where(fn ($q) => $q->whereNull('expires_at')->orWhere('expires_at', '>', now()))
-            // An affiliate's own series is listed in their shop only.
-            ->where(fn ($w) => $w->whereNull('owner_affiliate_id')->when($viewing, fn ($q) => $q->orWhere('owner_affiliate_id', $viewing->id)))
-            ->when($picked !== null, fn ($q) => $q->whereHas('slots', fn ($s) => $s->whereNull('deleted_at')->whereHas('variant', fn ($v) => $v->whereIn('product_id', $picked))));
+        $open = fn () => self::openInShop($viewing, $picked);
 
         if ($picked !== null && ! $open()->exists()) {
             return ['packs' => [], 'categories' => [], 'pagination' => null, 'hidden_by_storefront' => true];
