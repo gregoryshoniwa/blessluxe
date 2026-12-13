@@ -1,5 +1,6 @@
 import { resetCrumbs } from './crumbs.js';
 import { createRouter, createWebHistory } from 'vue-router';
+import { recoverFromStaleBuild } from '../lib/stale-build.js';
 import { busy } from '../lib/smooth.js';
 import { authStore } from './auth-store.js';
 
@@ -103,5 +104,8 @@ router.afterEach(() => { pageDone?.(); pageDone = null; });
 // A new page starts with its route's own trail; a page that knows better replaces it.
 router.afterEach((to, from) => { if (to.path !== from.path) resetCrumbs(to); });
 router.onError(() => { pageDone?.(); pageDone = null; });
+
+// A tab open across a deploy asks for page files that are gone: load the clicked page fresh.
+recoverFromStaleBuild(router);
 
 export default router;

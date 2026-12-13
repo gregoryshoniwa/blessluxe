@@ -49,5 +49,5 @@ Route::get('/{root}/{path}', [\App\Http\Controllers\MediaController::class, 'leg
     ->name('media.legacy');
 
 Route::get('/{any?}', [SeoController::class, 'spa'])
-    ->where('any', '^(?!admin|api|storage|ai/|uploads/|feeds/|sitemap\.xml).*$')
+    ->where('any', '^(?!admin|api|build/|storage|ai/|uploads/|feeds/|sitemap\.xml).*$')
     ->name('store');

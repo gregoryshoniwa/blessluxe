@@ -1,4 +1,5 @@
 import { createRouter, createWebHistory } from 'vue-router';
+import { recoverFromStaleBuild } from '../lib/stale-build.js';
 
 const routes = [
     { path: '/admin',            name: 'admin-dashboard', component: () => import('./pages/Dashboard.vue') },
@@ -49,5 +50,8 @@ const router = createRouter({
     routes,
     scrollBehavior: () => ({ top: 0 }),
 });
+
+// A tab open across a deploy asks for page files that are gone: load the clicked page fresh.
+recoverFromStaleBuild(router);
 
 export default router;
