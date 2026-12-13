@@ -48,6 +48,16 @@ return [
             ?: rtrim((string) env('APP_URL'), '/') . '/api/account/oauth/google/callback',
     ],
 
+    // Facebook Login for storefront customers (Socialite). Its own Meta app with the
+    // "Authenticate and request data from users with Facebook Login" use case —
+    // email + public_profile need no App Review. No keys = no Facebook button.
+    'facebook' => [
+        'client_id'     => env('FACEBOOK_CLIENT_ID'),
+        'client_secret' => env('FACEBOOK_CLIENT_SECRET'),
+        'redirect'      => env('FACEBOOK_REDIRECT_URI')
+            ?: rtrim((string) env('APP_URL'), '/') . '/api/account/oauth/facebook/callback',
+    ],
+
     /*
     | Payment gateways. Credentials live HERE (env), never in the database —
     | which gateway is switched on, and which method routes where, is set by

@@ -268,6 +268,7 @@ Route::middleware('web')->prefix('account')->group(function () {
     Route::put   ('/addresses/{id}',  [CustomerAddressController::class, 'update']);
     Route::delete('/addresses/{id}',  [CustomerAddressController::class, 'destroy']);
 
+    Route::get('/oauth/providers',           [AccountController::class, 'oauthProviders']);
     Route::get('/oauth/{provider}',          [AccountController::class, 'oauthRedirect']);
     Route::get('/oauth/{provider}/callback', [AccountController::class, 'oauthCallback']);
 

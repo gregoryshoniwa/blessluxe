@@ -2,9 +2,11 @@
 import { api } from '../../lib/api.js';
 import { authStore } from '../auth-store.js';
 import { wishlist } from '../wishlist-store.js';
+import SocialSignIn from '../components/SocialSignIn.vue';
 
 export default {
     name: 'LoginPage',
+    components: { SocialSignIn },
     data() {
         return {
             email: '',
@@ -18,8 +20,9 @@ export default {
         nextPath() {
             return this.$route.query.next || '/account';
         },
-        googleHref() {
-            return `/api/account/oauth/google?next=${encodeURIComponent(this.nextPath)}`;
+        // Sent back by a sign-in with Google or Facebook that was cancelled or failed.
+        oauthError() {
+            return typeof this.$route.query.error === 'string' ? this.$route.query.error : '';
         },
     },
     methods: {
@@ -59,6 +62,14 @@ export default {
                 <h1 class="font-display text-3xl tracking-widest uppercase">Sign In</h1>
             </div>
             <form @submit.prevent="submit" class="bg-white border border-gold/10 p-8 space-y-4">
+                <p v-if="oauthError" class="text-sm text-red-600 bg-red-50 border border-red-200 px-3 py-2">{{ oauthError }}</p>
+                <!-- One tap first: it signs in or opens an account, and comes back here. -->
+                <SocialSignIn :next="nextPath" />
+                <div class="flex items-center gap-3 text-[10px] tracking-widest uppercase text-black/40">
+                    <span class="flex-1 h-px bg-black/10"></span>
+                    <span>or with your email</span>
+                    <span class="flex-1 h-px bg-black/10"></span>
+                </div>
                 <input v-model="email" type="email" placeholder="Email" required class="w-full border border-black/15 px-4 py-3" autocomplete="email" />
                 <input v-model="password" type="password" placeholder="Password" required class="w-full border border-black/15 px-4 py-3" autocomplete="current-password" />
                 <label class="flex items-center gap-2 text-xs text-black/60">
@@ -73,18 +84,6 @@ export default {
                     {{ submitting ? 'Signing in…' : 'Sign In' }}
                 </button>
 
-                <div class="flex items-center gap-3 text-[10px] tracking-widest uppercase text-black/40">
-                    <span class="flex-1 h-px bg-black/10"></span>
-                    <span>or</span>
-                    <span class="flex-1 h-px bg-black/10"></span>
-                </div>
-
-                <a
-                    :href="googleHref"
-                    class="block w-full text-center border border-black/15 py-3 text-xs font-semibold tracking-[0.3em] uppercase hover:border-gold hover:text-gold transition-colors"
-                >
-                    Continue with Google
-                </a>
 
                 <p class="text-center text-xs text-black/60">
                     No account?

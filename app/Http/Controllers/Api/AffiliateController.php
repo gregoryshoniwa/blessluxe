@@ -5,6 +5,8 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Mail\AffiliateApplicationReceivedMail;
 use App\Models\Affiliate;
+use App\Models\Customer;
+use App\Services\WhatsApp;
 use App\Models\AffiliatePayout;
 use App\Models\AffiliateSale;
 use App\Models\CustomerAddress;
@@ -108,13 +110,11 @@ class AffiliateController extends Controller
             ->orWhereRaw('LOWER(email) = ?', [strtolower((string) $customer->email)])
             ->first();
 
+        // One step (the owner, Dec 2026): a name and email from the account, a phone
+        // number, and a code. Where to pay is asked later, under Getting paid (KYC),
+        // and nothing is paid before that is checked — so no address book trip here.
         $address = $this->payoutAddressFor($customer->id);
-
-        // Distinguish "no address at all" from "an address we can't use". Telling
-        // someone to add an address while they're looking at one is maddening —
-        // and addresses saved from checkout have no name or phone, so this is the
-        // common case, not an edge case.
-        $hasAnyAddress = CustomerAddress::where('customer_id', $customer->id)->exists();
+        $phone   = $this->phoneOf($customer);
 
         return [
             'signed_in' => true,
@@ -123,6 +123,8 @@ class AffiliateController extends Controller
                 'last_name'  => $customer->last_name,
                 'email'      => $customer->email,
             ],
+            // Asked on the form only when the account has none.
+            'needs_phone'    => ! $phone,
             'has_address'    => (bool) $address,
             'address'        => $address ? Address::normalize($address->toArray()) : null,
             'already_applied' => (bool) $existing,
@@ -130,12 +132,19 @@ class AffiliateController extends Controller
                 'code'   => $existing->code,
                 'status' => $existing->status,
             ] : null,
-            'has_any_address' => $hasAnyAddress,
-            'eligible' => ! $existing && (bool) $address,
-            'reason'   => $existing
-                ? 'already_applied'
-                : ($address ? null : ($hasAnyAddress ? 'address_incomplete' : 'address_required')),
+            'eligible' => ! $existing,
+            'reason'   => $existing ? 'already_applied' : null,
         ];
+    }
+
+    /** The account's phone, else one on a saved address — normalised, or null. */
+    private function phoneOf(Customer $customer): ?string
+    {
+        if ($p = WhatsApp::phone($customer->phone)) return $p;
+        $fromAddress = CustomerAddress::where('customer_id', $customer->id)->whereNotNull('phone')->where('phone', '!=', '')
+            ->orderByDesc('is_default_shipping')->value('phone');
+
+        return WhatsApp::phone($fromAddress);
     }
 
     /**
@@ -246,7 +255,8 @@ class AffiliateController extends Controller
         // below can run in order of how hard they are to fix — being told to pick
         // another code is useless if you also have to go and add an address.
         $data = $request->validate([
-            'code' => ['nullable', 'string', 'max:' . Affiliate::CODE_MAX],
+            'code'  => ['nullable', 'string', 'max:' . Affiliate::CODE_MAX],
+            'phone' => ['nullable', 'string', 'max:30'],
         ]);
 
         // Identity comes from the account, never the request body.
@@ -254,17 +264,20 @@ class AffiliateController extends Controller
         $data['first_name'] = $customer->first_name ?: 'Affiliate';
         $data['last_name']  = $customer->last_name;
 
-        $address = $this->payoutAddressFor($customer->id);
-        if (! $address) {
-            $hasAnyAddress = CustomerAddress::where('customer_id', $customer->id)->exists();
-
-            return response()->json([
-                'error' => $hasAnyAddress
-                    ? 'Your saved address is missing a recipient name or phone number. Add those and we can pay your commission there.'
-                    : 'Add a delivery address to your account first — we need somewhere to send your commission.',
-                'reason' => $hasAnyAddress ? 'address_incomplete' : 'address_required',
-            ], 422);
+        // A number to reach them on. Typed here only when the account has none —
+        // and then kept on the account, so it is asked once.
+        $phone = $this->phoneOf($customer);
+        if (! $phone) {
+            $phone = WhatsApp::phone($data['phone'] ?? null);
+            if (! $phone) {
+                return response()->json([
+                    'error'  => filled($data['phone'] ?? null) ? 'That phone number doesn\'t look right — try 077 123 4567.' : 'Add a phone number we can reach you on.',
+                    'reason' => 'phone_required',
+                ], 422);
+            }
+            $customer->forceFill(['phone' => $phone])->save();
         }
+        $address = $this->payoutAddressFor($customer->id);
 
         // Match on the customer OR the email, so an older email-only row still
         // blocks a duplicate application.
@@ -310,7 +323,7 @@ class AffiliateController extends Controller
             'status'          => 'pending',
             // Snapshotted, so editing the address book later cannot silently
             // redirect a payout.
-            'payout_address'  => Address::normalize($address->toArray()),
+            'payout_address'  => $address ? Address::normalize($address->toArray()) : null,
             // Links and bio are the affiliate's own to add later, from their profile.
             'metadata'        => [],
         ]);

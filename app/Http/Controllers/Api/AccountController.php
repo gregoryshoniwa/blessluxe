@@ -163,37 +163,58 @@ class AccountController extends Controller
         return ['ok' => true];
     }
 
+    /** Sign-in providers the shop offers; each only once its keys are on the server. */
+    public const OAUTH_PROVIDERS = ['google', 'facebook'];
+
+    /** GET /api/account/oauth/providers — which "Continue with …" buttons to draw. */
+    public function oauthProviders()
+    {
+        return collect(self::OAUTH_PROVIDERS)->mapWithKeys(fn ($p) => [$p => $this->providerReady($p)])->all();
+    }
+
     /**
-     * GET /api/account/oauth/{provider}
+     * GET /api/account/oauth/{provider}?next=/affiliate/apply
      *
-     * Starts the OAuth dance. We redirect the user's browser to the provider
-     * (Google for now). For SPAs, an HTTP 302 is what we want.
+     * Sends the browser to Google or Facebook. `next` — where they were going — is
+     * kept in the session (our own paths only) and is where the callback lands them.
      */
-    public function oauthRedirect(string $provider)
+    public function oauthRedirect(string $provider, Request $request)
     {
         $this->assertProvider($provider);
+        $request->session()->put('oauth.next', self::safeNext($request->query('next')));
+
         return Socialite::driver($provider)->redirect();
     }
 
     /**
      * GET /api/account/oauth/{provider}/callback
      *
-     * Provider sends the user back here. We find-or-create a Customer
-     * keyed on (oauth_provider, oauth_subject), log them in, and bounce
-     * back to the Account page.
+     * Provider sends the user back here. We find-or-create a Customer keyed on
+     * (oauth_provider, oauth_subject) or the email, sign them in, and send them on
+     * to the page they were going to.
      */
     public function oauthCallback(string $provider, Request $request)
     {
         $this->assertProvider($provider);
+        $next  = self::safeNext($request->session()->pull('oauth.next'));
+        $name  = ucfirst($provider);
+        $back  = fn (string $why) => redirect('/account/login?' . http_build_query(['error' => $why, 'next' => $next]));
+
+        // They pressed Cancel on Google's or Facebook's own screen.
+        if ($request->query('error')) return $back("Signing in with {$name} was cancelled.");
+
         try {
             $oauthUser = Socialite::driver($provider)->user();
         } catch (\Throwable $e) {
-            return redirect('/account/login?error=' . urlencode('OAuth failed: ' . $e->getMessage()));
+            // The reason goes to the log, never to the address bar.
+            Log::warning("[oauth {$provider}] " . $e->getMessage());
+            return $back("We couldn't sign you in with {$name}. Please try again.");
         }
 
         $email = strtolower(trim((string) $oauthUser->getEmail()));
         if (! $email) {
-            return redirect('/account/login?error=' . urlencode('Provider did not return an email.'));
+            // A Facebook account opened with a phone number has no email to share.
+            return $back("Your {$name} account didn't share an email address, so we can't open an account with it. Use another way to sign in below.");
         }
 
         $customer = Customer::query()
@@ -206,8 +227,8 @@ class AccountController extends Controller
         if (! $customer) {
             // Split "Jane Doe" into first/last on a single space — good enough
             // for the OAuth path; the customer can edit it in Account later.
-            $name  = (string) $oauthUser->getName();
-            [$first, $last] = array_pad(explode(' ', $name, 2), 2, null);
+            $full = (string) $oauthUser->getName();
+            [$first, $last] = array_pad(explode(' ', $full, 2), 2, null);
             $customer = Customer::create([
                 'id'                => 'cust_' . Str::random(20),
                 'email'             => $email,
@@ -219,7 +240,7 @@ class AccountController extends Controller
                 'email_verified_at' => now(),
             ]);
         } else {
-            // Refresh OAuth pointer + avatar so the latest Google identity wins.
+            // Refresh the OAuth pointer + avatar so the latest identity wins.
             $customer->update([
                 'oauth_provider'    => $provider,
                 'oauth_subject'     => (string) $oauthUser->getId(),
@@ -232,13 +253,29 @@ class AccountController extends Controller
         Auth::guard('customer')->login($customer, remember: true);
         $request->session()->regenerate();
 
-        return redirect('/account');
+        return redirect($next);
     }
 
-    /** Whitelist providers so we never call Socialite for an unknown driver. */
+    /** Only a path on this site — never another host ("//evil.com", "/\\evil.com", "https://…"). */
+    public static function safeNext(mixed $next): string
+    {
+        $next = is_string($next) ? trim($next) : '';
+        if ($next === '' || $next[0] !== '/' || str_starts_with($next, '//') || str_contains($next, '\\') || preg_match('/[\x00-\x1f]/', $next)) {
+            return '/account';
+        }
+
+        return $next;
+    }
+
+    private function providerReady(string $provider): bool
+    {
+        return filled(config("services.{$provider}.client_id")) && filled(config("services.{$provider}.client_secret"));
+    }
+
+    /** Whitelist providers so we never call Socialite for an unknown or unconfigured driver. */
     private function assertProvider(string $provider): void
     {
-        abort_unless(in_array($provider, ['google'], true), 404, 'Unsupported provider.');
+        abort_unless(in_array($provider, self::OAUTH_PROVIDERS, true) && $this->providerReady($provider), 404, 'Unsupported provider.');
     }
 
     /**

@@ -29,6 +29,7 @@ class AffiliateApplyTest extends TestCase
             'first_name' => 'Rumbi',
             'last_name'  => 'Moyo',
             'password'   => bcrypt('secret'),
+            'phone'      => '263771000000',
         ], $attrs));
     }
 
@@ -63,18 +64,39 @@ class AffiliateApplyTest extends TestCase
     }
 
     #[Test]
-    public function applying_without_an_address_is_refused(): void
+    public function one_step_no_address_needed_but_a_phone_is_and_is_kept_on_the_account(): void
     {
         Mail::fake();
-        $customer = $this->customer();
+        $customer = $this->customer(['phone' => null]);
 
-        // Commission has to be paid somewhere; chasing it after approval is worse.
+        $this->actingAs($customer, 'customer')->getJson('/api/store/affiliate/eligibility')
+            ->assertOk()->assertJson(['eligible' => true, 'needs_phone' => true, 'has_address' => false]);
+
         $this->actingAs($customer, 'customer')
             ->postJson('/api/store/affiliate/apply', ['code' => 'RUMBI'])
-            ->assertStatus(422)
-            ->assertJson(['reason' => 'address_required']);
-
+            ->assertStatus(422)->assertJson(['reason' => 'phone_required']);
+        $this->actingAs($customer, 'customer')
+            ->postJson('/api/store/affiliate/apply', ['code' => 'RUMBI', 'phone' => '12'])
+            ->assertStatus(422)->assertJson(['reason' => 'phone_required']);
         $this->assertSame(0, Affiliate::count());
+
+        $this->actingAs($customer, 'customer')
+            ->postJson('/api/store/affiliate/apply', ['code' => 'RUMBI', 'phone' => '077 123 4567'])
+            ->assertOk()->assertJsonPath('affiliate.code', 'RUMBI');
+
+        $this->assertSame('263771234567', $customer->fresh()->phone);
+        $this->assertNull(Affiliate::first()->payout_address, 'where to pay is asked later, under Getting paid');
+    }
+
+    #[Test]
+    public function a_number_on_the_account_or_a_saved_address_is_never_asked_again(): void
+    {
+        Mail::fake();
+        $customer = $this->customer(['phone' => null]);
+        CustomerAddress::create(['id' => 'addr_p', 'customer_id' => $customer->id, 'line1' => 'x', 'city' => 'Harare', 'country' => 'ZW', 'phone' => '0772000000']);
+
+        $this->actingAs($customer, 'customer')->getJson('/api/store/affiliate/eligibility')->assertJson(['needs_phone' => false]);
+        $this->actingAs($customer, 'customer')->postJson('/api/store/affiliate/apply', ['code' => 'RUMBI'])->assertOk();
     }
 
     #[Test]
@@ -155,31 +177,6 @@ class AffiliateApplyTest extends TestCase
             ->assertStatus(409);
 
         $this->assertSame(1, Affiliate::count());
-    }
-
-    #[Test]
-    public function an_incomplete_address_is_reported_differently_from_none(): void
-    {
-        Mail::fake();
-        $customer = $this->customer();
-
-        // Addresses saved from checkout have no name or phone, so this is the
-        // common case. "Add an address" would be maddening to read while looking
-        // at one you already saved.
-        CustomerAddress::create([
-            'id' => 'addr_bad', 'customer_id' => $customer->id,
-            'line1' => 'asdasdas', 'city' => 'sdsf', 'country' => 'ZW',
-        ]);
-
-        $this->actingAs($customer, 'customer')
-            ->getJson('/api/store/affiliate/eligibility')
-            ->assertOk()
-            ->assertJson(['has_address' => false, 'has_any_address' => true, 'reason' => 'address_incomplete']);
-
-        $this->actingAs($customer, 'customer')
-            ->postJson('/api/store/affiliate/apply', ['code' => 'RUMBI'])
-            ->assertStatus(422)
-            ->assertJson(['reason' => 'address_incomplete']);
     }
 
     private function admin(): \App\Models\User
@@ -394,9 +391,9 @@ class AffiliateApplyTest extends TestCase
             ->assertOk()
             ->assertJson([
                 'signed_in'   => true,
-                'has_address' => false,
-                'eligible'    => false,
-                'reason'      => 'address_required',
+                'needs_phone' => false,
+                'eligible'    => true,
+                'reason'      => null,
             ])
             // The form should render what we already know rather than ask again.
             ->assertJsonPath('customer.email', 'buyer@example.test');

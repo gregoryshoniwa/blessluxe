@@ -25,7 +25,7 @@ class AffiliateCodeChoiceTest extends TestCase
     {
         $c = Customer::create([
             'id' => $id, 'email' => $email, 'first_name' => 'Rumbi', 'last_name' => 'Moyo',
-            'password' => bcrypt('secret'),
+            'password' => bcrypt('secret'), 'phone' => '263771000000',
         ]);
         CustomerAddress::create([
             'id' => 'addr_' . $id, 'customer_id' => $id,

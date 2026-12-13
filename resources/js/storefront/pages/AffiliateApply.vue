@@ -1,16 +1,17 @@
 <script>
 import { api } from '../../lib/api.js';
-import { ArrowRight, CheckCircle2, MapPin, User, LoaderCircle, Check, X } from 'lucide-vue-next';
+import { ArrowRight, CheckCircle2, User, LoaderCircle, Check, X, Coins, Link2, PackageCheck } from 'lucide-vue-next';
+import SocialSignIn from '../components/SocialSignIn.vue';
 
 export default {
     name: 'AffiliateApply',
-    components: { ArrowRight, CheckCircle2, MapPin, User, LoaderCircle, Check, X },
+    components: { ArrowRight, CheckCircle2, User, LoaderCircle, Check, X, Coins, Link2, PackageCheck, SocialSignIn },
     data() {
         return {
             // Name and email come from the account — asking a signed-in person to
             // retype what we already hold is friction, and lets the two disagree.
             // The only thing we can't know: what they want to be called.
-            form: { code: '' },
+            form: { code: '', phone: '' },
             // Live availability, the way a username field behaves.
             codeState: 'idle', // idle | checking | available | taken
             codeReason: '',
@@ -26,21 +27,13 @@ export default {
     computed: {
         signedIn() { return !!this.eligibility?.signed_in; },
         customer() { return this.eligibility?.customer || null; },
-        needsAddress() { return this.signedIn && !this.eligibility?.has_address; },
+        // Asked only when the account has no number — and then kept on it.
+        needsPhone() { return this.signedIn && !!this.eligibility?.needs_phone; },
+        phoneOk() { return !this.needsPhone || this.form.phone.replace(/\D/g, '').length >= 9; },
         alreadyApplied() { return !!this.eligibility?.already_applied; },
         canApply() { return !!this.eligibility?.eligible; },
         // Both must hold: eligible to apply at all, and the code is theirs to take.
-        canSubmit() { return this.canApply && this.codeState === 'available' && !this.submitting; },
-        addressLines() {
-            const a = this.eligibility?.address;
-            if (!a) return [];
-            return [
-                [a.first_name, a.last_name].filter(Boolean).join(' '),
-                a.line1, a.line2,
-                [a.city, a.region, a.postal_code].filter(Boolean).join(', '),
-                a.country,
-            ].filter(Boolean);
-        },
+        canSubmit() { return this.canApply && this.phoneOk && this.codeState === 'available' && !this.submitting; },
     },
     async mounted() { await this.loadEligibility(); },
     beforeUnmount() { clearTimeout(this.codeTimer); },
@@ -97,7 +90,7 @@ export default {
             this.error = '';
             this.success = null;
             try {
-                const d = await api.post('/api/store/affiliate/apply', this.form);
+                const d = await api.post('/api/store/affiliate/apply', { code: this.form.code, phone: this.needsPhone ? this.form.phone : null });
                 this.success = d.affiliate;
             } catch (e) {
                 this.error = e.payload?.error
@@ -125,6 +118,22 @@ export default {
             <h1 class="font-display text-3xl md:text-4xl tracking-widest uppercase">Apply</h1>
         </header>
 
+        <!-- What it is, in three lines, before anything is asked. -->
+        <ul v-if="!success" class="grid sm:grid-cols-3 gap-3 mb-8">
+            <li class="bg-white border border-gold/15 p-4 flex sm:flex-col gap-3 items-start">
+                <Coins class="w-5 h-5 text-gold shrink-0" />
+                <p class="text-sm"><strong class="font-semibold">A share of the profit</strong> on every sale made through your link.</p>
+            </li>
+            <li class="bg-white border border-gold/15 p-4 flex sm:flex-col gap-3 items-start">
+                <Link2 class="w-5 h-5 text-gold shrink-0" />
+                <p class="text-sm"><strong class="font-semibold">Your own shop link</strong> to share, and a dashboard of what it sold.</p>
+            </li>
+            <li class="bg-white border border-gold/15 p-4 flex sm:flex-col gap-3 items-start">
+                <PackageCheck class="w-5 h-5 text-gold shrink-0" />
+                <p class="text-sm"><strong class="font-semibold">No stock to buy or hold.</strong> BLESSLUXE takes the payment and delivers.</p>
+            </li>
+        </ul>
+
         <div v-if="success" class="text-center bg-emerald-50 border border-emerald-200 p-8">
             <CheckCircle2 class="w-12 h-12 mx-auto text-emerald-600 mb-4" />
             <h2 class="font-display text-2xl mb-3">Application received</h2>
@@ -147,23 +156,23 @@ export default {
             <div class="h-40 bg-cream-dark/40" />
         </div>
 
-        <!-- An affiliate account IS a customer account, so signing in comes first. -->
-        <div v-else-if="!signedIn" class="bg-white border border-gold/15 p-8 text-center">
+        <!-- An affiliate account IS a customer account — one tap opens it and comes straight back. -->
+        <div v-else-if="!signedIn" class="bg-white border border-gold/15 p-6 sm:p-8">
             <User class="w-10 h-10 mx-auto text-gold mb-4" />
-            <h2 class="font-display text-xl tracking-widest uppercase mb-2">Sign in to apply</h2>
-            <p class="text-sm text-black/65 mb-6 max-w-sm mx-auto">
-                Your affiliate account is tied to your BLESSLUXE account — that's how you'll reach your
-                dashboard and how we pay your commission.
+            <h2 class="font-display text-xl tracking-widest uppercase mb-2 text-center">Start in one tap</h2>
+            <p class="text-sm text-black/65 mb-6 max-w-sm mx-auto text-center">
+                Your affiliate account is your BLESSLUXE account — it's how you reach your dashboard and how we pay you.
+                You'll come straight back here to choose your shop link.
             </p>
-            <router-link
-                to="/account/login?next=/affiliate/apply"
-                class="inline-block bg-gold text-white px-8 py-3 text-xs font-semibold tracking-[0.3em] uppercase hover:bg-gold-dark transition-colors"
-            >
-                Sign in
-            </router-link>
-            <p class="text-xs text-black/55 mt-4">
-                No account? <router-link to="/account/signup?next=/affiliate/apply" class="text-gold-dark underline">Create one</router-link>
-            </p>
+            <div class="max-w-sm mx-auto">
+                <SocialSignIn next="/affiliate/apply" />
+                <p class="text-center text-xs text-black/55 mt-4">
+                    Or with your email:
+                    <router-link to="/account/login?next=/affiliate/apply" class="text-gold-dark underline">sign in</router-link>
+                    ·
+                    <router-link to="/account/signup?next=/affiliate/apply" class="text-gold-dark underline">create an account</router-link>
+                </p>
+            </div>
         </div>
 
         <!-- Already in the programme: send them where they need to go. -->
@@ -189,9 +198,8 @@ export default {
         </div>
 
         <form v-else @submit.prevent="submit" class="bg-white border border-gold/15 p-8 space-y-4">
-            <p class="text-xs text-black/65 mb-4">
-                We review every application by hand — within two working days.
-                Once approved, you'll get a dashboard, a shareable link, and commission on every sale — your rate is confirmed when you're approved.
+            <p class="text-xs text-black/65">
+                We review every application by hand — within two working days. Your share of the profit is confirmed when you're approved.
             </p>
 
             <!-- We already know who they are; show it rather than ask again. -->
@@ -201,47 +209,30 @@ export default {
                 <p class="text-xs text-black/55">{{ customer.email }}</p>
             </div>
 
-            <!-- Commission has to be paid somewhere; chasing it after approval is
-                 worse than asking for it now. -->
-            <div
-                class="border p-4"
-                :class="needsAddress ? 'bg-amber-50 border-amber-300' : 'bg-cream-dark/40 border-gold/15'"
-            >
-                <p class="text-[10px] tracking-widest uppercase mb-1 inline-flex items-center gap-1"
-                   :class="needsAddress ? 'text-amber-800' : 'text-black/55'">
-                    <MapPin class="w-3 h-3" /> Payout address
-                </p>
-                <template v-if="needsAddress">
-                    <p class="text-sm text-amber-900 mb-3">
-                        <template v-if="eligibility.reason === 'address_incomplete'">
-                            Your saved address is missing a recipient name or phone number — a courier needs both.
-                            Add them and we can pay your commission there.
-                        </template>
-                        <template v-else>
-                            Add an address to your account first — we need somewhere to send your commission.
-                        </template>
-                    </p>
-                    <router-link
-                        to="/account?tab=addresses"
-                        class="text-[10px] tracking-widest uppercase bg-gold text-white px-4 py-2 inline-block hover:bg-gold-dark transition-colors"
-                    >
-                        {{ eligibility.reason === 'address_incomplete' ? 'Complete your address →' : 'Add an address →' }}
-                    </router-link>
-                </template>
-                <template v-else>
-                    <p v-for="(line, i) in addressLines" :key="i" class="text-sm text-black/75">{{ line }}</p>
-                    <router-link to="/account?tab=addresses" class="text-[10px] tracking-widest uppercase text-black/45 hover:text-gold mt-2 inline-block">
-                        Change
-                    </router-link>
-                </template>
+            <!-- A number to reach them on, only when the account has none. Where to
+                 pay is asked after approval, under Getting paid — not here. -->
+            <div v-if="needsPhone">
+                <label for="aff-phone" class="block text-[10px] tracking-widest uppercase text-black/55 mb-2">Your phone number</label>
+                <input
+                    id="aff-phone"
+                    v-model="form.phone"
+                    type="tel"
+                    inputmode="tel"
+                    autocomplete="tel"
+                    placeholder="077 123 4567"
+                    class="w-full border border-black/15 px-4 py-3"
+                />
+                <p class="text-[10px] tracking-widest uppercase text-black/45 mt-2">So we can reach you about your application · kept on your account</p>
             </div>
 
             <!-- Choose your own code, checked live. It's reserved the moment you
                  apply, so an "available" tick is a promise we keep. -->
             <div>
                 <label class="block text-[10px] tracking-widest uppercase text-black/55 mb-2">Choose your code</label>
+                <!-- On a phone the address sits above the box — inside it, it left no room to type. -->
+                <p class="sm:hidden text-xs text-black/40 font-mono mb-1 break-all">blessluxe.com/affiliate/shop/{{ form.code || 'YOURNAME' }}</p>
                 <div class="relative">
-                    <span class="absolute left-4 top-1/2 -translate-y-1/2 text-sm text-black/35 font-mono pointer-events-none">
+                    <span class="hidden sm:block absolute left-4 top-1/2 -translate-y-1/2 text-sm text-black/35 font-mono pointer-events-none">
                         blessluxe.com/affiliate/shop/
                     </span>
                     <input
@@ -254,7 +245,7 @@ export default {
                         autocapitalize="characters"
                         autocomplete="off"
                         spellcheck="false"
-                        class="w-full border px-4 py-3 font-mono uppercase tracking-wider transition-colors pl-[16.5rem] pr-12"
+                        class="w-full border px-4 py-3 font-mono uppercase tracking-wider transition-colors pl-4 sm:pl-[16.5rem] pr-12"
                         :class="{
                             'border-black/15': codeState === 'idle' || codeState === 'checking',
                             'border-emerald-500': codeState === 'available',
@@ -297,7 +288,7 @@ export default {
                 class="w-full bg-gold text-white py-4 text-xs font-semibold tracking-[0.3em] uppercase hover:bg-gold-dark transition-colors disabled:opacity-40 inline-flex items-center justify-center gap-2"
             >
                 <LoaderCircle v-if="submitting" class="w-4 h-4 animate-spin" />
-                {{ submitting ? 'Submitting' : (needsAddress ? 'Add an address to continue' : (codeState !== 'available' ? 'Choose an available code' : 'Submit application')) }}
+                {{ submitting ? 'Submitting' : (!phoneOk ? 'Add your phone number' : (codeState !== 'available' ? 'Choose an available code' : 'Submit application')) }}
                 <ArrowRight v-if="!submitting && canSubmit" class="w-4 h-4" />
             </button>
         </form>

@@ -2,9 +2,11 @@
 import { api } from '../../lib/api.js';
 import { authStore } from '../auth-store.js';
 import { wishlist } from '../wishlist-store.js';
+import SocialSignIn from '../components/SocialSignIn.vue';
 
 export default {
     name: 'SignupPage',
+    components: { SocialSignIn },
     data() {
         return {
             first_name: '',
@@ -56,6 +58,13 @@ export default {
                 <h1 class="font-display text-3xl tracking-widest uppercase">Create Account</h1>
             </div>
             <form @submit.prevent="submit" class="bg-white border border-gold/10 p-8 space-y-4">
+                <!-- One tap first: it signs in or opens an account, and comes back here. -->
+                <SocialSignIn :next="nextPath" />
+                <div class="flex items-center gap-3 text-[10px] tracking-widest uppercase text-black/40">
+                    <span class="flex-1 h-px bg-black/10"></span>
+                    <span>or with your email</span>
+                    <span class="flex-1 h-px bg-black/10"></span>
+                </div>
                 <div class="grid grid-cols-2 gap-3">
                     <input v-model="first_name" type="text" placeholder="First name" class="border border-black/15 px-4 py-3" autocomplete="given-name" />
                     <input v-model="last_name"  type="text" placeholder="Last name"  class="border border-black/15 px-4 py-3" autocomplete="family-name" />
@@ -71,22 +80,10 @@ export default {
                     {{ submitting ? 'Creating account…' : 'Create Account' }}
                 </button>
 
-                <div class="flex items-center gap-3 text-[10px] tracking-widest uppercase text-black/40">
-                    <span class="flex-1 h-px bg-black/10"></span>
-                    <span>or</span>
-                    <span class="flex-1 h-px bg-black/10"></span>
-                </div>
-
-                <a
-                    href="/api/account/oauth/google"
-                    class="block w-full text-center border border-black/15 py-3 text-xs font-semibold tracking-[0.3em] uppercase hover:border-gold hover:text-gold transition-colors"
-                >
-                    Continue with Google
-                </a>
 
                 <p class="text-center text-xs text-black/60">
                     Already have an account?
-                    <router-link to="/account/login" class="text-gold underline">Sign in</router-link>
+                    <router-link :to="`/account/login?next=${encodeURIComponent(nextPath)}`" class="text-gold underline">Sign in</router-link>
                 </p>
             </form>
         </div>

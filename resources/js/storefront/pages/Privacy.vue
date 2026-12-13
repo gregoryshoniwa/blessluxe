@@ -46,7 +46,7 @@ export default {
             <section>
                 <h2 class="font-display text-lg tracking-widest uppercase text-black mb-3">2. What we collect</h2>
                 <ul class="list-disc pl-5 space-y-2">
-                    <li><strong class="text-black">Your account.</strong> Name, email address, phone number, a password (stored only in scrambled form — we cannot read it) and the addresses you save. If you sign in with Google we receive your name and email from Google, nothing else.</li>
+                    <li><strong class="text-black">Your account.</strong> Name, email address, phone number, a password (stored only in scrambled form — we cannot read it) and the addresses you save. If you sign in with Google or Facebook we receive your name, email address and profile picture from them, nothing else — we never post anything for you and never see your friends or your password there.</li>
                     <li><strong class="text-black">Your orders.</strong> What you bought, what you paid, where it went, and any return you ask for. If you buy without an account we keep the name, email and phone number you give at checkout, because it is the only way to reach you about that order.</li>
                     <li><strong class="text-black">A size you hold in a series.</strong> The name, phone number and email you give when you hold a size — before anything is paid — so that we can tell you when the series is confirmed and ready to pay for. Our staff see them; other shoppers see two initials. They are removed from the size when you let it go, when your time to pay runs out, or when the series closes.</li>
                     <li><strong class="text-black">Payments.</strong> You pay on a licensed payment provider's system. We receive whether the payment succeeded, the amount, a reference and the method used. We never see or store your card number, PIN or wallet password.</li>
@@ -74,7 +74,7 @@ export default {
                     <li><strong class="text-black">Couriers</strong> — your name, phone number and delivery address.</li>
                     <li><strong class="text-black">Our suppliers</strong> — the piece and size ordered. Never your name or contact details.</li>
                     <li><strong class="text-black">An affiliate, when the piece you bought is their own stock and is handed to you in Zimbabwe</strong> — your first name and phone number, so they can arrange the hand-over, and only until you have collected it. Nothing else, and never for any other purchase.</li>
-                    <li><strong class="text-black">Meta (WhatsApp and Messenger)</strong> — messages between you and our WhatsApp number or our Facebook Page travel through Meta's business services. If you message our Page, Meta gives us your first and last name as they appear on Facebook; LUXE answers there too, so what you write is processed by Google's AI service like any other chat with LUXE.</li>
+                    <li><strong class="text-black">Meta (WhatsApp, Messenger and Facebook sign-in)</strong> — if you choose "Continue with Facebook", Facebook confirms who you are and gives us the details above. messages between you and our WhatsApp number or our Facebook Page travel through Meta's business services. If you message our Page, Meta gives us your first and last name as they appear on Facebook; LUXE answers there too, so what you write is processed by Google's AI service like any other chat with LUXE.</li>
                     <li><strong class="text-black">Google</strong> — the page visits described under Cookies (Google Analytics); what you say to LUXE is processed by Google's AI service to produce the answer; a photo you add to the Fitting Room is sent to the same service to check it and, with the pieces you picked, to make a fitting; a setting you describe there in your own words, and a fitting picture you ask to have made into a video, may be sent to it too; and Google sign-in, if you use it.</li>
                     <li><strong class="text-black">fal.ai</strong> — for the Fitting Room only: your photo and the pieces you picked, when it makes the fitting picture; or the fitting picture itself, when you ask for a video of it. We choose which of the two services (Google or fal.ai) makes each one. Nothing else about you.</li>
                     <li><strong class="text-black">Our hosting and storage providers</strong> — the servers, database, file storage and email delivery this site runs on.</li>
@@ -106,6 +106,24 @@ export default {
             <section>
                 <h2 class="font-display text-lg tracking-widest uppercase text-black mb-3">9. Your rights</h2>
                 <p>You can ask us what we hold about you, ask for a copy, have something wrong corrected, withdraw a consent you gave, object to a use, and ask us to delete your account and what we are not required by law to keep. Much of this you can do yourself in your account. For the rest, write to us and we will answer within a reasonable time and at no charge.</p>
+                <!-- Meta's "data deletion instructions URL" points here (#delete-your-data). -->
+                <div id="delete-your-data" class="mt-4 border border-gold/20 bg-white p-4 scroll-mt-32">
+                    <p class="font-semibold text-black mb-2">How to delete your data</p>
+                    <ol class="list-decimal pl-5 space-y-2">
+                        <li>
+                            <strong class="text-black">Signed in with Facebook or Google?</strong> You can disconnect us there at any time — on Facebook:
+                            Settings &amp; privacy → Settings → Apps and websites → remove "BLESSLUXE Login"; on Google: your Google Account → Security →
+                            Third-party connections → BLESSLUXE. From then on they share nothing more with us.
+                        </li>
+                        <li>
+                            <strong class="text-black">To delete your BLESSLUXE account and what we hold about you,</strong> write to us
+                            <template v-if="info.email">at <a :href="`mailto:${info.email}?subject=Delete my account`" class="text-gold-dark underline">{{ info.email }}</a> or</template>
+                            through the <router-link to="/contact" class="text-gold-dark underline">Contact page</router-link>, from the email address on
+                            your account, with "Delete my account". We confirm it is you, delete the account and everything we are not required by law to
+                            keep (order and payment records — see section 8), and tell you when it is done, within 30 days.
+                        </li>
+                    </ol>
+                </div>
                 <p class="mt-3">If you are unhappy with how we handled it, you may complain to Zimbabwe's data protection authority, the Postal and Telecommunications Regulatory Authority of Zimbabwe (POTRAZ).</p>
             </section>
 
