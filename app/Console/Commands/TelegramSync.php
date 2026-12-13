@@ -19,6 +19,7 @@ class TelegramSync extends Command
     public function handle(): int
     {
         // Photos a staff member forwarded without words: drafted from the photos alone after a few minutes.
+        if ($w = \App\Services\WhatsAppDrafts::sweep()) $this->info("Drafted {$w} post(s) forwarded on WhatsApp that came without words.");
         if (\App\Services\TelegramTell::on() && ($n = \App\Services\TelegramDrafts::sweep())) $this->info("Drafted {$n} forwarded post(s) that came without words.");
         if (! TelegramPosts::on()) {
             $this->warn('Telegram posting is off: set TELEGRAM_BOT_TOKEN and TELEGRAM_CHANNEL.');

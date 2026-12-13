@@ -217,6 +217,24 @@ class AffiliateOwnController extends Controller
         return AffiliateOwn::dashboard($a);
     }
 
+    /** POST …/own/whatsapp/link — one-time words to send FROM their own WhatsApp to the shop's number; sending them is the proof. */
+    public function whatsappLink()
+    {
+        $a = $this->seller();
+        if (! \App\Services\WhatsApp::configured()) return response()->json(['error' => 'WhatsApp is not set up just now.'], 422);
+
+        return \App\Services\WhatsAppDrafts::linkForAffiliate($a->id);
+    }
+
+    /** DELETE …/own/whatsapp */
+    public function whatsappUnlink()
+    {
+        $a = $this->me();
+        DB::table('whatsapp_staff_numbers')->where('affiliate_id', $a->id)->delete();
+
+        return AffiliateOwn::dashboard($a);
+    }
+
     // ─── Sales ──────────────────────────────────────────────────────────
 
     /** POST …/own/claim { code } — the buyer's collection reference. */

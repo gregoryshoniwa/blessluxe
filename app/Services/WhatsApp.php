@@ -582,6 +582,8 @@ class WhatsApp
             self::text($phone, 'You\'re in — we\'ll send your order and series updates here. Send STOP at any time to end them.');
             return;
         }
+        // A linked staff number forwarding a supplier's post: its photos and words become a draft series.
+        if (WhatsAppDrafts::take($m)) return;
         // A supplier's number (one on record, or a lead a person started) is the buying team's, never LUXE's:
         // she sells to shoppers, and would try to sell a supplier a dress.
         if (Sourcing::owns($phone)) {
@@ -783,6 +785,24 @@ class WhatsApp
      * Copy a picture they sent into our own storage (Meta's link lasts minutes
      * and needs the token). Pictures only, size-capped, re-typed from the bytes.
      */
+    /** A picture someone sent, by Meta's handle — null when it can't be had, is too big or isn't a picture. */
+    public static function mediaBytes(string $mediaId): ?string
+    {
+        if ($mediaId === '' || ! self::configured()) return null;
+        try {
+            $info = self::api()->get('https://graph.facebook.com/' . config('services.whatsapp.graph_version', 'v25.0') . '/' . $mediaId)->json();
+            if (empty($info['url']) || ((int) ($info['file_size'] ?? 0)) > self::IMAGE_MAX_KB * 1024) return null;
+            $bytes = self::api()->timeout(20)->get($info['url'])->body();
+            $mime = (new \finfo(FILEINFO_MIME_TYPE))->buffer($bytes) ?: '';
+
+            return in_array($mime, ['image/jpeg', 'image/png', 'image/webp'], true) && strlen($bytes) <= self::IMAGE_MAX_KB * 1024 ? $bytes : null;
+        } catch (\Throwable $e) {
+            Log::warning('[whatsapp] could not fetch a picture', ['error' => self::scrub($e->getMessage())]);
+
+            return null;
+        }
+    }
+
     private static function keepPicture(string $waMessageId, string $mediaId): void
     {
         try {

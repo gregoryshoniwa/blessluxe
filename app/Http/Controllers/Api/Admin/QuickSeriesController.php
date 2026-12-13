@@ -81,6 +81,35 @@ class QuickSeriesController extends Controller
         return $this->telegramDrafts();
     }
 
+    /** GET /api/admin/quick/whatsapp/drafts — the staff numbers that may forward supplier posts to the shop's WhatsApp. */
+    public function whatsappDrafts()
+    {
+        $rows = \Illuminate\Support\Facades\DB::table('whatsapp_staff_numbers as w')->leftJoin('users as u', 'u.id', '=', 'w.user_id')->whereNull('w.affiliate_id')
+            ->orderByDesc('w.created_at')->get(['w.id', 'w.phone', 'w.name', 'w.last_draft_at', 'u.name as staff_name', 'u.email']);
+
+        return [
+            'configured' => \App\Services\WhatsApp::configured(),
+            'linked' => $rows->map(fn ($c) => ['id' => $c->id, 'phone' => '+' . $c->phone, 'whatsapp_name' => $c->name, 'staff' => $c->staff_name ?: $c->email,
+                'last_draft_at' => $c->last_draft_at ? \Illuminate\Support\Carbon::parse($c->last_draft_at)->toIso8601String() : null])->values(),
+        ];
+    }
+
+    /** POST /api/admin/quick/whatsapp/drafts/link — one-time words to send FROM the staff member's own WhatsApp; sending them is the proof. */
+    public function whatsappDraftsLink(\Illuminate\Http\Request $request)
+    {
+        if (! \App\Services\WhatsApp::configured()) return response()->json(['error' => 'WhatsApp is not set up on this server.'], 422);
+
+        return \App\Services\WhatsAppDrafts::linkFor((int) $request->user()->id);
+    }
+
+    /** DELETE /api/admin/quick/whatsapp/drafts/{id} */
+    public function whatsappDraftsUnlink(int $id)
+    {
+        \Illuminate\Support\Facades\DB::table('whatsapp_staff_numbers')->where('id', $id)->whereNull('affiliate_id')->delete();
+
+        return $this->whatsappDrafts();
+    }
+
     /** POST /api/admin/quick/series/{id}/telegram — post this one series now, or take its post down and put it up again. */
     public function telegramPost(string $id)
     {

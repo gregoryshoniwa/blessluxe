@@ -47,6 +47,7 @@ export default {
             board: null, boardBusy: false,       // the holders panel: who holds which size
             telegram: null, telegramBusy: false, telegramRow: null, // the shop's Telegram channel: connected? how many series are up?
             draftCount: null,                 // draft series waiting to be checked and published
+            waDrafts: null, waBusy: false, waLink: null, // staff numbers that may forward supplier posts to the shop's WhatsApp
             drafts: null, draftsBusy: false,  // staff whose Telegram may forward supplier posts to the bot to draft a series
         };
     },
@@ -67,6 +68,7 @@ export default {
         } catch { /* the department and origin filters just stay empty */ }
         try { this.telegram = await api.get('/api/admin/quick/telegram'); } catch { /* the strip is simply not drawn */ }
         if (this.telegram?.has_token) this.loadDrafts();
+        this.loadWaDrafts();
         try { this.draftCount = (await api.get('/api/admin/quick/drafts?per=5')).total; } catch { /* the count is simply not shown */ }
     },
     beforeUnmount() { window.removeEventListener('focus', this.loadDrafts); },
@@ -162,6 +164,26 @@ export default {
         /** How fast new series go up on the channel. */
         async loadDrafts() {
             try { this.drafts = await api.get('/api/admin/quick/telegram/drafts'); } catch { /* the line is simply not drawn */ }
+        },
+        async loadWaDrafts() {
+            try { this.waDrafts = await api.get('/api/admin/quick/whatsapp/drafts'); } catch { /* the line is simply not drawn */ }
+        },
+        /** One-time words to send from the staff member's OWN WhatsApp to the shop's number; sending them is the proof. */
+        async linkWhatsApp() {
+            this.waBusy = true;
+            try {
+                this.waLink = await api.post('/api/admin/quick/whatsapp/drafts/link');
+                window.removeEventListener('focus', this.loadWaDrafts);
+                window.addEventListener('focus', this.loadWaDrafts);
+            } catch (e) { toast(e.payload?.error || e.message || 'Could not make the code.', 'error'); }
+            finally { this.waBusy = false; }
+        },
+        async copyWaWords() {
+            try { await navigator.clipboard.writeText(this.waLink.words); toast('Copied — send it from your own WhatsApp to the shop\'s number.'); } catch { /* select it by hand */ }
+        },
+        async unlinkWhatsApp(c) {
+            if (!(await confirmDialog({ title: 'Unlink this WhatsApp?', body: `Photos sent from ${c.phone} (${c.staff}) will no longer make drafts. Drafts already saved stay.`, confirmLabel: 'Unlink', tone: 'danger' }))) return;
+            try { this.waDrafts = await api.del(`/api/admin/quick/whatsapp/drafts/${c.id}`); } catch (e) { toast(e.message || 'Could not unlink.', 'error'); }
         },
         /** Opens Telegram on a one-time link; pressing Start there links it. The list refreshes when this tab is back in front. */
         async linkTelegram() {
@@ -300,6 +322,31 @@ export default {
             </p>
             <button @click="linkTelegram" :disabled="draftsBusy || !drafts.bot" class="border border-zinc-300 px-3 py-1.5 font-medium hover:bg-zinc-50 disabled:opacity-50 inline-flex items-center gap-1.5">
                 <LoaderCircle v-if="draftsBusy" class="w-3.5 h-3.5 animate-spin" /> Link my Telegram
+            </button>
+        </div>
+
+        <!-- The same, on WhatsApp: forward a supplier's post to the shop's number from a linked staff phone. -->
+        <div v-if="waDrafts && waDrafts.configured" class="mb-3 border border-zinc-200 bg-white px-3 py-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs">
+            <Send class="w-4 h-4 text-emerald-600 flex-shrink-0" />
+            <p class="flex-1 min-w-[14rem] text-zinc-600">
+                <span class="font-medium text-black">Draft from WhatsApp:</span>
+                forward a supplier's post to the shop's WhatsApp number — the photos first, then the price and sizes — from a linked phone, and it is saved here as a draft series. It has to be <span class="text-black">another number than the shop's own</span>.
+                <span v-if="waDrafts.linked.length" class="block mt-1">
+                    Linked:
+                    <span v-for="c in waDrafts.linked" :key="c.id" class="inline-flex items-center gap-1 mr-3">
+                        <span class="text-black">{{ c.phone }}</span> ({{ c.staff }})<template v-if="c.last_draft_at">, last draft {{ when(c.last_draft_at) }}</template>
+                        <button @click="unlinkWhatsApp(c)" class="text-zinc-400 hover:text-red-600 underline underline-offset-2">unlink</button>
+                    </span>
+                </span>
+                <span v-if="waLink" class="block mt-2 border border-emerald-200 bg-emerald-50 px-2 py-1.5 text-emerald-900">
+                    Send this from your own WhatsApp to the shop's number within 30 minutes:
+                    <span class="block font-mono text-black my-1 break-words">{{ waLink.words }}</span>
+                    <a v-if="waLink.url" :href="waLink.url" target="_blank" rel="noopener noreferrer" class="underline mr-3">Open WhatsApp with it typed</a>
+                    <button @click="copyWaWords" class="underline">Copy</button>
+                </span>
+            </p>
+            <button @click="linkWhatsApp" :disabled="waBusy" class="border border-zinc-300 px-3 py-1.5 font-medium hover:bg-zinc-50 disabled:opacity-50 inline-flex items-center gap-1.5">
+                <LoaderCircle v-if="waBusy" class="w-3.5 h-3.5 animate-spin" /> Link my WhatsApp
             </button>
         </div>
 

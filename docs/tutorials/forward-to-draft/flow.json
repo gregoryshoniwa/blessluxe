@@ -1,0 +1,712 @@
+{
+  "title": "Forward a supplier's post → a draft to publish",
+  "about": "How staff and affiliates turn a supplier's Telegram or WhatsApp post into a draft listing: link a phone once, forward the photos, send the price and sizes, check the draft and publish it. Four journeys, seven frames each.",
+  "journeys": [
+    {
+      "id": "admin-telegram",
+      "who": "Staff",
+      "channel": "Telegram",
+      "steps": [
+        {
+          "title": "Staff: turn a supplier's post into a draft, on Telegram",
+          "do": "Forward the post. The AI reads the photos, the price and the sizes. You check the draft and publish it.",
+          "say": "Here is how the team turns a supplier's post into a listing on Telegram, without typing it out.",
+          "seconds": 5,
+          "picture": {
+            "type": "title",
+            "chips": [
+              "Staff",
+              "Telegram",
+              "About 1 minute"
+            ]
+          }
+        },
+        {
+          "title": "Press “Link my Telegram”",
+          "do": "Open Quick process → Series. Find the line “Draft from Telegram” and press the button. You do this once.",
+          "say": "First, link your Telegram. Open Quick process then Series and press Link my Telegram.",
+          "seconds": 7,
+          "picture": {
+            "type": "screen",
+            "address": "blessluxe.com/admin/quick",
+            "crumb": "Admin · Quick process",
+            "heading": "Series",
+            "tabs": [
+              "*Series",
+              "Drafts to approve"
+            ],
+            "rows": [
+              {
+                "bold": "Draft from Telegram:",
+                "text": "forward a supplier's post to our bot and it is saved here as a draft series — never on sale until you publish it.",
+                "button": "Link my Telegram",
+                "press": true
+              }
+            ]
+          }
+        },
+        {
+          "title": "Press Start in Telegram",
+          "do": "Telegram opens on the BLESSLUXE bot. Press START at the bottom. The bot answers that you are linked.",
+          "tip": "The link works once and for 30 minutes. If it has expired, make a new one.",
+          "say": "Telegram opens on our bot. Press Start, and it tells you that you are linked.",
+          "seconds": 7,
+          "picture": {
+            "type": "chat",
+            "app": "telegram",
+            "name": "BLESSLUXE bot",
+            "sub": "bot",
+            "messages": [
+              {
+                "from": "me",
+                "text": "/start"
+              },
+              {
+                "text": "Linked to Owner ✅\n\nForward me a supplier's post — its photos and its caption (they can come as separate messages) — and I'll save it as a draft series. Nothing goes on sale from here.",
+                "highlight": true
+              }
+            ]
+          }
+        },
+        {
+          "title": "Forward the supplier's photos",
+          "do": "Open the supplier's channel or group, select the post's photos (up to six) and forward them to the bot.",
+          "tip": "Photos first. It works from private channels and groups too.",
+          "say": "Now open your supplier's channel, pick the photos of the piece, and forward them to the bot.",
+          "seconds": 8,
+          "picture": {
+            "type": "chat",
+            "app": "telegram",
+            "name": "BLESSLUXE bot",
+            "sub": "bot",
+            "messages": [
+              {
+                "from": "me",
+                "forwarded": "Mario Casas Wholesale",
+                "photos": 3,
+                "text": "",
+                "highlight": true
+              },
+              {
+                "text": "Got 3 photos. Now forward the caption with the price and sizes — or just type them, e.g. Seri $53, 44-50.\n\nSend /draft to read the photos alone, /cancel to start again."
+              }
+            ]
+          }
+        },
+        {
+          "title": "Then the price and the sizes",
+          "do": "Forward the caption if it came as its own message — or simply type the price for the run and the sizes.",
+          "tip": "“Seri $60” is the price per piece when the whole run is bought. That is your cost.",
+          "say": "Then send the price and the sizes. Forward the caption, or just type them.",
+          "seconds": 7,
+          "picture": {
+            "type": "chat",
+            "app": "telegram",
+            "name": "BLESSLUXE bot",
+            "sub": "bot",
+            "typing": "Seri $60, 46-52",
+            "messages": [
+              {
+                "from": "me",
+                "forwarded": "Mario Casas Wholesale",
+                "photos": 3,
+                "text": ""
+              },
+              {
+                "text": "Got 3 photos. Now forward the caption with the price and sizes — or just type them."
+              },
+              {
+                "from": "me",
+                "text": "Seri $60\n46-48-50-52",
+                "highlight": true
+              }
+            ]
+          }
+        },
+        {
+          "title": "The draft is saved — not on sale",
+          "do": "In a few seconds it answers with the name, your cost, the price and the sizes it read.",
+          "tip": "Nothing is on sale yet. If it says it could not read the price or sizes, send them again more plainly.",
+          "say": "A few seconds later you get the draft: the name, your cost, the selling price and the sizes. Nothing is on sale yet.",
+          "seconds": 8,
+          "picture": {
+            "type": "chat",
+            "app": "telegram",
+            "name": "BLESSLUXE bot",
+            "sub": "bot",
+            "messages": [
+              {
+                "from": "me",
+                "text": "Seri $60\n46-48-50-52"
+              },
+              {
+                "text": "📝 Draft saved — not on sale\n\nLinen Two-Piece Suit\nCost $60.00 → price $84.00\nSizes 46–52\nSupplier Mario Casas\n\nCheck it, then publish.",
+                "button": "Check and publish",
+                "highlight": true
+              }
+            ]
+          }
+        },
+        {
+          "title": "Check it, then publish",
+          "do": "Tap the link, or open Quick process → Series → Drafts to approve. Look at the photos, the price and the sizes, change what is wrong, and press Publish.",
+          "tip": "A draft says what it still needs — a photo, a price, two sizes in a run, a name — before it can be published.",
+          "say": "Open Quick process then Series then Drafts to approve. Check the photos, the price and the sizes, then press Publish. Now it is on sale.",
+          "seconds": 9,
+          "picture": {
+            "type": "screen",
+            "address": "blessluxe.com/admin/quick?view=drafts",
+            "crumb": "Admin · Quick process",
+            "heading": "Series",
+            "tabs": [
+              "Series",
+              "*Drafts to approve"
+            ],
+            "rows": [
+              {
+                "card": "Linen Two-Piece Suit",
+                "text": "Cost $60.00 → price $84.00 · sizes 46–52 · from Telegram · supplier Mario Casas",
+                "pill": "Draft — not on sale",
+                "button": "Publish",
+                "press": true,
+                "highlight": true
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "admin-whatsapp",
+      "who": "Staff",
+      "channel": "WhatsApp",
+      "steps": [
+        {
+          "title": "Staff: turn a supplier's post into a draft, on WhatsApp",
+          "do": "Forward the post. The AI reads the photos, the price and the sizes. You check the draft and publish it.",
+          "say": "Here is how the team turns a supplier's post into a listing on WhatsApp, without typing it out.",
+          "seconds": 5,
+          "picture": {
+            "type": "title",
+            "chips": [
+              "Staff",
+              "WhatsApp",
+              "About 1 minute"
+            ]
+          }
+        },
+        {
+          "title": "Press “Link my WhatsApp”",
+          "do": "Open Quick process → Series. Find the line “Draft from WhatsApp” and press the button. One-time words with a code appear.",
+          "say": "First, link your WhatsApp. Open Quick process then Series and press Link my WhatsApp. You get a short line with a code.",
+          "seconds": 8,
+          "picture": {
+            "type": "screen",
+            "address": "blessluxe.com/admin/quick",
+            "crumb": "Admin · Quick process",
+            "heading": "Series",
+            "tabs": [
+              "*Series",
+              "Drafts to approve"
+            ],
+            "rows": [
+              {
+                "bold": "Draft from WhatsApp:",
+                "text": "Send this from your own WhatsApp to our number within 30 minutes:",
+                "code": "Link my WhatsApp to BLESSLUXE drafts: DRAFT-7K2M9QXA",
+                "button": "Link my WhatsApp",
+                "press": true
+              }
+            ]
+          }
+        },
+        {
+          "title": "Send the code from your own phone",
+          "do": "Tap “Open WhatsApp with it typed”, or copy the line, and send it to the BLESSLUXE number. It answers that you are linked.",
+          "tip": "Use your own number — not the shop's. The shop's number cannot message itself.",
+          "say": "Send that line to our WhatsApp from your own phone — not from the shop's number. It answers that you are linked.",
+          "seconds": 8,
+          "picture": {
+            "type": "chat",
+            "app": "whatsapp",
+            "name": "BLESSLUXE",
+            "sub": "business account",
+            "messages": [
+              {
+                "from": "me",
+                "text": "Link my WhatsApp to BLESSLUXE drafts: DRAFT-7K2M9QXA"
+              },
+              {
+                "text": "Linked to Owner ✅\n\nForward me a supplier's post — the photos first, then the caption with the price and sizes — and I'll save it as a draft series.\n\nSend UNLINK to stop.",
+                "highlight": true
+              }
+            ]
+          }
+        },
+        {
+          "title": "Forward the supplier's photos",
+          "do": "Open the supplier's chat or group, select the post's photos (up to six) and forward them to the BLESSLUXE number.",
+          "tip": "Photos first. A photo that already has the caption on it is a whole post by itself.",
+          "say": "Now open your supplier's chat, pick the photos of the piece, and forward them to our number.",
+          "seconds": 8,
+          "picture": {
+            "type": "chat",
+            "app": "whatsapp",
+            "name": "BLESSLUXE",
+            "sub": "business account",
+            "messages": [
+              {
+                "from": "me",
+                "forwarded": true,
+                "photos": 3,
+                "text": "",
+                "highlight": true
+              },
+              {
+                "text": "Got 3 photos. Now forward the caption with the price and sizes — or just type them, e.g. Seri $53, 44-50.\n\nSend DRAFT to read the photos alone, CANCEL to start again."
+              }
+            ]
+          }
+        },
+        {
+          "title": "Then the price and the sizes",
+          "do": "Forward the caption if it came as its own message — or simply type the price for the run and the sizes.",
+          "tip": "“Seri $60” is the price per piece when the whole run is bought. That is your cost.",
+          "say": "Then send the price and the sizes. Forward the caption, or just type them.",
+          "seconds": 7,
+          "picture": {
+            "type": "chat",
+            "app": "whatsapp",
+            "name": "BLESSLUXE",
+            "sub": "business account",
+            "typing": "Seri $60, 46-52",
+            "messages": [
+              {
+                "from": "me",
+                "forwarded": true,
+                "photos": 3,
+                "text": ""
+              },
+              {
+                "text": "Got 3 photos. Now forward the caption with the price and sizes — or just type them."
+              },
+              {
+                "from": "me",
+                "text": "Seri $60\n46-48-50-52",
+                "highlight": true
+              }
+            ]
+          }
+        },
+        {
+          "title": "The draft is saved — not on sale",
+          "do": "In a few seconds it answers with the name, your cost, the price and the sizes it read.",
+          "tip": "Nothing is on sale yet. If it says it could not read the price or sizes, send them again more plainly.",
+          "say": "A few seconds later you get the draft: the name, your cost, the selling price and the sizes. Nothing is on sale yet.",
+          "seconds": 8,
+          "picture": {
+            "type": "chat",
+            "app": "whatsapp",
+            "name": "BLESSLUXE",
+            "sub": "business account",
+            "messages": [
+              {
+                "from": "me",
+                "text": "Seri $60\n46-48-50-52"
+              },
+              {
+                "text": "📝 Draft saved — not on sale\n\nLinen Two-Piece Suit\nCost $60.00 → price $84.00\nSizes 46–52\nSupplier Mario Casas\n\nCheck it, then publish:\nblessluxe.com/…",
+                "button": null,
+                "highlight": true
+              }
+            ]
+          }
+        },
+        {
+          "title": "Check it, then publish",
+          "do": "Tap the link, or open Quick process → Series → Drafts to approve. Look at the photos, the price and the sizes, change what is wrong, and press Publish.",
+          "tip": "A draft says what it still needs — a photo, a price, two sizes in a run, a name — before it can be published.",
+          "say": "Open Quick process then Series then Drafts to approve. Check the photos, the price and the sizes, then press Publish. Now it is on sale.",
+          "seconds": 9,
+          "picture": {
+            "type": "screen",
+            "address": "blessluxe.com/admin/quick?view=drafts",
+            "crumb": "Admin · Quick process",
+            "heading": "Series",
+            "tabs": [
+              "Series",
+              "*Drafts to approve"
+            ],
+            "rows": [
+              {
+                "card": "Linen Two-Piece Suit",
+                "text": "Cost $60.00 → price $84.00 · sizes 46–52 · from WhatsApp · supplier Mario Casas",
+                "pill": "Draft — not on sale",
+                "button": "Publish",
+                "press": true,
+                "highlight": true
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "affiliate-telegram",
+      "who": "Affiliate",
+      "channel": "Telegram",
+      "steps": [
+        {
+          "title": "Affiliates: turn a supplier's post into a draft, on Telegram",
+          "do": "Forward the post. The AI reads the photos, the price and the sizes. You check the draft and publish it.",
+          "say": "Here is how you turn a supplier's post into a listing on Telegram, without typing it out.",
+          "seconds": 5,
+          "picture": {
+            "type": "title",
+            "chips": [
+              "Affiliate",
+              "Telegram",
+              "About 1 minute"
+            ]
+          }
+        },
+        {
+          "title": "Press “Link my Telegram”",
+          "do": "Open your dashboard → My pieces. Find the line “List from Telegram” and press the button. You do this once.",
+          "say": "First, link your Telegram. Open your dashboard then My pieces and press Link my Telegram.",
+          "seconds": 7,
+          "picture": {
+            "type": "screen",
+            "address": "blessluxe.com/affiliate/JANE10/dashboard?tab=own",
+            "crumb": "Affiliate dashboard",
+            "heading": "My pieces",
+            "tabs": [
+              "*Pieces",
+              "Drafts",
+              "Sales",
+              "Issues"
+            ],
+            "rows": [
+              {
+                "bold": "List from Telegram.",
+                "text": "forward a supplier's post to our bot and it is saved here as a draft of your own piece — never on sale until you publish it.",
+                "button": "Link my Telegram",
+                "press": true
+              }
+            ]
+          }
+        },
+        {
+          "title": "Press Start in Telegram",
+          "do": "Telegram opens on the BLESSLUXE bot. Press START at the bottom. The bot answers that you are linked.",
+          "tip": "The link works once and for 30 minutes. If it has expired, make a new one.",
+          "say": "Telegram opens on our bot. Press Start, and it tells you that you are linked.",
+          "seconds": 7,
+          "picture": {
+            "type": "chat",
+            "app": "telegram",
+            "name": "BLESSLUXE bot",
+            "sub": "bot",
+            "messages": [
+              {
+                "from": "me",
+                "text": "/start"
+              },
+              {
+                "text": "Linked to your BLESSLUXE shop Jane ✅\n\nForward me a supplier's post — its photos and its caption (they can come as separate messages) — and I'll save it as a draft of your own piece. Nothing goes on sale until you publish it.",
+                "highlight": true
+              }
+            ]
+          }
+        },
+        {
+          "title": "Forward the supplier's photos",
+          "do": "Open the supplier's channel or group, select the post's photos (up to six) and forward them to the bot.",
+          "tip": "Photos first. It works from private channels and groups too.",
+          "say": "Now open your supplier's channel, pick the photos of the piece, and forward them to the bot.",
+          "seconds": 8,
+          "picture": {
+            "type": "chat",
+            "app": "telegram",
+            "name": "BLESSLUXE bot",
+            "sub": "bot",
+            "messages": [
+              {
+                "from": "me",
+                "forwarded": "Mario Casas Wholesale",
+                "photos": 3,
+                "text": "",
+                "highlight": true
+              },
+              {
+                "text": "Got 3 photos. Now forward the caption with the price and sizes — or just type them, e.g. Seri $53, 44-50.\n\nSend /draft to read the photos alone, /cancel to start again."
+              }
+            ]
+          }
+        },
+        {
+          "title": "Then the price and the sizes",
+          "do": "Forward the caption if it came as its own message — or simply type the price for the run and the sizes.",
+          "tip": "“Seri $60” is the price per piece when the whole run is bought. That is your cost.",
+          "say": "Then send the price and the sizes. Forward the caption, or just type them.",
+          "seconds": 7,
+          "picture": {
+            "type": "chat",
+            "app": "telegram",
+            "name": "BLESSLUXE bot",
+            "sub": "bot",
+            "typing": "Seri $60, 46-52",
+            "messages": [
+              {
+                "from": "me",
+                "forwarded": "Mario Casas Wholesale",
+                "photos": 3,
+                "text": ""
+              },
+              {
+                "text": "Got 3 photos. Now forward the caption with the price and sizes — or just type them."
+              },
+              {
+                "from": "me",
+                "text": "Seri $60\n46-48-50-52",
+                "highlight": true
+              }
+            ]
+          }
+        },
+        {
+          "title": "The draft is saved — not on sale",
+          "do": "In a few seconds it answers with the name, your cost, the price and the sizes it read. Each post read costs a few cents from your AI credit — the exact price is on your dashboard.",
+          "tip": "Nothing is on sale yet. If it says it could not read the price or sizes, send them again more plainly. A post that cannot be drafted costs nothing.",
+          "say": "A few seconds later you get the draft: the name, your cost, the selling price and the sizes. Nothing is on sale yet.",
+          "seconds": 8,
+          "picture": {
+            "type": "chat",
+            "app": "telegram",
+            "name": "BLESSLUXE bot",
+            "sub": "bot",
+            "messages": [
+              {
+                "from": "me",
+                "text": "Seri $60\n46-48-50-52"
+              },
+              {
+                "text": "📝 Draft saved — not on sale\n\nLinen Two-Piece Suit\nCost $60.00 → price $78.00\nSizes 46–52\nSupplier Mario Casas\nYour markup 30% — change it in the draft.\n\nCheck it, then publish.",
+                "button": "Check and publish",
+                "highlight": true
+              }
+            ]
+          }
+        },
+        {
+          "title": "Check it, then publish",
+          "do": "Tap the link, or open My pieces → Drafts. Look at the photos, the price and the sizes, change what is wrong, and press Publish.",
+          "tip": "A draft says what it still needs — a photo, a price, two sizes in a run, a name — before it can be published.",
+          "say": "Open My pieces then Drafts. Check the photos, the price and the sizes, then press Publish. Now it is on sale.",
+          "seconds": 9,
+          "picture": {
+            "type": "screen",
+            "address": "blessluxe.com/affiliate/JANE10/dashboard?tab=own&drafts=1",
+            "crumb": "Affiliate dashboard",
+            "heading": "My pieces",
+            "tabs": [
+              "Pieces",
+              "*Drafts",
+              "Sales",
+              "Issues"
+            ],
+            "rows": [
+              {
+                "card": "Linen Two-Piece Suit",
+                "text": "Cost $60.00 → price $78.00 · sizes 46–52 · from Telegram · supplier Mario Casas",
+                "pill": "Draft — not on sale",
+                "button": "Publish",
+                "press": true,
+                "highlight": true
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "affiliate-whatsapp",
+      "who": "Affiliate",
+      "channel": "WhatsApp",
+      "steps": [
+        {
+          "title": "Affiliates: turn a supplier's post into a draft, on WhatsApp",
+          "do": "Forward the post. The AI reads the photos, the price and the sizes. You check the draft and publish it.",
+          "say": "Here is how you turn a supplier's post into a listing on WhatsApp, without typing it out.",
+          "seconds": 5,
+          "picture": {
+            "type": "title",
+            "chips": [
+              "Affiliate",
+              "WhatsApp",
+              "About 1 minute"
+            ]
+          }
+        },
+        {
+          "title": "Press “Link my WhatsApp”",
+          "do": "Open your dashboard → My pieces. Find the line “List from WhatsApp” and press the button. One-time words with a code appear.",
+          "say": "First, link your WhatsApp. Open your dashboard then My pieces and press Link my WhatsApp. You get a short line with a code.",
+          "seconds": 8,
+          "picture": {
+            "type": "screen",
+            "address": "blessluxe.com/affiliate/JANE10/dashboard?tab=own",
+            "crumb": "Affiliate dashboard",
+            "heading": "My pieces",
+            "tabs": [
+              "*Pieces",
+              "Drafts",
+              "Sales",
+              "Issues"
+            ],
+            "rows": [
+              {
+                "bold": "List from WhatsApp.",
+                "text": "Send this from your own WhatsApp to our number within 30 minutes:",
+                "code": "Link my WhatsApp to my BLESSLUXE shop: DRAFT-7K2M9QXA",
+                "button": "Link my WhatsApp",
+                "press": true
+              }
+            ]
+          }
+        },
+        {
+          "title": "Send the code from your own phone",
+          "do": "Tap “Open WhatsApp with it typed”, or copy the line, and send it to the BLESSLUXE number. It answers that you are linked.",
+          "tip": "Use your own number. The code works once and for 30 minutes.",
+          "say": "Send that line to our WhatsApp from your own phone. It answers that you are linked.",
+          "seconds": 8,
+          "picture": {
+            "type": "chat",
+            "app": "whatsapp",
+            "name": "BLESSLUXE",
+            "sub": "business account",
+            "messages": [
+              {
+                "from": "me",
+                "text": "Link my WhatsApp to my BLESSLUXE shop: DRAFT-7K2M9QXA"
+              },
+              {
+                "text": "Linked to your BLESSLUXE shop Jane ✅\n\nForward me a supplier's post — the photos first, then the caption with the price and sizes — and I'll save it as a draft of your own piece.\n\nSend UNLINK to stop.",
+                "highlight": true
+              }
+            ]
+          }
+        },
+        {
+          "title": "Forward the supplier's photos",
+          "do": "Open the supplier's chat or group, select the post's photos (up to six) and forward them to the BLESSLUXE number.",
+          "tip": "Photos first. A photo that already has the caption on it is a whole post by itself.",
+          "say": "Now open your supplier's chat, pick the photos of the piece, and forward them to our number.",
+          "seconds": 8,
+          "picture": {
+            "type": "chat",
+            "app": "whatsapp",
+            "name": "BLESSLUXE",
+            "sub": "business account",
+            "messages": [
+              {
+                "from": "me",
+                "forwarded": true,
+                "photos": 3,
+                "text": "",
+                "highlight": true
+              },
+              {
+                "text": "Got 3 photos. Now forward the caption with the price and sizes — or just type them, e.g. Seri $53, 44-50.\n\nSend DRAFT to read the photos alone, CANCEL to start again."
+              }
+            ]
+          }
+        },
+        {
+          "title": "Then the price and the sizes",
+          "do": "Forward the caption if it came as its own message — or simply type the price for the run and the sizes.",
+          "tip": "“Seri $60” is the price per piece when the whole run is bought. That is your cost.",
+          "say": "Then send the price and the sizes. Forward the caption, or just type them.",
+          "seconds": 7,
+          "picture": {
+            "type": "chat",
+            "app": "whatsapp",
+            "name": "BLESSLUXE",
+            "sub": "business account",
+            "typing": "Seri $60, 46-52",
+            "messages": [
+              {
+                "from": "me",
+                "forwarded": true,
+                "photos": 3,
+                "text": ""
+              },
+              {
+                "text": "Got 3 photos. Now forward the caption with the price and sizes — or just type them."
+              },
+              {
+                "from": "me",
+                "text": "Seri $60\n46-48-50-52",
+                "highlight": true
+              }
+            ]
+          }
+        },
+        {
+          "title": "The draft is saved — not on sale",
+          "do": "In a few seconds it answers with the name, your cost, the price and the sizes it read. Each post read costs a few cents from your AI credit — the exact price is on your dashboard.",
+          "tip": "Nothing is on sale yet. If it says it could not read the price or sizes, send them again more plainly. A post that cannot be drafted costs nothing.",
+          "say": "A few seconds later you get the draft: the name, your cost, the selling price and the sizes. Nothing is on sale yet.",
+          "seconds": 8,
+          "picture": {
+            "type": "chat",
+            "app": "whatsapp",
+            "name": "BLESSLUXE",
+            "sub": "business account",
+            "messages": [
+              {
+                "from": "me",
+                "text": "Seri $60\n46-48-50-52"
+              },
+              {
+                "text": "📝 Draft saved — not on sale\n\nLinen Two-Piece Suit\nCost $60.00 → price $78.00\nSizes 46–52\nSupplier Mario Casas\nYour markup 30% — change it in the draft.\n\nCheck it, then publish:\nblessluxe.com/…",
+                "button": null,
+                "highlight": true
+              }
+            ]
+          }
+        },
+        {
+          "title": "Check it, then publish",
+          "do": "Tap the link, or open My pieces → Drafts. Look at the photos, the price and the sizes, change what is wrong, and press Publish.",
+          "tip": "A draft says what it still needs — a photo, a price, two sizes in a run, a name — before it can be published.",
+          "say": "Open My pieces then Drafts. Check the photos, the price and the sizes, then press Publish. Now it is on sale.",
+          "seconds": 9,
+          "picture": {
+            "type": "screen",
+            "address": "blessluxe.com/affiliate/JANE10/dashboard?tab=own&drafts=1",
+            "crumb": "Affiliate dashboard",
+            "heading": "My pieces",
+            "tabs": [
+              "Pieces",
+              "*Drafts",
+              "Sales",
+              "Issues"
+            ],
+            "rows": [
+              {
+                "card": "Linen Two-Piece Suit",
+                "text": "Cost $60.00 → price $78.00 · sizes 46–52 · from WhatsApp · supplier Mario Casas",
+                "pill": "Draft — not on sale",
+                "button": "Publish",
+                "press": true,
+                "highlight": true
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

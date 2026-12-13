@@ -19,7 +19,7 @@ export default {
     components: { QuickSeriesForm, QuickDraftsPanel, Plus, ArrowLeft, KeyRound, ExternalLink, AlertCircle, Sparkles, Shirt, Users, Send },
     emits: ['changed', 'loaded', 'collect'],
     data() {
-        return { d: null, adding: '', editing: '', linking: false, choosing: false, view: this.$route?.query?.drafts ? 'drafts' : 'pieces', code: '', claiming: false, claimError: '', issueFor: null, issue: { kind: 'return', note: '' }, sending: false };
+        return { d: null, adding: '', editing: '', linking: false, waLink: null, choosing: false, view: this.$route?.query?.drafts ? 'drafts' : 'pieces', code: '', claiming: false, claimError: '', issueFor: null, issue: { kind: 'return', note: '' }, sending: false };
     },
     computed: {
         waitingSales() { return (this.d?.sales || []).filter((s) => s.status === 'awaiting_collection'); },
@@ -63,6 +63,22 @@ export default {
                 window.addEventListener('focus', this.load, { once: true });
             } catch (e) { win?.close(); toast(e.message || 'Could not make the link.', { tone: 'error' }); }
             finally { this.linking = false; }
+        },
+        /** One-time words to send from their own WhatsApp to the shop's number; sending them links it. */
+        async linkWhatsApp() {
+            this.linking = true;
+            try {
+                this.waLink = await api.post('/api/account/affiliate/own/whatsapp/link');
+                window.addEventListener('focus', this.load, { once: true });
+            } catch (e) { toast(e.payload?.error || e.message || 'Could not make the code.', { tone: 'error' }); }
+            finally { this.linking = false; }
+        },
+        async copyWaWords() {
+            try { await navigator.clipboard.writeText(this.waLink.words); toast('Copied — send it to our WhatsApp from your own phone.'); } catch { /* select it by hand */ }
+        },
+        async unlinkWhatsApp() {
+            if (!(await confirmDialog({ title: 'Unlink your WhatsApp?', body: 'Photos you send to our WhatsApp will no longer make drafts. Drafts already saved stay.', confirmLabel: 'Unlink' }))) return;
+            try { this.d = await api.del('/api/account/affiliate/own/whatsapp'); this.waLink = null; } catch (e) { toast(e.message || 'Could not unlink.', { tone: 'error' }); }
         },
         async unlinkTelegram() {
             if (!(await confirmDialog({ title: 'Unlink your Telegram?', body: 'Posts you forward to the bot will no longer make drafts. Drafts already saved stay.', confirmLabel: 'Unlink' }))) return;
@@ -158,6 +174,23 @@ export default {
                 </p>
                 <button v-if="d.telegram.linked" @click="unlinkTelegram" class="text-xs underline text-black/50 hover:text-red-600 min-h-11">Unlink</button>
                 <button v-else @click="linkTelegram" :disabled="linking" class="border border-gold text-gold-dark px-4 min-h-11 text-xs tracking-widest uppercase hover:bg-gold/5 disabled:opacity-50">Link my Telegram</button>
+            </div>
+
+            <!-- The same on WhatsApp: forward a supplier's post to the shop's number from their own phone. -->
+            <div v-if="d.whatsapp && d.whatsapp.on" class="bg-white border border-gold/15 p-4 mb-4 flex flex-wrap items-center gap-3">
+                <Send class="w-5 h-5 text-emerald-600 shrink-0" />
+                <div class="flex-1 min-w-[14rem] text-sm text-black/70">
+                    <p v-if="d.whatsapp.linked">Your WhatsApp <strong class="text-black">{{ d.whatsapp.linked }}</strong> is linked. Forward a supplier's post to our WhatsApp — the photos first, then the price and sizes — and it waits under <button @click="view = 'drafts'" class="underline text-gold-dark">Drafts</button> for you to check and publish. Each post read costs {{ d.ai.price_label }}.</p>
+                    <p v-else><strong class="text-black">List from WhatsApp.</strong> Link your WhatsApp, then forward a supplier's post to our number — the AI reads the photos, price and sizes and saves a draft here for you to check. {{ d.ai.price_label }} a post.</p>
+                    <div v-if="waLink && !d.whatsapp.linked" class="mt-2 border border-emerald-200 bg-emerald-50 px-3 py-2 text-emerald-900 text-xs">
+                        Send this to our WhatsApp from your own phone within 30 minutes:
+                        <span class="block font-mono text-black my-1 break-words">{{ waLink.words }}</span>
+                        <a v-if="waLink.url" :href="waLink.url" target="_blank" rel="noopener noreferrer" class="underline mr-3">Open WhatsApp with it typed</a>
+                        <button @click="copyWaWords" class="underline">Copy</button>
+                    </div>
+                </div>
+                <button v-if="d.whatsapp.linked" @click="unlinkWhatsApp" class="text-xs underline text-black/50 hover:text-red-600 min-h-11">Unlink</button>
+                <button v-else @click="linkWhatsApp" :disabled="linking" class="border border-gold text-gold-dark px-4 min-h-11 text-xs tracking-widest uppercase hover:bg-gold/5 disabled:opacity-50">Link my WhatsApp</button>
             </div>
 
             <!-- First: what needs doing. The hand-over is the only thing that pays out a local sale. -->

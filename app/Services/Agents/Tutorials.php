@@ -319,6 +319,23 @@ class Tutorials
             'cta' => 'blessluxe.com/affiliate',
             'caption' => "Got your own stock? Sell it in your BLESSLUXE shop. 💛\n\nAffiliates can list their own pieces and series beside ours. BLESSLUXE takes the payment and looks after the buyer; the whole price of your piece is paid out to you — on payment for an import, or when you enter the buyer’s collection reference for a piece already in Zimbabwe.\n\nApply: blessluxe.com/affiliate\n\n#BLESSLUXE #Affiliate #SellOnline #ZimbabweStyle",
         ],
+        // For affiliates: a supplier's post forwarded to the bot (Telegram) or to our number (WhatsApp) becomes a draft of
+        // their own piece. Describes a feature that ships off — make the video once own pieces are switched on. The
+        // step-by-step version, with pictures, is docs/tutorials/forward-to-draft.
+        'affiliate-forward' => [
+            'title' => 'Affiliates: list a piece by forwarding a post',
+            'goal' => 'Show affiliates that a supplier\'s post forwarded on Telegram or WhatsApp becomes a draft listing they check and publish.',
+            'hook' => 'Still typing every listing by hand?',
+            'scenes' => [
+                ['from' => 0, 'to' => 3, 'voice' => 'Still typing every listing by hand?', 'visual' => 'A woman at a table, thumbs flying over her phone, a rail of clothes behind her. She stops, drops her shoulders and looks up into the camera — tired of it.'],
+                ['from' => 3, 'to' => 9, 'voice' => 'Look, your supplier already posted it. Just forward that post to us.', 'visual' => 'She holds the phone up, presses and holds on a post, and flicks it away with one finger like passing a card across a table. A relieved grin.'],
+                ['from' => 9, 'to' => 15, 'voice' => 'On Telegram or on WhatsApp. The photos, the price, the sizes.', 'visual' => 'Three quick beats counted on her fingers as she nods along; she sets the phone down and picks up her tea.'],
+                ['from' => 15, 'to' => 23, 'voice' => 'Our AI reads it and saves a draft. You check it, then you publish.', 'visual' => 'Her phone buzzes. She picks it up, reads, raises her eyebrows — impressed — then taps once, firmly, and a warm gold glow rises from the screen.'],
+                ['from' => 23, 'to' => 30, 'voice' => 'Link your phone in your dashboard, under My pieces.', 'visual' => 'She hangs the dress from the post on the front of the rail, turns to the camera and points down at it, smiling.'],
+            ],
+            'cta' => 'blessluxe.com/affiliate',
+            'caption' => "Affiliates: stop typing listings. 📲\n\nYour supplier already posted the piece — forward that post to us, on Telegram or on WhatsApp. Our AI reads the photos, the price and the sizes and saves a draft in your dashboard, under My pieces → Drafts. Nothing goes on sale until you have checked it and pressed publish. Each post read costs a few cents from your AI credit.\n\nLink your phone once: your dashboard → My pieces.\n\nblessluxe.com/affiliate\n\n#BLESSLUXE #Affiliate #SellOnline #ZimbabweStyle",
+        ],
         // The whole shop in thirty seconds: the new website, why paying is safe, what a series saves you, the Telegram
         // channel. Written to be FULL — a line in every scene, no dead air (`tight`) — over an amapiano-style bed (`music`:
         // a genre, never a song). Made for Seedance's single 30-second pass; it also fits the three-part way.

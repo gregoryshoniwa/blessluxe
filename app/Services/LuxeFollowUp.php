@@ -166,6 +166,8 @@ class LuxeFollowUp
         $phone = (string) $c->phone;
         // A supplier's number belongs to the buyer and the scout, never to LUXE.
         if (Sourcing::owns($phone)) return false;
+        // One of the team's own phones (linked to forward supplier posts) is not a customer.
+        if (WhatsAppDrafts::staff($phone)) return false;
 
         $since = now()->subHours(WhatsApp::WINDOW_HOURS + 6);
         $thread = DB::table('whatsapp_messages')->where('phone', $phone)->where('created_at', '>=', $since)

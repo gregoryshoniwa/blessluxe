@@ -326,6 +326,8 @@ class AffiliateOwn
             'drafts' => QuickDrafts::count($a->id),
             // Forward a supplier's post to the bot → a draft of their own piece.
             'telegram' => ['bot' => TelegramTell::bot(), 'linked' => DB::table('telegram_staff_chats')->where('affiliate_id', $a->id)->exists()],
+            // …or to the shop's WhatsApp number, from a phone they linked. The number is theirs, shown back so they know which.
+            'whatsapp' => ['on' => WhatsApp::configured(), 'linked' => ($wa = DB::table('whatsapp_staff_numbers')->where('affiliate_id', $a->id)->value('phone')) ? '+' . $wa : null],
             // To hand a piece over the affiliate has to reach the buyer: first name and phone, for a piece in
             // Zimbabwe, only until it is collected. Nothing else about the buyer is ever shown (privacy page §4).
             'sales' => $sales->map(fn ($x) => self::saleShape($x) + ['buyer' => $x->status === 'awaiting_collection' ? self::buyerOf($x->order_id) : null])->all(),
