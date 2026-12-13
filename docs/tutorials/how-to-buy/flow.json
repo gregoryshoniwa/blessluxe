@@ -1,0 +1,264 @@
+{
+  "title": "How buying from BLESSLUXE works",
+  "about": "Short vertical videos for TikTok, Reels and WhatsApp that answer what a stranger asks before buying a series: how holding a size works, how paying is safe, what happens if a series doesn't fill, and how the order reaches you. Every rule said here is one the code keeps — when a rule changes, its line here changes in the same commit.",
+  "style": "social",
+  "formats": ["portrait"],
+  "note": "Illustration · example piece and names",
+  "lead": 0.25,
+  "tail": 0.45,
+  "seconds": 2.5,
+  "music_volume": 0.13,
+  "music": "a bright, confident, modern Afro-house groove for a short social video: crisp shakers, a warm log-drum bassline, light piano stabs, upbeat but uncluttered so a voice sits clearly on top",
+  "journeys": [
+    {
+      "id": "hold-a-size",
+      "who": "Customers",
+      "channel": "Series",
+      "steps": [
+        {
+          "title": "Hold a size. Pay nothing yet.",
+          "do": "How a BLESSLUXE series works",
+          "say": "Want a piece from a series, but you don't want to send money to a stranger first? Watch this.",
+          "picture": {"type": "title", "chips": ["Series", "No money upfront"]}
+        },
+        {
+          "title": "Tap your size",
+          "say": "Open the series on BLESSLUXE and tap the size you want. It's held for you, and you pay nothing.",
+          "picture": {
+            "type": "shop",
+            "product": {"title": "Linen Two-Piece Suit", "price": "$84.00", "note": "Imported · About 7 days"},
+            "meter": {"taken": 2, "of": 4, "to": 3},
+            "sizes": [
+              {"size": "44", "state": "held", "who": "RM"},
+              {"size": "46", "state": "open", "tap": true, "becomes": "held", "who": "You"},
+              {"size": "48", "state": "paid", "who": "TC"},
+              {"size": "50", "state": "open"}
+            ],
+            "button": {"label": "Hold it — nothing to pay yet", "gold": true}
+          }
+        },
+        {
+          "title": "Say who you are",
+          "say": "No account? Just leave your name, phone and email, so we can tell you the moment it's ready. You can even ask for WhatsApp updates.",
+          "picture": {
+            "type": "shop",
+            "product": {"title": "Linen Two-Piece Suit", "price": "$84.00", "note": "Imported · About 7 days"},
+            "meter": {"taken": 3, "of": 4},
+            "sizes": [
+              {"size": "44", "state": "held", "who": "RM"},
+              {"size": "46", "state": "held", "who": "You"},
+              {"size": "48", "state": "paid", "who": "TC"},
+              {"size": "50", "state": "open"}
+            ],
+            "sheet": {"title": "Hold size 46", "fields": [["Name", "Rudo Moyo"], ["Phone", "077 123 4567"], ["Email", "rudo@example.com"]], "tick": "Tell me on WhatsApp too", "button": "Hold it — nothing to pay yet"},
+            "toast": "Size 46 is yours — nothing to pay yet"
+          }
+        },
+        {
+          "title": "The series fills up",
+          "say": "As other people hold the other sizes, the series fills. When every size is taken, we check with the supplier before anyone pays.",
+          "picture": {
+            "type": "shop",
+            "product": {"title": "Linen Two-Piece Suit", "price": "$84.00", "note": "Imported · About 7 days"},
+            "meter": {"taken": 3, "of": 4, "to": 4},
+            "sizes": [
+              {"size": "44", "state": "held", "who": "RM"},
+              {"size": "46", "state": "held", "who": "You"},
+              {"size": "48", "state": "paid", "who": "TC"},
+              {"size": "50", "state": "open", "becomes": "held", "who": "PN", "at": 0.25}
+            ],
+            "banner": {"text": "Every size is held. We're confirming the run with the supplier.", "at": 0.55}
+          }
+        },
+        {
+          "title": "Then you pay — 48 hours",
+          "say": "Once it's confirmed, we tell you it's time to pay, and you have forty-eight hours. That's it.",
+          "picture": {
+            "type": "chat", "app": "whatsapp", "name": "BLESSLUXE", "sub": "business account",
+            "messages": [
+              {"text": "Hi Rudo — the Linen Two-Piece Suit series is confirmed 🎉\n\nPay for size 46 within 48 hours to keep it:\nblessluxe.com/shop/series/…", "highlight": true}
+            ]
+          }
+        },
+        {
+          "title": "Hold first. Pay last.",
+          "do": "blessluxe.com/shop/series",
+          "say": "Holding costs nothing. Find a series you love at BLESSLUXE dot com.",
+          "picture": {"type": "end"}
+        }
+      ]
+    },
+    {
+      "id": "pay-safely",
+      "who": "Customers",
+      "channel": "Paying",
+      "steps": [
+        {
+          "title": "Never pay a stranger again.",
+          "do": "How paying BLESSLUXE works",
+          "say": "Sending money to someone in a group chat and just hoping? Here's how paying works with us.",
+          "picture": {"type": "title", "chips": ["EcoCash", "Card", "No transfers to people"]}
+        },
+        {
+          "title": "Pay at the checkout",
+          "say": "You pay BLESSLUXE at the checkout, never a person in a chat. You see everything, shipping included, before you pay.",
+          "picture": {
+            "type": "shop", "page": "Checkout",
+            "lines": [["Linen Two-Piece Suit · size 46", "$84.00"], ["Shipping (added at checkout)", "$24.00"]],
+            "total": ["Total", "$108.00"],
+            "options": [{"label": "EcoCash or card", "sub": "On the bank's secure page — you choose there", "tap": true}],
+            "button": {"label": "Pay $108.00", "gold": true, "tap": true}
+          }
+        },
+        {
+          "title": "Approve it on your phone",
+          "say": "With EcoCash, you approve the prompt on your own phone, with your own PIN. A card goes straight to the bank, never to us.",
+          "picture": {
+            "type": "shop", "page": "Paying",
+            "banner": {"text": "EcoCash: approve the prompt on your phone with your PIN.", "tone": "green", "at": 0.05},
+            "code": {"label": "Waiting for your approval…", "value": "Check your phone", "at": 0.35},
+            "toast": "Paid ✓"
+          }
+        },
+        {
+          "title": "Your order, on record",
+          "say": "Then you get your order number and a receipt by email, and you can follow your order until it reaches you.",
+          "picture": {
+            "type": "shop", "page": "Your order",
+            "banner": {"text": "Paid ✓  Thank you, Rudo", "tone": "gold", "at": 0.05},
+            "lines": [["Order", "BL-1042"], ["Linen Two-Piece Suit · size 46", "$84.00"], ["Shipping", "$24.00"]],
+            "total": ["Paid", "$108.00"],
+            "button": {"label": "Track my order", "tap": true}
+          }
+        },
+        {
+          "title": "Pay the shop. Not a person.",
+          "do": "blessluxe.com",
+          "say": "Pay the shop, never a person. That's BLESSLUXE dot com.",
+          "picture": {"type": "end"}
+        }
+      ]
+    },
+    {
+      "id": "if-it-doesnt-fill",
+      "who": "Customers",
+      "channel": "Series",
+      "steps": [
+        {
+          "title": "What if the series doesn't fill?",
+          "do": "The question everyone asks",
+          "say": "So what happens if a series doesn't fill? Honestly, this is the best part.",
+          "picture": {"type": "title", "chips": ["Series", "Nobody pays early"]}
+        },
+        {
+          "title": "Every series has a closing date",
+          "say": "Every series has a real closing date, right there on the page. If it hasn't filled by then, it closes.",
+          "picture": {
+            "type": "shop",
+            "product": {"title": "Linen Two-Piece Suit", "price": "$84.00", "note": "Imported · About 7 days"},
+            "meter": {"taken": 3, "of": 4},
+            "sizes": [
+              {"size": "44", "state": "held", "who": "RM"},
+              {"size": "46", "state": "held", "who": "You"},
+              {"size": "48", "state": "held", "who": "TC"},
+              {"size": "50", "state": "open"}
+            ],
+            "banner": {"text": "Closes Friday · 1 size still open", "tone": "grey", "at": 0.3}
+          }
+        },
+        {
+          "title": "And nobody has paid",
+          "say": "But you only held a size, so you never paid anything. Nothing to chase, and nobody to chase.",
+          "picture": {
+            "type": "chat", "app": "whatsapp", "name": "BLESSLUXE", "sub": "business account",
+            "messages": [
+              {"text": "Hi Rudo — the Linen Two-Piece Suit series has closed before it filled.\n\nYou held size 46, so there was nothing to pay. Nothing has been taken from you.", "highlight": true}
+            ]
+          }
+        },
+        {
+          "title": "Your size taken? Next run",
+          "say": "And if your size is already taken, tap it anyway. We hold it for you in the next run of the same piece.",
+          "picture": {
+            "type": "shop",
+            "product": {"title": "Linen Two-Piece Suit", "price": "$84.00", "note": "Imported · About 7 days"},
+            "meter": {"taken": 4, "of": 4},
+            "sizes": [
+              {"size": "44", "state": "held", "who": "RM"},
+              {"size": "46", "state": "held", "who": "TC", "tap": true},
+              {"size": "48", "state": "paid", "who": "PN"},
+              {"size": "50", "state": "held", "who": "KD"}
+            ],
+            "button": {"label": "Hold size 46 in the next run", "gold": true, "at": 0.5},
+            "toast": "Held in run 2 — nothing to pay yet"
+          }
+        },
+        {
+          "title": "Already paid? It comes back",
+          "say": "And if you'd already paid and a series can't go ahead, it comes back to you as BLESSLUXE credit or a voucher.",
+          "picture": {
+            "type": "shop", "page": "Store credit",
+            "banner": {"text": "This series couldn't go ahead.", "tone": "grey", "at": 0.05},
+            "code": {"label": "Back to you as", "value": "Credit or a voucher", "at": 0.35}
+          }
+        },
+        {
+          "title": "Hold first. Pay last.",
+          "do": "blessluxe.com/shop/series",
+          "say": "No risk in holding a size. Have a look at BLESSLUXE dot com.",
+          "picture": {"type": "end"}
+        }
+      ]
+    },
+    {
+      "id": "get-your-order",
+      "who": "Customers",
+      "channel": "Delivery",
+      "steps": [
+        {
+          "title": "Paid. So how do you get it?",
+          "do": "Collect, or have it brought to you",
+          "say": "You've paid. Now, how does it actually get to you? Three ways.",
+          "picture": {"type": "title", "chips": ["Collect", "Delivery", "Other towns"]}
+        },
+        {
+          "title": "Choose at the checkout",
+          "say": "Collect in Harare for nothing, a motorbike to your door in Harare for a flat fee, or another town, and we call you to arrange it.",
+          "picture": {
+            "type": "shop", "page": "Collection or delivery",
+            "options": [
+              {"label": "Collect in Harare", "sub": "Nothing to pay", "tap": true},
+              {"label": "A motorbike to your door", "sub": "In Harare · a flat fee, shown here"},
+              {"label": "Another town", "sub": "We call you to agree the courier and its cost"}
+            ]
+          }
+        },
+        {
+          "title": "Your collection code",
+          "say": "Collecting? Your order page shows your collection code. Imported pieces take about seven days.",
+          "picture": {
+            "type": "shop", "page": "Your order",
+            "banner": {"text": "Imported · About 7 days", "tone": "grey", "at": 0.05},
+            "code": {"label": "Your collection code", "value": "K7P2QX", "at": 0.25}
+          }
+        },
+        {
+          "title": "We tell you it's ready",
+          "say": "When it's ready, we message you. Read out your code at the desk, and it's yours.",
+          "picture": {
+            "type": "chat", "app": "whatsapp", "name": "BLESSLUXE", "sub": "business account",
+            "messages": [
+              {"text": "Hi Rudo — your order BL-1042 is ready to collect 🛍️\n\nYour collection reference is in your email and on your order page. Show it when you collect.", "highlight": true}
+            ]
+          }
+        },
+        {
+          "title": "Collect. Or have it brought.",
+          "do": "blessluxe.com",
+          "say": "That's how your order reaches you. BLESSLUXE dot com.",
+          "picture": {"type": "end"}
+        }
+      ]
+    }
+  ]
+}

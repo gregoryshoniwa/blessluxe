@@ -119,3 +119,75 @@ body.portrait,body.portrait #root{width:1080px;height:1920px}
 .phone.telegram .type .caret{background:#2AABEE}
 .mbtn{display:block;margin-top:10px;text-align:center;border:1.5px solid #128C7E;color:#128C7E;padding:10px;font-size:19px;border-radius:10px;white-space:normal}
 .phone.telegram .mbtn{border-color:#2AABEE;color:#1b8fd0}
+
+/* ---------- the shop on a phone ---------- */
+.shopphone{background:#FAF6EE}
+.sbar{flex:none;height:96px;padding-top:30px;display:flex;align-items:center;justify-content:center;background:#fff;border-bottom:1px solid #ece6d8}
+.sbar span{font-family:Georgia,serif;letter-spacing:.32em;font-size:24px;color:#B8963E}
+.spages{flex:1;position:relative;overflow:hidden}
+.spage{position:absolute;inset:0;padding:22px 24px;display:flex;flex-direction:column;gap:18px}
+.ptitle{font-family:Georgia,serif;font-size:36px;color:#141414}
+.prod{display:flex;gap:18px;align-items:stretch}
+.prod .photo{width:180px;height:236px;flex:none;background:linear-gradient(150deg,#e2d3b5 0%,#c9b48a 45%,#8a6f3c 100%)}
+.pinfo{display:flex;flex-direction:column;justify-content:center}
+.pinfo h3{font-family:Georgia,serif;font-weight:400;font-size:30px;line-height:1.15}
+.price{font-size:30px;font-weight:600;margin-top:10px}
+.pnote{font-size:17px;color:#8a6d22;margin-top:10px;letter-spacing:.04em;text-transform:uppercase}
+.mlabel{font-size:20px;color:#3a3a3a;margin-bottom:8px}
+.mnum{position:relative;display:inline-block;min-width:16px}
+.mnum b{display:inline-block;color:#141414}.mnum .now{position:absolute;left:0;top:0}
+.mtrack{height:12px;background:#ece6d8}
+.mfill{height:12px;background:#B8963E}
+.sizes{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+.sz{position:relative;height:88px;border:1.5px solid #d9d2c2;background:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px}
+.sz b{font-size:28px}.sz i{font-style:normal;font-size:15px;color:#6b6b6b;letter-spacing:.04em}
+.s-held{background:#fdf3d7;border-color:#B8963E}.s-held i{color:#8a6d22}
+.s-paid{background:#B8963E;border-color:#B8963E;color:#fff}.s-paid i{color:#fff}
+.szb{position:absolute;inset:-1.5px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;border:1.5px solid}
+.banner{padding:16px 18px;font-size:21px;line-height:1.4;border-left:6px solid #B8963E;background:#fff;color:#141414}
+.banner.tone-green{border-color:#128C7E;background:#eef8f0}
+.banner.tone-grey{border-color:#9a9484;background:#f3efe6}
+.lines{background:#fff;border:1px solid #ece6d8;padding:6px 18px}
+.ln{display:flex;justify-content:space-between;gap:14px;padding:12px 0;font-size:20px;color:#3a3a3a;border-bottom:1px solid #f1ece0}
+.ln:last-child{border-bottom:0}.ln.tot{font-weight:700;color:#141414;font-size:23px}
+.opts{display:flex;flex-direction:column;gap:10px}
+.opt{display:flex;gap:16px;align-items:center;background:#fff;border:1.5px solid #e3ddcf;padding:16px 18px}
+.opt b{display:block;font-size:21px}.opt small{display:block;font-size:16px;color:#6b6b6b;margin-top:4px;line-height:1.35}
+.radio{width:26px;height:26px;border-radius:50%;border:2px solid #B8963E;flex:none;display:flex;align-items:center;justify-content:center}
+.radio i{width:13px;height:13px;border-radius:50%;background:#B8963E;display:block}
+.scode{background:#141414;color:#fff;padding:22px;text-align:center}
+.scode small{display:block;font-size:17px;letter-spacing:.14em;text-transform:uppercase;color:#cfc8b6}
+.scode b{display:block;font-family:Menlo,monospace;font-size:44px;margin-top:10px;color:#e7cf8f;letter-spacing:.12em}
+.sbwrap{position:relative;margin-top:auto}
+.sbwrap .glow{position:absolute;inset:-14px;background:#B8963E;filter:blur(18px);opacity:0}
+.sbtn{position:relative;text-align:center;padding:20px;font-size:19px;letter-spacing:.12em;text-transform:uppercase;border:1.5px solid #141414;background:#fff;color:#141414}
+.sbtn.gold{background:#B8963E;border-color:#B8963E;color:#fff}
+.sheet{position:absolute;left:0;right:0;bottom:0;background:#fff;padding:26px 24px 28px;box-shadow:0 -18px 40px rgba(0,0,0,.18);display:flex;flex-direction:column;gap:14px;z-index:5}
+.sheet h4{font-family:Georgia,serif;font-weight:400;font-size:30px}
+.fld small{display:block;font-size:15px;color:#6b6b6b;letter-spacing:.06em;text-transform:uppercase;margin-bottom:6px}
+.fv{border:1.5px solid #d9d2c2;padding:13px 14px;font-size:21px;min-height:52px;white-space:pre}
+.tick{display:flex;gap:12px;align-items:center;font-size:19px}
+.tick u{width:28px;height:28px;border:2px solid #128C7E;display:flex;align-items:center;justify-content:center;text-decoration:none}
+.tick u i{font-style:normal;color:#128C7E;font-weight:700}
+.sheet .sbwrap{margin-top:6px}
+.toast{position:absolute;left:20px;right:20px;top:16px;background:#141414;color:#fff;padding:18px 20px;font-size:21px;z-index:6;box-shadow:0 12px 30px rgba(0,0,0,.25)}
+.touch{position:absolute;left:0;top:0;width:72px;height:72px;border-radius:50%;background:rgba(255,255,255,.55);border:3px solid rgba(20,20,20,.55);z-index:46;opacity:0;pointer-events:none}
+.touch i{position:absolute;inset:-3px;border-radius:50%;border:3px solid #B8963E;opacity:0}
+
+/* ---------- a social video: captions take the place of the written steps ---------- */
+body{--dim:#b9b2a2;--lit:#141414}
+.social .lt{display:block}
+.social .kicker{font-size:24px;letter-spacing:.14em;text-transform:uppercase;color:#B8963E;font-weight:600}
+.social .cap{position:relative;margin-top:22px;height:260px}
+.capline{position:absolute;left:0;right:0;top:0;font-family:Georgia,serif;font-size:70px;line-height:1.14}
+.endcard .rule{background:#B8963E}
+.endcard p{color:#e7cf8f!important;font-size:44px!important;letter-spacing:.04em}
+.tcap{--dim:#6f6a5e;--lit:#ffffff;position:relative;width:900px;height:200px;margin-top:70px;text-align:center}
+.portrait.social .left{height:640px}
+.portrait.social .left .brand{top:140px}
+.portrait.social .who{top:182px}
+.portrait.social .lt{top:250px;height:380px;justify-content:flex-start}
+.portrait.social .right{top:640px;height:1280px}
+.portrait.social .slot{bottom:330px}
+.portrait.social .phone{zoom:.96}
+.portrait.social .titlecard h1{font-size:84px}

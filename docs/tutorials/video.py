@@ -12,8 +12,10 @@ and the music are paid calls, so they are kept in <flow>/video/.cache and only m
 their words change. Needs ffmpeg. Writes <flow>/video/<journey>.mp4 (1920x1080, the pictures as a slideshow)
 and <journey>.timeline.json — the timing the animated version (animated/hyperframes/render.sh) is drawn to.
 
-flow.json may set "voice" (a Google voice name) and
-"music" (a GENRE and mood — always an original instrumental, never an existing song).
+flow.json may set "voice" (a Google voice name), "music" (a GENRE and mood — always an original
+instrumental, never an existing song), and for a quicker social video "lead" / "tail" (seconds of
+quiet around a line), "seconds" (the least a step is held) and "music_volume". It always writes
+<journey>.m4a (the soundtrack); the slideshow only where build.py drew the pictures.
 """
 import base64, hashlib, json, os, re, subprocess, sys, urllib.request
 
@@ -75,6 +77,8 @@ def video(folder, flow, j):
     cache = os.path.join(folder, 'video', '.cache')
     os.makedirs(cache, exist_ok=True)
     voice = flow.get('voice', VOICE)
+    # A flow may be quicker (social videos): less quiet around each line, and the music a little louder.
+    lead, tail, volume = float(flow.get('lead', LEAD)), float(flow.get('tail', TAIL)), float(flow.get('music_volume', MUSIC_VOLUME))
     print(j['id'])
 
     frames, lines, holds = [], [], []
@@ -91,7 +95,7 @@ def video(folder, flow, j):
         # A frame stays until its line is said — never cut off — and at least as long as the storyboard asks.
         if wav and seconds(wav) > len(say.split()) / 1.5 + 2:
             print(f'  CHECK step {i}: {seconds(wav):.1f}s for {len(say.split())} words — listen to it')
-        holds.append(max(float(s.get('seconds', 6)), (seconds(wav) + LEAD + TAIL) if wav else 0))
+        holds.append(max(float(s.get('seconds', flow.get('seconds', 6))), (seconds(wav) + lead + tail) if wav else 0))
 
     music_words = flow.get('music', MUSIC)
     music = cached(cache, f'{MUSIC_MODEL}|{music_words}', '.mp3', lambda: ask(MUSIC_MODEL, {
@@ -103,39 +107,44 @@ def video(folder, flow, j):
     # The timing, for the animated version (animated/hyperframes): when each step starts and its line is said.
     at, steps = 0.0, []
     for i, s in enumerate(j['steps']):
-        steps.append({**s, 'index': i, 'start': round(at, 3), 'hold': round(holds[i], 3), 'voice_start': round(at + LEAD, 3),
+        steps.append({**s, 'index': i, 'start': round(at, 3), 'hold': round(holds[i], 3), 'voice_start': round(at + lead, 3),
                       'voice_seconds': round(seconds(lines[i]), 3) if lines[i] else 0})
         at += holds[i]
-    json.dump({'id': j['id'], 'who': j.get('who', ''), 'channel': j.get('channel', ''), 'flow_title': flow.get('title', ''), 'fps': 30,
+    json.dump({'id': j['id'], 'who': j.get('who', ''), 'channel': j.get('channel', ''), 'flow_title': flow.get('title', ''), 'fps': 30, 'style': flow.get('style', ''), 'note': flow.get('note', ''),
                'total': round(total, 3), 'steps': steps}, open(os.path.join(folder, 'video', j['id'] + '.timeline.json'), 'w'), indent=1, ensure_ascii=False)
 
+    # The soundtrack on its own — every line at its moment, over the music. The animated version uses it as it is.
+    sound = os.path.join(folder, 'video', j['id'] + '.m4a')
+    cmd, parts, mix, at, k = ['ffmpeg', '-y', '-loglevel', 'error'], [], [], 0.0, 0
+    for i, w in enumerate(lines):
+        if w:
+            cmd += ['-i', w]
+            parts.append(f'[{k}:a]aresample=48000,adelay={int((at + lead) * 1000)}:all=1[a{i}]')
+            mix.append(f'[a{i}]')
+            k += 1
+        at += holds[i]
+    cmd += ['-stream_loop', '-1', '-i', music]
+    parts.append(f'[{k}:a]aresample=48000,volume={volume},afade=t=in:d=1.0,afade=t=out:st={total - 2.0:.3f}:d=2.0[m]')
+    parts.append(''.join(mix) + f'[m]amix=inputs={len(mix) + 1}:normalize=0:duration=longest,alimiter=limit=0.95[a]')
+    subprocess.run(cmd + ['-filter_complex', ';'.join(parts), '-map', '[a]', '-t', f'{total:.3f}', '-c:a', 'aac', '-b:a', '160k', sound], check=True)
+
+    # The slideshow, only where the pictures were drawn (build.py). A flow made only to be animated has none.
+    if not all(os.path.exists(f) for f in frames):
+        print(f'  {sound}  ({total:.0f} s, sound and timing only — no pictures drawn)')
+        return
     cmd = ['ffmpeg', '-y', '-loglevel', 'error']
     for f, h, last in zip(frames, holds, [False] * (len(frames) - 1) + [True]):
         cmd += ['-loop', '1', '-framerate', '30', '-t', f'{h + (0 if last else FADE):.3f}', '-i', f]
-    for w in lines:
-        if w: cmd += ['-i', w]
-    cmd += ['-stream_loop', '-1', '-i', music]
-
+    cmd += ['-i', sound]
     n = len(frames)
     parts, last, start = [f'[{i}:v]scale=1920:1080,format=yuv420p,setsar=1[v{i}]' for i in range(n)], 'v0', 0.0
     for i in range(1, n):
         start += holds[i - 1]
         parts.append(f'[{last}][v{i}]xfade=transition=fade:duration={FADE}:offset={start:.3f}[x{i}]')
         last = f'x{i}'
-    mix, at, k = [], 0.0, n
-    for i, w in enumerate(lines):
-        if w:
-            ms = int((at + LEAD) * 1000)
-            parts.append(f'[{k}:a]aresample=48000,adelay={ms}:all=1[a{i}]')
-            mix.append(f'[a{i}]')
-            k += 1
-        at += holds[i]
-    parts.append(f'[{k}:a]aresample=48000,volume={MUSIC_VOLUME},afade=t=in:d=1.5,afade=t=out:st={total - 2.5:.3f}:d=2.5[m]')
-    parts.append(''.join(mix) + f'[m]amix=inputs={len(mix) + 1}:normalize=0:duration=longest,alimiter=limit=0.95[a]')
-
     out = os.path.join(folder, 'video', j['id'] + '.mp4')
-    cmd += ['-filter_complex', ';'.join(parts), '-map', f'[{last}]', '-map', '[a]', '-t', f'{total:.3f}', '-r', '30',
-            '-c:v', 'libx264', '-preset', 'medium', '-crf', '20', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '160k', '-movflags', '+faststart', out]
+    cmd += ['-filter_complex', ';'.join(parts), '-map', f'[{last}]', '-map', f'{n}:a', '-t', f'{total:.3f}', '-r', '30',
+            '-c:v', 'libx264', '-preset', 'medium', '-crf', '20', '-pix_fmt', 'yuv420p', '-c:a', 'copy', '-movflags', '+faststart', out]
     subprocess.run(cmd, check=True)
     print(f'  {out}  ({total:.0f} s)')
 

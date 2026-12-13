@@ -16,7 +16,7 @@ mkdir -p out
 SUFFIX=""; [ "$FORMAT" = "portrait" ] && SUFFIX="-9x16"
 OUT="$FLOW/video/$JOURNEY-animated$SUFFIX.mp4"
 TOTAL=$(node -e "console.log(JSON.parse(require('fs').readFileSync('$FLOW/video/$JOURNEY.timeline.json')).total)")
-# The picture is HyperFrames'; the sound is laid on again from the slideshow so both versions carry the very same track.
+# The picture is HyperFrames'; the sound is video.py's soundtrack, laid on as it is.
 ffmpeg -y -loglevel error -i out/raw.mp4 -i assets/audio.m4a -map 0:v:0 -map 1:a:0 -t "$TOTAL" \
   -c:v libx264 -preset medium -crf 18 -pix_fmt yuv420p -r 30 -c:a aac -b:a 160k -movflags +faststart "$OUT"
 echo "$OUT  $(ffprobe -v error -show_entries format=duration,size -of csv=p=0 "$OUT")"

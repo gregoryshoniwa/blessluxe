@@ -6,6 +6,7 @@ Each folder here is one process flow: a written guide for the people who use it,
 | Flow | For | Folder |
 |---|---|---|
 | Forward a supplier's post → a draft to publish (Telegram and WhatsApp) | Staff, affiliates | [forward-to-draft](forward-to-draft/) |
+| How buying works — hold a size, pay safely, if a series doesn't fill, getting your order (9:16 for TikTok, Reels, WhatsApp) | Customers | [how-to-buy](how-to-buy/) |
 
 ## What is in a flow folder
 
@@ -45,6 +46,24 @@ render time, install size, licence and reusing the HTML these pictures are drawn
 **Sending them on WhatsApp**: upload the MP4 (at most 16 MB — a minute is about 4 MB) to the
 library at `/admin/tutorials` with the question it answers and who it is for. LUXE then sends it
 when someone asks how that works. Videos are build output and are not kept in git.
+
+## A social video (TikTok, Reels)
+
+A flow with `"style": "social"` (like `how-to-buy`) is made to be posted: big captions of what is
+said, each word lighting as it is spoken (most people watch with the sound off), a hook of at most
+seven words on the title card, an `end` card with the address, a quicker pace (`lead`, `tail`,
+`seconds`) and livelier music. Its steps may show the SHOP on a phone (`"type": "shop"`: a product,
+the fill meter, the size board with a size being tapped, a hold form, checkout lines, payment
+choices, a collection code, a toast) — drawn only by the animation, so such a flow has no still
+pictures and `video.py` makes just its sound and timing:
+
+    python3 docs/tutorials/video.py docs/tutorials/how-to-buy
+    sh docs/tutorials/animated/hyperframes/render.sh docs/tutorials/how-to-buy hold-a-size portrait
+
+**Every rule a customer video states is one the code keeps** (hold first, pay last; 48 hours to pay;
+pay the shop, never a person; credit or a voucher, never "refunded to your card"; never "free
+shipping"; no figure a setting can change). When a rule changes, its line in `flow.json` changes in
+the same commit and the video is made again.
 
 ## Redrawing, and adding another flow
 

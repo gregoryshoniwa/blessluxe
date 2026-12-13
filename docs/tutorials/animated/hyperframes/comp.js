@@ -7,11 +7,15 @@
   const film = document.getElementById('film');
   const PORTRAIT = document.body.classList.contains('portrait');
   const W = PORTRAIT ? 1080 : 1920;
+  // A social video (TikTok, Reels): captions of what is said take the place of the written steps.
+  const SOCIAL = T.style === 'social';
+  if (SOCIAL) document.body.classList.add('social');
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const el = (html) => { const d = document.createElement('div'); d.innerHTML = html.trim(); return d.firstChild; };
 
   const steps = T.steps;
-  const shown = steps.filter((s) => s.picture.type !== 'title');
+  const isCard = (s) => s.picture.type === 'title' || s.picture.type === 'end';
+  const shown = steps.filter((s) => !isCard(s));
   const end = (s) => s.start + s.hold;
   // A moment inside a step, as a share of its spoken line (0 = first word, 1 = last word).
   const at = (s, f) => s.voice_start + f * s.voice_seconds;
@@ -21,12 +25,14 @@
     '<div class="left"><div class="brand">BLESSLUXE</div><div class="who">' + esc(T.who) + ' · ' + esc(T.channel) + '</div>' +
     '<div class="foot">' + esc(T.flow_title) + '</div></div>' +
     '<div class="right"></div>' +
-    '<div class="note">Illustration · the words are the ones the shop sends</div>' +
+    '<div class="note">' + esc(T.note || 'Illustration · the words are the ones the shop sends') + '</div>' +
     '<div class="bar-track"><div class="bar-fill"></div></div>' +
-    '<svg class="cursor" viewBox="0 0 44 44"><path d="M4 3 L4 33 L12 26 L18 40 L24 37 L18 24 L29 24 Z" fill="#fff" stroke="#141414" stroke-width="2.5" stroke-linejoin="round"/></svg>';
+    '<svg class="cursor" viewBox="0 0 44 44"><path d="M4 3 L4 33 L12 26 L18 40 L24 37 L18 24 L29 24 Z" fill="#fff" stroke="#141414" stroke-width="2.5" stroke-linejoin="round"/></svg>' +
+    '<div class="touch"><i></i></div>';
   const left = film.querySelector('.left');
   const right = film.querySelector('.right');
   const cursor = film.querySelector('.cursor');
+  const touch = film.querySelector('.touch');
 
   const tl = gsap.timeline({ paused: true, defaults: { ease: 'power3.out' } });
 
@@ -63,8 +69,46 @@
   }
   function glide(to, t, dur) { tl.to(cursor, { x: to.x - 4, y: to.y - 3, duration: dur, ease: 'power2.inOut' }, t); }
 
+  // ---------- captions: what is said, a few words at a time, each word lighting as it is spoken ----------
+  // Word timings are not known, so they are shared out by length across the spoken line.
+  function captions(box, s) {
+    const words = String(s.say || '').split(/\s+/).filter(Boolean);
+    if (!words.length || !s.voice_seconds) return;
+    const chunks = [];
+    let cur = [];
+    words.forEach((w) => { cur.push(w); if (cur.length >= 6 || /[.,?!—:;]$/.test(w)) { chunks.push(cur); cur = []; } });
+    if (cur.length) chunks.push(cur);
+    const chars = words.reduce((n, w) => n + w.length + 1, 0);
+    let t = s.voice_start;
+    chunks.forEach((c, i) => {
+      const line = el('<div class="capline">' + c.map((w) => '<span>' + esc(w) + '</span>').join(' ') + '</div>');
+      box.appendChild(line);
+      const len = c.reduce((n, w) => n + w.length + 1, 0), dur = s.voice_seconds * len / chars;
+      tl.set(line, { opacity: 0, y: 18 }, 0);
+      tl.to(line, { opacity: 1, y: 0, duration: 0.16, ease: 'power2.out' }, t);
+      let wt = t;
+      Array.from(line.children).forEach((sp, k) => {
+        tl.set(sp, { color: 'var(--dim)' }, 0).to(sp, { color: 'var(--lit)', duration: 0.08, ease: 'none' }, wt);
+        wt += dur * (c[k].length + 1) / len;
+      });
+      t += dur;
+      // gone before the next one comes, so two lines never sit on top of each other
+      const until = i < chunks.length - 1 ? t - 0.09 : end(s) - 0.3;
+      tl.to(line, { opacity: 0, duration: 0.08, ease: 'none' }, until);
+    });
+  }
+
   // ---------- the words on the left, one block a step ----------
   shown.forEach((s, n) => {
+    if (SOCIAL) {
+      const b = el('<div class="lt"><div class="kicker">Step ' + (n + 1) + ' · ' + esc(s.title) + '</div><div class="cap"></div></div>');
+      left.appendChild(b);
+      const k = b.querySelector('.kicker');
+      tl.set(k, { opacity: 0, y: 30 }, 0).to(k, { opacity: 1, y: 0, duration: 0.5 }, s.start + 0.1);
+      if (s !== steps[steps.length - 1]) tl.to(k, { opacity: 0, y: -20, duration: 0.3, ease: 'power2.in' }, end(s) - 0.35);
+      captions(b.querySelector('.cap'), s);
+      return;
+    }
     const b = el('<div class="lt"><div class="step">' + (n + 1) + '<small>of ' + shown.length + '</small></div><h1>' + esc(s.title) + '</h1>' +
       '<p class="do">' + esc(s.do || '') + '</p>' + (s.tip ? '<div class="tip">' + esc(s.tip) + '</div>' : '') + '</div>');
     left.appendChild(b);
@@ -74,22 +118,26 @@
     if (s !== steps[steps.length - 1]) tl.to(kids, { opacity: 0, y: -26, duration: 0.35, ease: 'power2.in', stagger: 0.04 }, end(s) - 0.45);
   });
 
-  // ---------- the title card ----------
-  const first = steps[0];
-  if (first.picture.type === 'title') {
-    const words = first.title.split(' ').map((w) => '<span>' + esc(w) + ' </span>').join('');
-    const card = el('<div class="titlecard"><div class="brand">BLESSLUXE</div><div class="rule"></div><h1>' + words + '</h1><p>' + esc(first.do || '') + '</p>' +
-      '<div class="chips">' + (first.picture.chips || []).map((c) => '<span>' + esc(c) + '</span>').join('') + '</div></div>');
+  // ---------- the title card, and an end card ----------
+  steps.filter(isCard).forEach((s) => {
+    const isEnd = s.picture.type === 'end';
+    const words = s.title.split(' ').map((w) => '<span>' + esc(w) + ' </span>').join('');
+    const card = el('<div class="titlecard' + (isEnd ? ' endcard' : '') + '"><div class="brand">BLESSLUXE</div><div class="rule"></div><h1>' + words + '</h1><p>' + esc(s.do || '') + '</p>' +
+      '<div class="chips">' + (s.picture.chips || []).map((c) => '<span>' + esc(c) + '</span>').join('') + '</div>' + (SOCIAL ? '<div class="cap tcap"></div>' : '') + '</div>');
     film.appendChild(card);
-    const q = (x) => card.querySelectorAll(x);
-    tl.fromTo(q('.brand'), { opacity: 0, y: -20 }, { opacity: 1, y: 0, duration: 0.7 }, 0.15);
-    tl.fromTo(q('.rule'), { scaleX: 0 }, { scaleX: 1, duration: 0.7, ease: 'power2.inOut' }, 0.4);
-    tl.fromTo(q('h1 span'), { opacity: 0, y: 44 }, { opacity: 1, y: 0, duration: 0.55, stagger: 0.055 }, 0.6);
-    tl.fromTo(q('p'), { opacity: 0, y: 30 }, { opacity: 1, y: 0, duration: 0.7 }, 1.9);
-    tl.fromTo(q('.chips span'), { opacity: 0, scale: 0.7 }, { opacity: 1, scale: 1, duration: 0.45, ease: 'back.out(2)', stagger: 0.16 }, 2.9);
-    tl.to(card, { opacity: 0, scale: 1.04, duration: 0.5, ease: 'power2.in' }, end(first) - 0.4);
-    tl.set(card, { visibility: 'hidden' }, end(first) + 0.12);
-  }
+    const q = (x) => card.querySelectorAll(x), t0 = s.start;
+    tl.set(card, { opacity: 0 }, 0).to(card, { opacity: 1, duration: t0 ? 0.45 : 0.01 }, t0);
+    tl.fromTo(q('.brand'), { opacity: 0, y: -20 }, { opacity: 1, y: 0, duration: 0.7 }, t0 + 0.15);
+    tl.fromTo(q('.rule'), { scaleX: 0 }, { scaleX: 1, duration: 0.7, ease: 'power2.inOut' }, t0 + 0.3);
+    tl.fromTo(q('h1 span'), { opacity: 0, y: 44 }, { opacity: 1, y: 0, duration: 0.5, stagger: 0.06 }, t0 + 0.35);
+    tl.fromTo(q('p'), { opacity: 0, y: 30 }, { opacity: 1, y: 0, duration: 0.6 }, t0 + (isEnd ? 0.9 : 1.4));
+    tl.fromTo(q('.chips span'), { opacity: 0, scale: 0.7 }, { opacity: 1, scale: 1, duration: 0.45, ease: 'back.out(2)', stagger: 0.14 }, t0 + 1.8);
+    if (SOCIAL) captions(card.querySelector('.tcap'), s);
+    if (end(s) < T.total - 0.01) {
+      tl.to(card, { opacity: 0, scale: 1.04, duration: 0.45, ease: 'power2.in' }, end(s) - 0.4);
+      tl.set(card, { visibility: 'hidden' }, end(s) + 0.1);
+    }
+  });
 
   // ---------- a screen of the site ----------
   function screen(s) {
@@ -208,19 +256,144 @@
     });
   });
 
-  // ---------- who is on the stage when ----------
-  const props = [];   // {from, to, node} in order
-  let phoneAdded = false;
-  steps.forEach((s) => {
-    if (s.picture.type === 'screen') { const sc = screen(s); props.push({ from: s.start, to: end(s), node: sc.win, s, sc }); }
-    if (s.picture.type === 'chat') {
-      if (!phoneAdded) { props.push({ from: s.start, to: end(s), node: phone.body, s }); phoneAdded = true; }
-      else props.find((p) => p.node === phone.body).to = end(s);
+  // ---------- the shop on a phone: a series page, the checkout, an order ----------
+  // A finger taps what the step says to tap; what it changes happens after the tap.
+  function tapAt(target, t) {
+    const c = centre(target);
+    tl.set(touch, { x: c.x - 36, y: c.y - 36, scale: 1.25, opacity: 0 }, t - 0.4);
+    tl.to(touch, { opacity: 1, scale: 1, duration: 0.25 }, t - 0.35);
+    tl.to(touch, { scale: 0.82, duration: 0.1, ease: 'power2.in' }, t).to(touch, { scale: 1, duration: 0.2 }, t + 0.1);
+    tl.fromTo(touch.querySelector('i'), { opacity: 0.8, scale: 1 }, { opacity: 0, scale: 2.2, duration: 0.5, ease: 'power2.out' }, t + 0.02);
+    tl.to(touch, { opacity: 0, duration: 0.25 }, t + 0.45);
+  }
+  const SIZE_WORD = { open: 'Open', held: 'Held', paid: 'Paid' };
+  const sizeFace = (z, state, who) => '<b>' + esc(z.size) + '</b><i>' + SIZE_WORD[state] + (who && state !== 'open' ? ' · ' + esc(who) : '') + '</i>';
+
+  const shopSteps = steps.filter((s) => s.picture.type === 'shop');
+  let shop = null;
+  if (shopSteps.length) {
+    const slot = el('<div class="slot"><div class="phone shopphone"><div class="sbar"><span>BLESSLUXE</span></div><div class="spages"></div></div></div>');
+    right.appendChild(slot);
+    shop = { slot, body: slot.querySelector('.phone'), pages: slot.querySelector('.spages') };
+  }
+  shopSteps.forEach((s) => {
+    const p = s.picture;
+    let h = '';
+    if (p.page) h += '<div class="ptitle">' + esc(p.page) + '</div>';
+    if (p.product) h += '<div class="prod blk"><div class="photo"></div><div class="pinfo"><h3>' + esc(p.product.title) + '</h3><div class="price">' + esc(p.product.price || '') + '</div><div class="pnote">' + esc(p.product.note || '') + '</div></div></div>';
+    if (p.meter) h += '<div class="meter blk"><div class="mlabel"><span class="mnum"><b class="was">' + p.meter.taken + '</b>' + (p.meter.to != null ? '<b class="now">' + p.meter.to + '</b>' : '') + '</span> of ' + p.meter.of + ' sizes taken</div><div class="mtrack"><div class="mfill"></div></div></div>';
+    if (p.sizes) h += '<div class="sizes blk">' + p.sizes.map((z, i) => '<div class="sz s-' + z.state + '" data-i="' + i + '">' + sizeFace(z, z.state, z.who) +
+      (z.becomes ? '<div class="szb s-' + z.becomes + '">' + sizeFace(z, z.becomes, z.who) + '</div>' : '') + '</div>').join('') + '</div>';
+    if (p.banner) h += '<div class="banner tone-' + (p.banner.tone || 'gold') + '">' + esc(p.banner.text) + '</div>';
+    if (p.lines) h += '<div class="lines blk">' + p.lines.map((l) => '<div class="ln"><span>' + esc(l[0]) + '</span><span>' + esc(l[1]) + '</span></div>').join('') +
+      (p.total ? '<div class="ln tot"><span>' + esc(p.total[0]) + '</span><span>' + esc(p.total[1]) + '</span></div>' : '') + '</div>';
+    if (p.options) h += '<div class="opts blk">' + p.options.map((o, i) => '<div class="opt" data-i="' + i + '"><u class="radio"><i></i></u><div><b>' + esc(o.label) + '</b><small>' + esc(o.sub || '') + '</small></div></div>').join('') + '</div>';
+    if (p.code) h += '<div class="scode"><small>' + esc(p.code.label) + '</small><b>' + esc(p.code.value) + '</b></div>';
+    if (p.button) h += '<div class="sbwrap' + (p.button.at != null ? '' : ' blk') + '"><span class="glow"></span><div class="sbtn' + (p.button.gold ? ' gold' : '') + '">' + esc(p.button.label) + '</div></div>';
+    if (p.sheet) h += '<div class="sheet"><h4>' + esc(p.sheet.title) + '</h4>' + p.sheet.fields.map((f) => '<div class="fld"><small>' + esc(f[0]) + '</small><div class="fv">' + Array.from(f[1]).map((c) => '<span>' + esc(c) + '</span>').join('') + '</div></div>').join('') +
+      (p.sheet.tick ? '<div class="tick"><u><i>✓</i></u>' + esc(p.sheet.tick) + '</div>' : '') + '<div class="sbwrap"><span class="glow"></span><div class="sbtn gold">' + esc(p.sheet.button) + '</div></div></div>';
+    if (p.toast) h += '<div class="toast">✓ ' + esc(p.toast) + '</div>';
+    const page = el('<div class="spage">' + h + '</div>');
+    shop.pages.appendChild(page);
+    const q = (x) => page.querySelector(x), qa = (x) => Array.from(page.querySelectorAll(x));
+    const last = s === steps[steps.length - 1];
+
+    // the page comes in; its parts rise one after another
+    tl.set(page, { opacity: 0 }, 0).to(page, { opacity: 1, duration: 0.35 }, s.start + 0.05);
+    if (!last) tl.to(page, { opacity: 0, duration: 0.3, ease: 'power1.in' }, end(s) - 0.3);
+    const blocks = [q('.ptitle'), ...qa('.blk')].filter(Boolean);
+    tl.set(blocks, { opacity: 0, y: 30 }, 0);
+    blocks.forEach((b, i) => tl.to(b, { opacity: 1, y: 0, duration: 0.45 }, s.start + 0.15 + i * 0.12));
+
+    // the meter: how full it is, and filling further when a size is taken
+    let meterAt = null;
+    if (p.meter) {
+      const fill = q('.mfill');
+      tl.set(fill, { scaleX: p.meter.taken / p.meter.of, transformOrigin: '0 50%' }, 0);
+      if (p.meter.to != null) tl.set(q('.mnum .now'), { opacity: 0 }, 0);
+    }
+    // the size board
+    (p.sizes || []).forEach((z, i) => {
+      const cell = q('.sz[data-i="' + i + '"]'), when = at(s, z.at != null ? z.at : 0.3);
+      if (z.tap) tapAt(cell, when);
+      if (z.becomes) {
+        const b = cell.querySelector('.szb');
+        tl.set(b, { opacity: 0, scale: 0.8 }, 0).to(b, { opacity: 1, scale: 1, duration: 0.35, ease: 'back.out(2.4)' }, when + (z.tap ? 0.12 : 0));
+        if (meterAt == null) meterAt = when + 0.2;
+      }
+    });
+    if (p.meter && p.meter.to != null) {
+      const t = meterAt != null ? meterAt : at(s, 0.45);
+      tl.to(q('.mfill'), { scaleX: p.meter.to / p.meter.of, duration: 0.6, ease: 'power2.out' }, t);
+      tl.to(q('.mnum .was'), { opacity: 0, y: -12, duration: 0.2 }, t).fromTo(q('.mnum .now'), { opacity: 0, y: 12 }, { opacity: 1, y: 0, duration: 0.25 }, t + 0.15);
+    }
+    // choices: the one to tap is tapped and lights
+    (p.options || []).forEach((o, i) => {
+      if (!o.tap) return;
+      const opt = q('.opt[data-i="' + i + '"]'), t = at(s, 0.3);
+      tapAt(opt, t);
+      tl.set(opt.querySelector('.radio i'), { scale: 0 }, 0).to(opt.querySelector('.radio i'), { scale: 1, duration: 0.25, ease: 'back.out(3)' }, t + 0.1);
+      tl.to(opt, { borderColor: '#B8963E', backgroundColor: '#fffaf0', duration: 0.25 }, t + 0.1);
+    });
+    if (p.banner) {
+      const b = q('.banner');
+      tl.set(b, { opacity: 0, y: 20, scale: 0.97 }, 0).to(b, { opacity: 1, y: 0, scale: 1, duration: 0.45, ease: 'back.out(1.6)' }, at(s, p.banner.at != null ? p.banner.at : 0.6));
+    }
+    if (p.code) {
+      const c = q('.scode'), t = at(s, p.code.at != null ? p.code.at : 0.4);
+      tl.set(c, { opacity: 0, y: 24 }, 0).to(c, { opacity: 1, y: 0, duration: 0.45 }, t);
+      tl.fromTo(c.querySelector('b'), { letterSpacing: '0.5em', opacity: 0 }, { letterSpacing: '0.12em', opacity: 1, duration: 0.7, ease: 'power3.out' }, t + 0.2);
+    }
+    // the button: appears when its moment comes, and is pressed when the step says so
+    let after = null;
+    if (p.button) {
+      const w = q('.sbwrap'), b = w.querySelector('.sbtn'), glow = w.querySelector('.glow');
+      if (p.button.at != null) tl.set(w, { opacity: 0, y: 24 }, 0).to(w, { opacity: 1, y: 0, duration: 0.4 }, at(s, p.button.at));
+      if (p.button.tap) {
+        const t = at(s, p.button.tap_at != null ? p.button.tap_at : 0.72);
+        tapAt(b, t);
+        tl.to(b, { scale: 0.95, duration: 0.1, ease: 'power2.in' }, t).to(b, { scale: 1, duration: 0.3, ease: 'back.out(3)' }, t + 0.12);
+        tl.set(glow, { opacity: 0 }, 0).to(glow, { opacity: 0.8, duration: 0.15 }, t + 0.05).to(glow, { opacity: 0, duration: 0.8 }, t + 0.3);
+        after = t + 0.45;
+      }
+    }
+    // the hold form slides up, fills itself in, is ticked and sent
+    if (p.sheet) {
+      const sh = q('.sheet'), chars = qa('.fv span'), btn = sh.querySelector('.sbtn');
+      const up = at(s, 0.05), from = at(s, 0.18), to = at(s, 0.62), tick = at(s, 0.7), send = at(s, 0.82);
+      tl.set(sh, { yPercent: 105 }, 0).to(sh, { yPercent: 0, duration: 0.5, ease: 'power3.out' }, up);
+      tl.set(chars, { opacity: 0 }, 0);
+      chars.forEach((c, i) => tl.set(c, { opacity: 1 }, from + (to - from) * i / chars.length));
+      const tk = sh.querySelector('.tick');
+      if (tk) { tapAt(tk.querySelector('u'), tick); tl.set(tk.querySelector('i'), { scale: 0 }, 0).to(tk.querySelector('i'), { scale: 1, duration: 0.25, ease: 'back.out(3)' }, tick + 0.1); }
+      tapAt(btn, send);
+      tl.to(btn, { scale: 0.95, duration: 0.1 }, send).to(btn, { scale: 1, duration: 0.25 }, send + 0.12);
+      tl.to(sh, { yPercent: 105, duration: 0.4, ease: 'power2.in' }, send + 0.35);
+      after = send + 0.6;
+    }
+    if (p.toast) {
+      const t = q('.toast'), when = after != null ? after : at(s, 0.85);
+      tl.set(t, { opacity: 0, y: -30 }, 0).to(t, { opacity: 1, y: 0, duration: 0.4, ease: 'back.out(1.8)' }, when);
     }
   });
+
+  // ---------- who is on the stage when ----------
+  const props = [];   // {from, to, node} in order — consecutive steps on the same thing are one appearance
+  steps.forEach((s) => {
+    const t = s.picture.type;
+    let node = null, sc = null;
+    if (t === 'screen') { sc = screen(s); node = sc.win; }
+    if (t === 'chat') node = phone.body;
+    if (t === 'shop') node = shop.body;
+    if (!node) return;
+    const prev = props[props.length - 1];
+    if (prev && prev.node === node && !sc && Math.abs(prev.to - s.start) < 0.01) prev.to = end(s);
+    else props.push({ from: s.start, to: end(s), node, s, sc });
+  });
   props.forEach((p, i) => {
-    const isPhone = p.node === phone?.body;
+    const isPhone = p.node === phone?.body || p.node === shop?.body;
     tl.set(p.node, { opacity: 0, y: isPhone ? 140 : 60, scale: isPhone ? 0.96 : 0.98 }, 0);
+    if (i) tl.set(p.node, { y: isPhone ? 140 : 60, scale: isPhone ? 0.96 : 0.98 }, p.from);
     tl.to(p.node, { opacity: 1, y: 0, scale: 1, duration: 0.7 }, p.from + (i === 0 ? 0.1 : 0.15));
     if (p.to < T.total - 0.01) tl.to(p.node, { opacity: 0, y: -50, scale: 0.98, duration: 0.4, ease: 'power2.in' }, p.to - 0.3);
   });
