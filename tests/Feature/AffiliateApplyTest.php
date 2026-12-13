@@ -117,6 +117,9 @@ class AffiliateApplyTest extends TestCase
         $this->assertSame($customer->id, $aff->customer_id);
         $this->assertSame('buyer@example.test', $aff->email);
         $this->assertSame('Rumbi', $aff->first_name);
+        // Applying is agreeing to the affiliate guide — the version agreed is kept.
+        $this->assertSame(Affiliate::GUIDE_VERSION, $aff->metadata['guidelines']['version']);
+        $this->assertNotEmpty($aff->metadata['guidelines']['agreed_at']);
         // Snapshotted so a later address edit cannot redirect a payout.
         $this->assertSame('12 Fife Avenue', $aff->payout_address['line1']);
     }
@@ -351,7 +354,8 @@ class AffiliateApplyTest extends TestCase
             ->assertOk();
 
         $aff = Affiliate::first();
-        $this->assertSame([], $aff->metadata ?? []);
+        // Nothing but the record of the guide they agreed to by applying.
+        $this->assertSame(['guidelines'], array_keys($aff->metadata ?? []));
 
         $this->actingAs($admin, 'web')->putJson("/api/admin/affiliates/{$aff->id}", ['status' => 'active']);
 

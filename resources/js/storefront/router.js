@@ -51,6 +51,7 @@ const routes = [
     { path: '/track', name: 'track', component: () => import('./pages/Track.vue'), meta: { crumbs: [{ label: 'Track an order' }] } },
     { path: '/track/:code', name: 'track-code', component: () => import('./pages/Track.vue'), meta: { crumbs: (r) => [{ label: 'Track an order', to: '/track' }, { label: r.params.code }] } },
     { path: '/affiliate',            name: 'affiliate-program', component: () => import('./pages/AffiliateProgram.vue'), meta: { crumbs: [{ label: 'Affiliates' }] } },
+    { path: '/affiliate/guidelines', name: 'affiliate-guidelines', component: () => import('./pages/AffiliateGuidelines.vue'), meta: { crumbs: [{ label: 'Affiliates', to: '/affiliate' }, { label: 'Affiliate guide' }] } },
     { path: '/affiliate/apply',      name: 'affiliate-apply',   component: () => import('./pages/AffiliateApply.vue'), meta: { crumbs: [{ label: 'Affiliates', to: '/affiliate' }, { label: 'Apply' }] } },
     { path: '/affiliate/shop/:code', name: 'affiliate-shop', component: () => import('./pages/AffiliateShop.vue'), meta: { crumbs: false } },
     { path: '/affiliate/:code/dashboard', name: 'affiliate-dashboard', component: () => import('./pages/AffiliateDashboard.vue'), meta: { crumbs: [{ label: 'Affiliates', to: '/affiliate' }, { label: 'Dashboard' }] } },

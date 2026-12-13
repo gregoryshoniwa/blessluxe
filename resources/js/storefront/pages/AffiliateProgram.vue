@@ -81,6 +81,16 @@ export default {
                     </summary>
                     <p class="text-sm text-black/65 mt-3 leading-relaxed">A refunded order cancels the pending commission for that sale.</p>
                 </details>
+                <details class="border-b border-gold/15 py-3 group">
+                    <summary class="cursor-pointer flex items-center justify-between list-none">
+                        <span class="font-display text-base group-open:text-gold transition-colors">Are there rules for how I promote?</span>
+                        <span class="text-gold-dark text-xl group-open:rotate-45 transition-transform">+</span>
+                    </summary>
+                    <p class="text-sm text-black/65 mt-3 leading-relaxed">
+                        A short one-page guide: say you earn from your link, say only what the shop says, no spam or fake reviews, and never pose as BLESSLUXE.
+                        <router-link to="/affiliate/guidelines" class="text-gold-dark underline">Read the affiliate guide</router-link>.
+                    </p>
+                </details>
             </div>
 
             <div class="text-center mt-12">

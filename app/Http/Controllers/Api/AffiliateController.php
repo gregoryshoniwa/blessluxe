@@ -325,7 +325,8 @@ class AffiliateController extends Controller
             // redirect a payout.
             'payout_address'  => $address ? Address::normalize($address->toArray()) : null,
             // Links and bio are the affiliate's own to add later, from their profile.
-            'metadata'        => [],
+            // Applying is agreeing to the affiliate guide; which version, and when, is kept.
+            'metadata'        => ['guidelines' => ['version' => Affiliate::GUIDE_VERSION, 'agreed_at' => now()->toIso8601String()]],
         ]);
 
         // Acknowledge to the applicant + notify the team. Both wrapped so

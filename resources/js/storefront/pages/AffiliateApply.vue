@@ -282,6 +282,13 @@ export default {
 
             <p v-if="error" class="text-sm text-red-600">{{ error }}</p>
 
+            <!-- Applying is agreeing — said in a line, not one more box to tick. -->
+            <p class="text-xs text-black/60">
+                By applying you agree to the
+                <router-link to="/affiliate/guidelines" target="_blank" class="text-gold-dark underline">affiliate guide</router-link>
+                — a one-page read on how to promote your link honestly.
+            </p>
+
             <button
                 type="submit"
                 :disabled="!canSubmit"

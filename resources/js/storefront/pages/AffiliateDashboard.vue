@@ -163,7 +163,10 @@ export default {
                     </div>
                     <!-- Stacked on a phone: the link gets the full width, the actions share a row beneath it. -->
                     <div class="w-full lg:w-auto lg:min-w-[30rem]">
-                        <p class="text-[10px] tracking-widest uppercase text-black/55 mb-1">Your shop link — every order placed through it earns for you</p>
+                        <p class="text-[10px] tracking-widest uppercase text-black/55 mb-1">
+                            Your shop link — every order placed through it earns for you ·
+                            <router-link to="/affiliate/guidelines" class="text-gold-dark underline">how to share it</router-link>
+                        </p>
                         <div class="flex flex-col sm:flex-row gap-2">
                             <input :value="shopLink" readonly @focus="$event.target.select()" aria-label="Your shop link" class="w-full sm:flex-1 min-w-0 border border-black/15 px-3 h-11 bg-white font-mono text-sm" />
                             <div class="flex gap-2">

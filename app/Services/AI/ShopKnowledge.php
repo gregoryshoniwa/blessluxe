@@ -194,6 +194,7 @@ class ShopKnowledge
         return "### Affiliates\n"
             . "- Anyone can apply to sell BLESSLUXE pieces through their own link: the programme is at /affiliate and the form at /affiliate/apply (they need an account). The team reviews applications.\n"
             . "- An approved affiliate gets a share code and link, a dashboard of their sales and payouts, a direct chat with the team, and can pick and price their own line and design their own shop.\n"
+            . "- How an affiliate may promote is in the affiliate guide at /affiliate/guidelines (say they earn from the link, say only what the shop says, no spam or fake reviews, never pose as BLESSLUXE; an affiliate's own orders earn no share). Send anyone who asks about the rules there.\n"
             . "- The commission rate is agreed personally with each affiliate — NEVER quote a percentage. An affiliate sees their own rate on their dashboard.\n"
             . "- What an affiliate earns on a BLESSLUXE piece or series size sold in their shop is a share of the PROFIT on it (not of its price), plus the whole of any markup they add themselves. A piece whose cost isn't on record earns nothing until the team enters it.\n"
             . self::ownPieces()

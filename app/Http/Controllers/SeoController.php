@@ -32,6 +32,7 @@ class SeoController extends Controller
         'cart'        => ['Cart — BLESSLUXE',           'Review your bag before checkout.'],
         'wishlist'    => ['Wishlist — BLESSLUXE',       'Pieces you\'ve saved for later.'],
         'account'     => ['Account — BLESSLUXE',        'Manage your BLESSLUXE account, orders, Bees and addresses.'],
+        'affiliate/guidelines' => ['Affiliate Guide — BLESSLUXE', 'How BLESSLUXE affiliates promote honestly: say you earn from your link, say only what the shop says, no spam, no fake reviews.'],
         'affiliate'   => ['Affiliate Programme — BLESSLUXE', 'Earn commission on every BLESSLUXE order shopped via your code.'],
         'hive'        => ['Bless Hive — real people, real fits', 'See how BLESSLUXE pieces look on people built like you. Share your looks, find your fit twins, follow the styles you love.'],
         'faq'         => ['FAQ — BLESSLUXE',            'Answers to the most-asked questions about shopping with BLESSLUXE.'],
@@ -64,7 +65,7 @@ class SeoController extends Controller
 
         // Static priorities.
         $urls[] = ['loc' => $base . '/',              'lastmod' => $now, 'priority' => '1.0', 'changefreq' => 'daily'];
-        foreach (['shop', 'shop/series', 'hive', 'affiliate', 'faq', 'track'] as $path) {
+        foreach (['shop', 'shop/series', 'hive', 'affiliate', 'affiliate/guidelines', 'faq', 'track'] as $path) {
             $urls[] = ['loc' => $base . '/' . $path,  'lastmod' => $now, 'priority' => '0.8', 'changefreq' => 'weekly'];
         }
 

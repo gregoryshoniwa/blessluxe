@@ -36,6 +36,9 @@ class Affiliate extends Model
     public const CODE_MIN = 3;
     public const CODE_MAX = 20;
 
+    /** The affiliate guide (/affiliate/guidelines) an applicant agrees to. Bump when its rules change in substance. */
+    public const GUIDE_VERSION = '2026-12-13';
+
     /**
      * Fold a typed code into its canonical form.
      *
