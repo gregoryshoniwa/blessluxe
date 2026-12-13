@@ -830,7 +830,7 @@ export default {
             </section>
 
             <!-- 7. Sizes — fixed once a series exists: a size someone may be holding can't quietly change. -->
-            <section v-if="!isProduct && editing" v-show="on('supply')" class="bg-white border border-zinc-200 p-5">
+            <section v-if="!isProduct && editing && !draftEdit" v-show="on('supply')" class="bg-white border border-zinc-200 p-5">
                 <h3 class="text-xs tracking-widest uppercase text-zinc-500 mb-1"><template v-if="!stepper"><span class="text-gold font-semibold">7</span> · </template>Sizes</h3>
                 <p class="text-xs text-zinc-500 mb-3">The sizes of a series can't be changed here once it exists — someone may already hold one. For a different size run, go back and duplicate this series.</p>
                 <p v-for="(run, r) in form.size_runs" :key="r" class="text-sm mb-1"><span v-if="form.size_runs.length > 1" class="text-xs text-zinc-500 mr-2">Run {{ r + 1 }}</span>{{ run.join(' · ') }}</p>

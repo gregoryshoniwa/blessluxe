@@ -201,6 +201,35 @@ class TelegramDrafts
         return $name ? ['name' => Str::limit(trim($name), 120, ''), 'username' => null, 'ref' => null] : null;
     }
 
+    /**
+     * A supplier's phone / WhatsApp number in some words (a caption, a channel's description), as
+     * "+<digits>", or null. Only what clearly IS a number: a wa.me link, an international number
+     * (+90… / 0090…), a number right after "WhatsApp" / "tel" / 📞, or a Turkish mobile (05xx…) —
+     * never a size run ("44-46-48-50") or a product code.
+     */
+    public static function phoneIn(string $text): ?string
+    {
+        if ($text === '') return null;
+        $digits = fn (string $n) => preg_replace('~\D~', '', $n);
+        $ok = fn (string $d) => strlen($d) >= 9 && strlen($d) <= 15;
+        if (preg_match('~(?:wa\.me/|whatsapp\.com/send\?phone=)\+?(\d{8,15})~i', $text, $m)) return '+' . $m[1];
+        if (preg_match('~(?:whats\s?app|wh?ats?app|\bwp\b|\bwa\b|\btel\b|phone|call|iletişim|numara|📞|☎️?|📱|📲)[^\d+]{0,25}(\+?\d[\d\s().-]{7,18}\d)~iu', $text, $m) && $ok($d = $digits($m[1]))) {
+            return '+' . self::international($d);
+        }
+        if (preg_match('~(?<![\d])(?:\+|00)\d[\d\s().-]{7,18}\d~', $text, $m) && $ok($d = $digits($m[0]))) return '+' . self::international($d);
+        if (preg_match('~(?<![\d])0?5\d{2}[\s.-]?\d{3}[\s.-]?\d{2}[\s.-]?\d{2}(?![\d])~', $text, $m)) return '+90' . ltrim($digits($m[0]), '0');
+
+        return null;
+    }
+
+    private static function international(string $d): string
+    {
+        if (str_starts_with($d, '00')) return substr($d, 2);
+        if (preg_match('~^05\d{9}$~', $d)) return '90' . substr($d, 1);      // a Turkish mobile written the local way
+
+        return $d;
+    }
+
     /** Download the photos, read them, save the draft, and answer in the chat. */
     private static function draft(object $staff, array $fileIds, string $text, ?array $origin): void
     {
@@ -234,7 +263,9 @@ class TelegramDrafts
             return;
         }
 
-        $supplier = ['name' => $origin['name'] ?? '', 'link' => ($origin['username'] ?? null) ? 'https://t.me/' . $origin['username'] : null];
+        // Their number: the caption, else the channel's own description (where suppliers put their WhatsApp).
+        $phone = self::phoneIn($text) ?? (($origin['username'] ?? null) ? self::phoneIn(TelegramChannels::about($origin['username'])['description']) : null);
+        $supplier = ['name' => $origin['name'] ?? '', 'link' => ($origin['username'] ?? null) ? 'https://t.me/' . $origin['username'] : null, 'phone' => $phone];
         $r = self::fromPhotos($images, $text, $supplier, array_filter([
             'telegram_post' => $origin['ref'] ?? null,
             'telegram_forward' => ['by' => (int) $staff->user_id, 'at' => now()->toIso8601String(), 'from' => $origin['name'] ?? null],
@@ -248,7 +279,7 @@ class TelegramDrafts
         TelegramPosts::direct($chat, null,
             "📝 <b>Draft saved — not on sale</b>\n\n<b>" . e($r['title']) . "</b>\nCost $" . number_format($r['cost'], 2) . " → price $" . number_format($r['price'] / 100, 2)
             . "\nSizes " . e(implode(' · ', array_map(fn ($run) => $run[0] . '–' . end($run), $r['runs'])))
-            . ($r['supplier'] ? "\nSupplier " . e($r['supplier']) : '')
+            . ($r['supplier'] ? "\nSupplier " . e($r['supplier']) . ($r['phone'] ? ' · ' . e($r['phone']) : ' · no number found — add it in the draft') : '')
             . ($r['note'] ? "\n\n<i>The reader was unsure: " . e($r['note']) . '</i>' : '')
             . "\n\nCheck it, then publish.",
             ['text' => 'Check and publish', 'url' => "{$site}/admin/quick?edit={$r['product_id']}"]);
@@ -267,7 +298,7 @@ class TelegramDrafts
      * War Room's "draft from a watched channel" and by forwards to the bot.
      *
      * @param list<string> $photos
-     * @param array{name?: string, link?: ?string} $supplier  where it came from, used when the reader finds no supplier
+     * @param array{name?: string, link?: ?string, phone?: ?string} $supplier  where it came from, used when the reader finds no supplier
      * @return array{ok: true, product_id: string, title: string, cost: float, price: int, runs: array, supplier: ?string, note: ?string}|array{ok: false, error: string}
      */
     public static function fromPhotos(array $photos, string $text, array $supplier = [], array $meta = []): array
@@ -311,7 +342,7 @@ class TelegramDrafts
                 'title' => $read['title'], 'description' => $read['description'], 'cost' => $read['cost'], 'margin' => $defaults['margin'], 'fixed' => $defaults['fixed'],
                 'weight' => $read['weight'], 'ship_rate' => $defaults['ship_rate'], 'single_price' => $read['single_price'], 'single_too' => false,
                 'reference' => $read['reference'], 'ai_cost' => $read['ai_cost'], 'origin' => $read['origin'],
-                'supplier' => ['id' => $read['supplier']['id'], 'name' => $supplierName, 'phone' => $read['supplier']['phone'], 'link' => $supplier['link'] ?? null],
+                'supplier' => ['id' => $read['supplier']['id'], 'name' => $supplierName, 'phone' => $read['supplier']['phone'] ?: (self::phoneIn($text) ?? ($supplier['phone'] ?? null)), 'link' => $supplier['link'] ?? null],
                 'size_runs' => $runs, 'catalogue_ids' => $read['catalogue_ids'], 'publish' => false,
             ], $files);
             if ($meta) {
@@ -320,7 +351,7 @@ class TelegramDrafts
             }
 
             return ['ok' => true, 'product_id' => $r['product_id'], 'title' => $read['title'], 'cost' => (float) $read['cost'], 'price' => (int) $r['price'],
-                'runs' => $runs, 'supplier' => $supplierName, 'note' => $read['note'] ?: null];
+                'runs' => $runs, 'supplier' => $supplierName, 'phone' => \App\Models\Supplier::whereKey(Product::withoutGlobalScopes()->whereKey($r['product_id'])->value('supplier_id'))->value('phone'), 'note' => $read['note'] ?: null];
         } finally {
             foreach ($temp as $t) @unlink($t);
         }

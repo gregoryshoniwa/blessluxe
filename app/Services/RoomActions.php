@@ -368,7 +368,7 @@ class RoomActions
         }
         if (! $photos) throw new \RuntimeException('None of the post\'s photos could be copied.');
         $channel = Str::before($post['ref'], '/');
-        $r = TelegramDrafts::fromPhotos($photos, (string) $post['text'], ['name' => '@' . $channel, 'link' => 'https://t.me/' . $channel], ['telegram_post' => str_replace('/', ':', $post['ref'])]);
+        $r = TelegramDrafts::fromPhotos($photos, (string) $post['text'], ['name' => '@' . $channel, 'link' => 'https://t.me/' . $channel, 'phone' => TelegramDrafts::phoneIn(TelegramChannels::about($channel)['description'])], ['telegram_post' => str_replace('/', ':', $post['ref'])]);
         if (! $r['ok']) throw new \RuntimeException($r['error']);
 
         return 'Draft saved: “' . $r['title'] . '”, cost $' . number_format($r['cost'], 2) . ' → price $' . number_format($r['price'] / 100, 2) . ', sizes ' . implode(' · ', array_map(fn ($run) => $run[0] . '–' . end($run), $r['runs']))

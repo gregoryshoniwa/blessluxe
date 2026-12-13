@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
 
@@ -79,6 +80,37 @@ class TelegramChannels
     }
 
     /** One post by its reference ("channel/123"), read again from Telegram. */
+    /**
+     * A public channel's own page: its title and description (where suppliers usually put their
+     * WhatsApp number). Cached a day; empty when it has no public page.
+     *
+     * @return array{title: string, description: string}
+     */
+    public static function about(string $channel): array
+    {
+        $channel = self::name($channel);
+        if (! $channel) return ['title' => '', 'description' => ''];
+
+        return Cache::remember('telegram.about:' . strtolower($channel), 86400, function () use ($channel) {
+            try {
+                $res = Http::timeout(8)->withoutRedirecting()->withHeaders(['Accept-Language' => 'en'])->get("https://t.me/{$channel}");
+            } catch (\Throwable $e) {
+                return ['title' => '', 'description' => ''];
+            }
+            if (! $res->successful()) return ['title' => '', 'description' => ''];
+            $html = $res->body();
+            $desc = '';
+            if (preg_match('~<div class="tgme_page_description[^"]*"[^>]*>(.*?)</div>~s', $html, $d)) {
+                $desc = trim(html_entity_decode(strip_tags(preg_replace('~<br\s*/?>~i', "\n", preg_replace('~<a[^>]+href="([^"]+)"[^>]*>.*?</a>~s', ' $1 ', $d[1]))), ENT_QUOTES | ENT_HTML5));
+            } elseif (preg_match('~<meta property="og:description" content="([^"]*)"~', $html, $d)) {
+                $desc = html_entity_decode($d[1], ENT_QUOTES | ENT_HTML5);
+            }
+            preg_match('~<meta property="og:title" content="([^"]*)"~', $html, $t);
+
+            return ['title' => html_entity_decode($t[1] ?? '', ENT_QUOTES | ENT_HTML5), 'description' => Str::limit($desc, 2000, '')];
+        });
+    }
+
     public static function post(string $ref): ?array
     {
         if (! preg_match('~^([A-Za-z][A-Za-z0-9_]{3,31})/(\d{1,12})$~', trim($ref), $m)) return null;

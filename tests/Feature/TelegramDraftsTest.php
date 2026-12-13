@@ -40,6 +40,7 @@ class TelegramDraftsTest extends TestCase
                 return Http::response(['candidates' => [['content' => ['parts' => [['text' => json_encode($this->read)]]]]], 'usageMetadata' => ['promptTokenCount' => 1000, 'candidatesTokenCount' => 200]]);
             }
             if (str_contains($url, '/file/bot')) return Http::response($jpeg, 200, ['Content-Type' => 'image/jpeg']);
+            if (str_starts_with($url, 'https://t.me/')) return Http::response('<meta property="og:title" content="Mario Casas"><div class="tgme_page_description">Wholesale menswear 🇹🇷<br>WhatsApp: <a href="https://wa.me/905362390091">+90 536 239 00 91</a></div>');
             $method = basename(parse_url($url, PHP_URL_PATH));
             $this->calls[] = [$method, $request->data()];
             if ($method === 'getMe') return Http::response(['ok' => true, 'result' => ['id' => 1, 'username' => 'BlessluxeBot']]);
@@ -112,6 +113,8 @@ class TelegramDraftsTest extends TestCase
         $this->assertSame($admin->id, $meta['telegram_forward']['by']);
         $this->assertSame(0, DB::table('pack_campaigns')->where('status', 'open')->count());       // nothing on sale
         $this->assertSame('Mario Casas Wholesale', DB::table('suppliers')->value('name'));
+        $this->assertSame('+905362390091', DB::table('suppliers')->value('phone'));            // from the channel's own description
+        $this->assertStringContainsString('+905362390091', $this->said()[count($this->said()) - 1]);
         $this->assertSame(2, DB::table('product_images')->where('product_id', $p->id)->count());
         $this->assertSame(['p1', 'p2'], collect($this->calls)->where(0, 'getFile')->pluck('1.file_id')->values()->all());   // the largest size of each
         $last = collect($this->calls)->last(fn ($c) => $c[0] === 'sendMessage')[1];
@@ -147,6 +150,18 @@ class TelegramDraftsTest extends TestCase
 
         $this->webhook(['text' => '/unlink']);
         $this->assertSame(0, DB::table('telegram_staff_chats')->count());
+    }
+
+    #[Test]
+    public function a_suppliers_number_is_found_in_the_words_and_a_size_run_or_a_code_is_not_one(): void
+    {
+        $this->assertSame('+905362390091', TelegramDrafts::phoneIn('Order: wa.me/905362390091'));
+        $this->assertSame('+905362390091', TelegramDrafts::phoneIn('WhatsApp 0536 239 00 91'));
+        $this->assertSame('+905362390091', TelegramDrafts::phoneIn('📞 +90 (536) 239-00-91'));
+        $this->assertSame('+905362390091', TelegramDrafts::phoneIn('Bilgi için 0090 536 239 00 91'));
+        $this->assertSame('+905362390091', TelegramDrafts::phoneIn('0536 239 00 91 ile iletişim'));
+        $this->assertNull(TelegramDrafts::phoneIn("SIZE = 44-46-48-50-52\nPRICE = 53 $\nCODE = 539196"));
+        $this->assertNull(TelegramDrafts::phoneIn('4-14 years 6 pieces in serie 12$'));
     }
 
     #[Test]
