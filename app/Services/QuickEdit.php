@@ -92,8 +92,8 @@ class QuickEdit
         $runs = $campaigns->map(fn ($c) => Sizes::sort(collect($slots->get($c->id, collect()))->pluck('size_label')->filter()->unique()->map(fn ($s) => ['title' => (string) $s])->values())->pluck('title')->all())
             ->filter()->unique(fn ($r) => implode('|', $r))->values()->all();
         if (! $runs) {
-            // A draft has no series yet: one run of whatever sizes the piece has.
-            $runs = [Sizes::sort($product->variants->map(fn ($v) => ['title' => ($v->metadata['size'] ?? $v->title)])->unique('title')->values())->pluck('title')->all()];
+            // A draft has no series yet: the runs it was saved with, else one run of whatever sizes the piece has.
+            $runs = QuickDrafts::runs($product) ?: [Sizes::sort($product->variants->map(fn ($v) => ['title' => ($v->metadata['size'] ?? $v->title)])->unique('title')->values())->pluck('title')->all()];
         }
 
         $pick = $campaigns->first(fn ($c) => ! empty($c->colours));

@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\Product;
 use App\Models\Scopes\ExclusivityScope;
+use App\Services\QuickDrafts;
 use App\Services\QuickEdit;
 use App\Services\QuickSeries;
 use Illuminate\Http\Request;
@@ -27,7 +28,7 @@ class QuickEditController extends Controller
     public function update(Request $request, string $productId)
     {
         $product = Product::withoutGlobalScope(ExclusivityScope::class)->findOrFail($productId);
-        foreach (['supplier', 'catalogue_ids', 'colours', 'photo_order', 'sizes', 'stock'] as $k) {
+        foreach (['supplier', 'catalogue_ids', 'colours', 'photo_order', 'sizes', 'stock', 'size_runs'] as $k) {
             if (is_string($request->input($k))) $request->merge([$k => json_decode($request->input($k), true)]);
         }
 
@@ -63,10 +64,23 @@ class QuickEditController extends Controller
             'photo_order'    => ['nullable', 'array', 'max:10'],
             'images'         => ['nullable', 'array', 'max:10'],
             'images.*'       => ['file', 'image', 'mimes:jpg,jpeg,png,webp', 'max:20480'],
+            // A DRAFT series only: its sizes may still change, and it can be published from here.
+            'size_runs'      => ['nullable', 'array', 'max:6'],
+            'size_runs.*'    => ['array', 'max:20'],
+            'size_runs.*.*'  => ['string', 'max:20'],
+            'publish'        => ['nullable', 'boolean'],
+            'open_days'      => ['nullable', 'integer', 'min:0', 'max:90'],
         ]);
 
         try {
-            return QuickEdit::update($product, $d, $request->file('images') ?? []);
+            $draft = QuickDrafts::find($product->id);
+            $out = QuickEdit::update($product, $d, $request->file('images') ?? []);
+            if ($draft) {
+                if (! empty($d['size_runs'])) QuickDrafts::setRuns($product->fresh(), $d['size_runs']);
+                if (! empty($d['publish'])) $out = QuickDrafts::publish($product->fresh(), isset($d['open_days']) ? (int) $d['open_days'] : null) + $out + ['published' => true];
+            }
+
+            return $out;
         } catch (\InvalidArgumentException $e) {
             return response()->json(['error' => $e->getMessage()], 422);
         }

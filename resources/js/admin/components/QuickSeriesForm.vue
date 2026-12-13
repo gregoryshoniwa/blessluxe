@@ -100,6 +100,8 @@ export default {
     computed: {
         isProduct() { return this.mode === 'product'; },
         editing() { return !!this.editId; },
+        /** An edit of a series that is still a DRAFT: its sizes may change and it can be published from here. */
+        draftEdit() { return this.editing && !this.isProduct && this.source?.status === 'draft' && !(this.source?.series?.length); },
         /** Sizes the piece already had when an edit began: they stay (orders and holds point at them). */
         keptSizes() { return this.editing ? (this.source?.sizes || []) : []; },
         noun() { return this.isProduct ? 'product' : 'series'; },
@@ -487,7 +489,7 @@ export default {
                     if (this.video) toast('Saved — now uploading the video, keep this page open…');
                     await this.attachVideo(r.product_id);
                     if (r.single && this.video) await this.attachVideo(r.single.product_id);
-                    toast(r.codes?.length ? `Saved — ${r.codes.length} new series opened for the new colour${r.codes.length === 1 ? '' : 's'}` : 'Changes saved');
+                    toast(r.published ? `Published — ${r.codes.length === 1 ? 'series ' + r.codes[0] : r.codes.length + ' series'} open at ${this.money(r.price / 100)} a piece` : r.codes?.length ? `Saved — ${r.codes.length} new series opened for the new colour${r.codes.length === 1 ? '' : 's'}` : 'Changes saved');
                     this.$emit('saved', { ...r, publish: true, edited: true });
                     return;
                 }
@@ -942,7 +944,7 @@ export default {
                 <div class="flex justify-between"><dt class="text-zinc-500">Shoppers pay</dt><dd>{{ price && slots ? money(price * slots) : '—' }}</dd></div>
                 <div class="flex justify-between font-semibold"><dt>Profit when full</dt><dd class="text-emerald-700">{{ cost && slots ? money(profit * slots - (form.ai_cost || 0)) : '—' }}</dd></div>
             </dl>
-            <label v-if="!isProduct && !editing" class="flex flex-col gap-1 border-t border-zinc-100 pt-3">
+            <label v-if="!isProduct && (!editing || draftEdit)" class="flex flex-col gap-1 border-t border-zinc-100 pt-3">
                 <span class="text-xs text-zinc-600">Open for</span>
                 <select v-model.number="form.open_days" class="border border-zinc-300 px-3 py-2 text-sm bg-white">
                     <option v-for="d in opts.open_days" :key="d" :value="d">{{ d }} days</option>
@@ -950,7 +952,15 @@ export default {
                 </select>
             </label>
             <p v-if="missing.length" class="text-xs text-zinc-500">Still needed: {{ missing.join(', ') }}.</p>
-            <div v-if="editing" class="flex flex-col gap-2">
+            <div v-if="draftEdit" class="flex flex-col gap-2">
+                <p class="text-xs text-amber-800 bg-amber-50 border border-amber-200 px-2 py-1.5">A draft — not on the shop. Check the name, price and sizes, then publish.</p>
+                <button @click="save(true)" :disabled="saving || loadingSource" class="bg-gold text-white px-5 py-3 text-xs font-semibold tracking-[0.3em] uppercase hover:bg-gold-dark disabled:opacity-50">
+                    {{ saving ? 'Saving…' : seriesCount > 1 ? `Publish ${seriesCount} series` : 'Publish series' }}
+                </button>
+                <button @click="save(false)" :disabled="saving || loadingSource || !form.title.trim()" class="border border-zinc-300 px-5 py-2.5 text-xs font-semibold tracking-[0.2em] uppercase hover:border-zinc-500 disabled:opacity-40">Save, keep as draft</button>
+                <router-link :to="`/admin/products/${editId}`" class="text-xs text-zinc-600 underline">Open the full product editor</router-link>
+            </div>
+            <div v-else-if="editing" class="flex flex-col gap-2">
                 <button @click="save(false)" :disabled="saving || loadingSource || !form.title.trim()" class="bg-gold text-white px-5 py-3 text-xs font-semibold tracking-[0.3em] uppercase hover:bg-gold-dark disabled:opacity-50">
                     {{ saving ? 'Saving…' : 'Save changes' }}
                 </button>

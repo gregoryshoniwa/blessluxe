@@ -389,6 +389,9 @@ TXT;
                 }
             }
 
+            // A draft keeps its runs, so it opens with them when it is published (QuickDrafts).
+            if (! $publish) $product->update(['metadata' => array_replace_recursive((array) $product->metadata, ['quick' => ['runs' => $runs]])]);
+
             self::remember((int) $d['margin'], (float) ($d['fixed'] ?? 0), isset($d['open_days']) ? (int) $d['open_days'] : null, self::shippingCents($d) ? (float) $d['ship_rate'] : null);
 
             return ['product_id' => $product->id, 'handle' => $product->handle, 'definition_id' => $def->id, 'codes' => $codes, 'price' => $price, 'single' => $single];

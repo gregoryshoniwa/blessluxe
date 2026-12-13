@@ -4,6 +4,7 @@ import { confirmDialog, toast } from '../../lib/dialog.js';
 import IconButton from './IconButton.vue';
 import QuickSeriesForm from './QuickSeriesForm.vue';
 import QuickPager from './QuickPager.vue';
+import QuickDraftsPanel from './QuickDraftsPanel.vue';
 import { Plus, Copy, CopyPlus, Check, ExternalLink, Pencil, Ban, ArrowLeft, Search, MessageCircle, Users, X, Phone, LoaderCircle, Send } from 'lucide-vue-next';
 
 // How often new series go up on the Telegram channel by themselves (minutes).
@@ -35,7 +36,7 @@ const PHASE = {
  */
 export default {
     name: 'QuickSeriesList',
-    components: { IconButton, QuickSeriesForm, QuickPager, Plus, Copy, CopyPlus, Check, ExternalLink, Pencil, Ban, ArrowLeft, Search, MessageCircle, Users, X, Phone, LoaderCircle, Send },
+    components: { IconButton, QuickSeriesForm, QuickPager, QuickDraftsPanel, Plus, Copy, CopyPlus, Check, ExternalLink, Pencil, Ban, ArrowLeft, Search, MessageCircle, Users, X, Phone, LoaderCircle, Send },
     data() {
         return {
             rows: [], page: 1, lastPage: 1, total: 0, from: null, to: null, per: 10,
@@ -45,6 +46,7 @@ export default {
             waPost: null, canShare: typeof navigator !== 'undefined' && !!navigator.share,
             board: null, boardBusy: false,       // the holders panel: who holds which size
             telegram: null, telegramBusy: false, telegramRow: null, // the shop's Telegram channel: connected? how many series are up?
+            draftCount: null,                 // draft series waiting to be checked and published
             drafts: null, draftsBusy: false,  // staff whose Telegram may forward supplier posts to the bot to draft a series
         };
     },
@@ -53,6 +55,7 @@ export default {
         editId() { return String(this.$route.query.edit || ''); },
         copyId() { return String(this.$route.query.copy || ''); },
         adding() { return this.$route.query.new === '1' || !!this.editId || !!this.copyId; },
+        view() { return this.$route.query.view === 'drafts' ? 'drafts' : 'series'; },
     },
     async mounted() {
         // The bell's "every size is held" link arrives as ?q=CODE.
@@ -64,6 +67,7 @@ export default {
         } catch { /* the department and origin filters just stay empty */ }
         try { this.telegram = await api.get('/api/admin/quick/telegram'); } catch { /* the strip is simply not drawn */ }
         if (this.telegram?.has_token) this.loadDrafts();
+        try { this.draftCount = (await api.get('/api/admin/quick/drafts?per=5')).total; } catch { /* the count is simply not shown */ }
     },
     beforeUnmount() { window.removeEventListener('focus', this.loadDrafts); },
     methods: {
@@ -80,7 +84,11 @@ export default {
         open(on) { this.$router.push({ query: { ...this.$route.query, new: on ? '1' : undefined, edit: undefined, copy: undefined } }); },
         edit(id) { this.$router.push({ query: { ...this.$route.query, new: undefined, copy: undefined, edit: id } }); },
         duplicate(id) { this.$router.push({ query: { ...this.$route.query, new: undefined, edit: undefined, copy: id } }); },
-        onSaved(r) { this.fresh = r.codes || []; this.open(false); Object.assign(this, { q: '', status: '', heading: '', origin: '' }); this.load(1); },
+        onSaved(r) {
+            if (r.published && this.view === 'drafts') toast(`Published — ${r.codes.length === 1 ? 'series ' + r.codes[0] : r.codes.length + ' series'} open`);
+            this.fresh = r.codes || []; this.open(false); Object.assign(this, { q: '', status: '', heading: '', origin: '' }); this.load(1);
+        },
+        setView(v) { this.$router.replace({ query: { ...this.$route.query, view: v === 'drafts' ? 'drafts' : undefined } }); },
         setPer(n) { this.per = n; this.load(1); },
         clearFilters() { Object.assign(this, { q: '', status: '', heading: '', origin: '' }); this.load(1); },
 
@@ -217,7 +225,15 @@ export default {
     </div>
 
     <div v-else>
-        <div class="flex items-start gap-2 mb-3">
+        <!-- Live series, or the drafts waiting for a person. -->
+        <div class="flex items-center gap-1 mb-3 border-b border-zinc-200" role="tablist">
+            <button v-for="t in [{ id: 'series', label: 'Series' }, { id: 'drafts', label: 'Drafts to approve' }]" :key="t.id" role="tab" :aria-selected="view === t.id" @click="setView(t.id)"
+                :class="['-mb-px px-3 py-2 text-xs font-medium border-b-2 inline-flex items-center gap-1.5', view === t.id ? 'border-gold text-black' : 'border-transparent text-zinc-500 hover:text-black']">
+                {{ t.label }}
+                <span v-if="t.id === 'drafts' && draftCount" class="min-w-5 h-5 px-1 rounded-full bg-amber-500 text-white text-[10px] font-semibold inline-flex items-center justify-center">{{ draftCount }}</span>
+            </button>
+        </div>
+        <div v-if="view === 'series'" class="flex items-start gap-2 mb-3">
           <div class="flex-1 min-w-0 flex flex-wrap items-center gap-2">
             <label class="relative w-full sm:w-56">
                 <Search class="w-4 h-4 absolute left-2.5 top-1/2 -translate-y-1/2 text-zinc-400" />
@@ -287,7 +303,8 @@ export default {
             </button>
         </div>
 
-        <div class="bg-white border border-zinc-200">
+        <QuickDraftsPanel v-if="view === 'drafts'" @edit="edit" @count="draftCount = $event" />
+        <div v-else class="bg-white border border-zinc-200">
             <table class="w-full text-sm">
                 <thead class="text-[10px] tracking-widest uppercase text-zinc-500 border-b border-zinc-200">
                     <tr>

@@ -19,6 +19,37 @@ class QuickSeriesController extends Controller
         return \App\Services\TelegramPosts::status(true);
     }
 
+    /** GET /api/admin/quick/drafts — draft series waiting to be checked and published. */
+    public function drafts(\Illuminate\Http\Request $request)
+    {
+        return \App\Services\QuickDrafts::list(max(1, (int) $request->query('page', 1)), min(100, max(5, (int) $request->query('per', 25))));
+    }
+
+    /** POST /api/admin/quick/drafts/{id}/publish — opens its series, as the form's Publish would. */
+    public function publishDraft(\Illuminate\Http\Request $request, string $id)
+    {
+        $p = \App\Services\QuickDrafts::find($id);
+        if (! $p) return response()->json(['error' => 'That draft is no longer waiting — it may have been published or deleted already.'], 404);
+        $days = $request->has('open_days') ? max(0, min(90, (int) $request->input('open_days'))) : null;
+        try {
+            $r = \App\Services\QuickDrafts::publish($p, $days);
+        } catch (\InvalidArgumentException $e) {
+            return response()->json(['error' => $e->getMessage()], 422);
+        }
+
+        return $r + ['links' => array_map(fn ($c) => url('/shop/series/' . $c), $r['codes'])];
+    }
+
+    /** DELETE /api/admin/quick/drafts/{id} */
+    public function deleteDraft(string $id)
+    {
+        $p = \App\Services\QuickDrafts::find($id);
+        if (! $p) return response()->json(['error' => 'That draft is no longer waiting.'], 404);
+        \App\Services\QuickDrafts::delete($p);
+
+        return ['ok' => true];
+    }
+
     /** GET /api/admin/quick/telegram/drafts — whose Telegram may forward supplier posts to the bot to draft a series. */
     public function telegramDrafts()
     {

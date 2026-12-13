@@ -497,6 +497,9 @@ Route::middleware('web')->prefix('admin')->group(function () {
         Route::get ('/quick/series/{id}/whatsapp.jpg', [\App\Http\Controllers\Api\Admin\QuickSeriesController::class, 'whatsappPhoto']);
         Route::post('/quick/series/{id}/telegram', [\App\Http\Controllers\Api\Admin\QuickSeriesController::class, 'telegramPost'])->middleware('throttle:20,1');
         Route::put ('/quick/telegram',       [\App\Http\Controllers\Api\Admin\QuickSeriesController::class, 'telegramPace']);
+        Route::get   ('/quick/drafts',               [\App\Http\Controllers\Api\Admin\QuickSeriesController::class, 'drafts']);
+        Route::post  ('/quick/drafts/{id}/publish',  [\App\Http\Controllers\Api\Admin\QuickSeriesController::class, 'publishDraft'])->middleware('throttle:60,1');
+        Route::delete('/quick/drafts/{id}',          [\App\Http\Controllers\Api\Admin\QuickSeriesController::class, 'deleteDraft']);
         Route::get   ('/quick/telegram/drafts',      [\App\Http\Controllers\Api\Admin\QuickSeriesController::class, 'telegramDrafts']);
         Route::post  ('/quick/telegram/drafts/link', [\App\Http\Controllers\Api\Admin\QuickSeriesController::class, 'telegramDraftsLink'])->middleware('throttle:10,1');
         Route::delete('/quick/telegram/drafts/{id}', [\App\Http\Controllers\Api\Admin\QuickSeriesController::class, 'telegramDraftsUnlink'])->whereNumber('id');
