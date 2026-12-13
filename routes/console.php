@@ -27,6 +27,10 @@ Schedule::command('series:settle')->hourly()->withoutOverlapping();
 // Safe to run as often as you like — each alert remembers what it has already told.
 Schedule::command('luxe:alerts')->hourly()->withoutOverlapping();
 
+// LUXE comes back ONCE to a WhatsApp chat that went quiet, before its 24 hours close (after that only a
+// paid template can reach them). Daytime in Harare only; each chat is claimed first, so it is safe to run often.
+Schedule::command('luxe:follow-up')->hourlyAt(10)->withoutOverlapping();
+
 // Approved drafts waiting for their posting time ("post at set times" on /admin/agents). A person approved
 // each one; this only chooses WHEN. Safe to run often — a draft is posted once per platform (content_posts).
 Schedule::command('agents:publish-due')->everyTenMinutes()->withoutOverlapping();

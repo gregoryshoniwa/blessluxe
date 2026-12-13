@@ -189,6 +189,28 @@ class AdminWhatsAppController extends Controller
         ];
     }
 
+    /** GET /api/admin/whatsapp/follow-up — LUXE's one follow-up before the 24 hours close: the switch and what it has done. */
+    public function followUp()
+    {
+        return \App\Services\LuxeFollowUp::state();
+    }
+
+    /** PUT /api/admin/whatsapp/follow-up — the switch, the hours of quiet, the daily limit, the rest between two. */
+    public function setFollowUp(Request $request)
+    {
+        \App\Services\LuxeFollowUp::setConfig($request->only(array_keys(\App\Services\LuxeFollowUp::DEFAULTS)));
+
+        return \App\Services\LuxeFollowUp::state();
+    }
+
+    /** POST /api/admin/whatsapp/follow-up/run — a small pass now (two chats: each is a model call inside one request). */
+    public function runFollowUp()
+    {
+        $r = \App\Services\LuxeFollowUp::run(2);
+
+        return ['result' => $r] + \App\Services\LuxeFollowUp::state();
+    }
+
     /** POST /api/admin/whatsapp/templates — goes to Meta for review; nothing is sendable until they approve it. */
     public function createTemplate(Request $request)
     {

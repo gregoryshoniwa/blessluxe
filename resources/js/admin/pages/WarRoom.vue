@@ -17,6 +17,7 @@
 import { api } from '../../lib/api.js';
 import { confirmDialog, toast } from '../../lib/dialog.js';
 import WarRoomSuppliers from '../components/WarRoomSuppliers.vue';
+import WarRoomOutreach from '../components/WarRoomOutreach.vue';
 import { Check, Download, ImagePlus, MessageSquare, RefreshCw, Search, Send, ShieldCheck, UserMinus, UserPlus, Users, Wrench, X } from 'lucide-vue-next';
 
 // One colour per department (whole class names, so Tailwind keeps them).
@@ -34,7 +35,7 @@ const BLANK = { name: '', title: '', department: 'marketing', profile: '', brief
 
 export default {
     name: 'AdminWarRoom',
-    components: { WarRoomSuppliers, Check, Download, ImagePlus, MessageSquare, RefreshCw, Search, Send, ShieldCheck, UserMinus, UserPlus, Users, Wrench, X },
+    components: { WarRoomSuppliers, WarRoomOutreach, Check, Download, ImagePlus, MessageSquare, RefreshCw, Search, Send, ShieldCheck, UserMinus, UserPlus, Users, Wrench, X },
     data() {
         return {
             loading: true, state: null, tab: 'room', analyticsSaid: '', teamView: 'chart', selected: null, record: null,
@@ -455,7 +456,7 @@ export default {
             <p v-else-if="!on" class="bg-amber-50 border border-amber-200 text-amber-900 text-sm px-4 py-3 mb-4">The room is closed: nobody answers and nothing is spent. Tick <b>The room is open</b> to start. You can read everything meanwhile.</p>
 
             <nav class="scroll-strip flex gap-1 border-b border-zinc-200 mb-4 text-sm">
-                <button v-for="t in [['room', 'The room'], ['goals', 'Goals'], ['approvals', 'Approvals'], ['proposals', 'Proposals'], ['suppliers', 'Suppliers'], ['team', 'Team & salaries'], ['settings', 'Settings & market brief']]" :key="t[0]"
+                <button v-for="t in [['room', 'The room'], ['goals', 'Goals'], ['approvals', 'Approvals'], ['proposals', 'Proposals'], ['suppliers', 'Suppliers'], ['outreach', 'Outreach'], ['team', 'Team & salaries'], ['settings', 'Settings & market brief']]" :key="t[0]"
                     :class="['px-4 py-2.5 whitespace-nowrap border-b-2 -mb-px', tab === t[0] ? 'border-zinc-900 font-medium' : 'border-transparent text-zinc-500 hover:text-zinc-800']" @click="tab = t[0]">
                     {{ t[1] }}<span v-if="t[0] === 'proposals' && state.new_proposals" class="ml-1.5 inline-block min-w-5 px-1.5 rounded-full bg-amber-500 text-white text-xs text-center">{{ state.new_proposals }}</span><span v-if="t[0] === 'goals' && behind" class="ml-1.5 inline-block min-w-5 px-1.5 rounded-full bg-red-600 text-white text-xs text-center" :title="behind + ' behind'">{{ behind }}</span><span v-if="t[0] === 'approvals' && state.pending_actions" class="ml-1.5 inline-block min-w-5 px-1.5 rounded-full bg-red-600 text-white text-xs text-center">{{ state.pending_actions }}</span>
                 </button>
@@ -840,6 +841,7 @@ export default {
 
             <!-- ── Suppliers: the two who write to people outside the shop ── -->
             <WarRoomSuppliers v-if="tab === 'suppliers'" />
+            <WarRoomOutreach v-if="tab === 'outreach'" />
 
             <!-- ── Team & salaries ── -->
             <div v-show="tab === 'team'">

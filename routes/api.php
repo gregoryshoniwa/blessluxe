@@ -659,6 +659,9 @@ Route::middleware('web')->prefix('admin')->group(function () {
         Route::post  ('/war-room/goals',                 [\App\Http\Controllers\Api\Admin\AdminWarRoomController::class, 'saveGoal']);
         Route::put   ('/war-room/goals/{id}',            [\App\Http\Controllers\Api\Admin\AdminWarRoomController::class, 'saveGoal']);
         Route::delete('/war-room/goals/{id}',            [\App\Http\Controllers\Api\Admin\AdminWarRoomController::class, 'deleteGoal']);
+        Route::get   ('/war-room/outreach',              [\App\Http\Controllers\Api\Admin\AdminWarRoomController::class, 'outreach']);
+        Route::put   ('/war-room/outreach/{id}',         [\App\Http\Controllers\Api\Admin\AdminWarRoomController::class, 'outreachStatus']);
+        Route::delete('/war-room/outreach/{id}',         [\App\Http\Controllers\Api\Admin\AdminWarRoomController::class, 'outreachRemove']);
         Route::post('/war-room/sitting',                  [\App\Http\Controllers\Api\Admin\AdminWarRoomController::class, 'sitting']);
         Route::post('/war-room/sitting/close',            [\App\Http\Controllers\Api\Admin\AdminWarRoomController::class, 'close'])->middleware('throttle:6,1');
 
@@ -719,6 +722,9 @@ Route::middleware('web')->prefix('admin')->group(function () {
         Route::put   ('/whatsapp/chats/{phone}',          [\App\Http\Controllers\Api\Admin\AdminWhatsAppController::class, 'update'])->where('phone', '[0-9]+');
         Route::post  ('/whatsapp/chats/{phone}/messages', [\App\Http\Controllers\Api\Admin\AdminWhatsAppController::class, 'send'])->middleware('throttle:60,1');
         Route::get   ('/whatsapp/catalogue',              [\App\Http\Controllers\Api\Admin\AdminWhatsAppController::class, 'catalogue']);
+        Route::get   ('/whatsapp/follow-up',              [\App\Http\Controllers\Api\Admin\AdminWhatsAppController::class, 'followUp']);
+        Route::put   ('/whatsapp/follow-up',              [\App\Http\Controllers\Api\Admin\AdminWhatsAppController::class, 'setFollowUp']);
+        Route::post  ('/whatsapp/follow-up/run',          [\App\Http\Controllers\Api\Admin\AdminWhatsAppController::class, 'runFollowUp'])->middleware('throttle:6,1');
         Route::get   ('/whatsapp/templates',              [\App\Http\Controllers\Api\Admin\AdminWhatsAppController::class, 'templates']);
         Route::post  ('/whatsapp/templates',              [\App\Http\Controllers\Api\Admin\AdminWhatsAppController::class, 'createTemplate'])->middleware('throttle:20,1');
         Route::delete('/whatsapp/templates/{name}',       [\App\Http\Controllers\Api\Admin\AdminWhatsAppController::class, 'deleteTemplate']);

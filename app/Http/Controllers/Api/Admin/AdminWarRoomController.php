@@ -326,6 +326,28 @@ class AdminWarRoomController extends Controller
         return ['goals' => \App\Services\WarRoom\Goals::remove($id)];
     }
 
+    /** GET /api/admin/war-room/outreach — the public places and sellers the team found, each with a first line. Nothing is sent from here. */
+    public function outreach()
+    {
+        return ['leads' => \App\Services\WarRoom\Outreach::all()];
+    }
+
+    /** PUT /api/admin/war-room/outreach/{id} — where the owner's own conversation stands. */
+    public function outreachStatus(Request $request, string $id)
+    {
+        \App\Services\WarRoom\Outreach::setStatus($id, (string) $request->input('status'));
+
+        return $this->outreach();
+    }
+
+    /** DELETE /api/admin/war-room/outreach/{id} */
+    public function outreachRemove(string $id)
+    {
+        \App\Services\WarRoom\Outreach::remove($id);
+
+        return $this->outreach();
+    }
+
     private static function state(): array
     {
         $staff = WarRoom::staff();

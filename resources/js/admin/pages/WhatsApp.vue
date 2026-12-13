@@ -33,6 +33,7 @@ export default {
             // templates
             templates: [], templatesError: '', loadingTemplates: false,
             catalogue: null, catalogueError: '', feedCopied: false,
+            follow: null, followError: '', followBusy: false, followSaid: '',
             form: { open: false, name: '', category: 'UTILITY', language: 'en', body: '', footer: '', examples: [], busy: false, error: '' },
             listTimer: null, threadTimer: null, now: Date.now(), clock: null,
         };
@@ -209,6 +210,27 @@ export default {
         },
 
         // ─── Templates ──────────────────────────────────────────
+        // ─── LUXE's follow-up ───────────────────────────────────
+        async loadFollow() {
+            this.followError = '';
+            try { this.follow = await api.get('/api/admin/whatsapp/follow-up'); }
+            catch { this.followError = 'Could not load the follow-up settings.'; }
+        },
+        async saveFollow(patch) {
+            this.followBusy = true; this.followSaid = '';
+            try { this.follow = await api.put('/api/admin/whatsapp/follow-up', { ...this.follow.settings, ...patch }); this.followSaid = 'Saved.'; }
+            catch { this.followError = 'Could not save that.'; }
+            finally { this.followBusy = false; }
+        },
+        async runFollow() {
+            this.followBusy = true; this.followSaid = '';
+            try {
+                const r = await api.post('/api/admin/whatsapp/follow-up/run');
+                this.follow = r;
+                this.followSaid = r.result.why || `Looked at ${r.result.considered}; wrote to ${r.result.sent}.`;
+            } catch { this.followError = 'That did not finish. Try again in a minute.'; }
+            finally { this.followBusy = false; }
+        },
         async loadCatalogue() {
             this.catalogueError = '';
             try { this.catalogue = await api.get('/api/admin/whatsapp/catalogue'); }
@@ -271,6 +293,7 @@ export default {
                     <button :class="['px-4 py-2', tab === 'inbox' ? 'bg-black text-white' : 'hover:bg-zinc-50']" @click="tab = 'inbox'">Inbox</button>
                     <button :class="['px-4 py-2', tab === 'templates' ? 'bg-black text-white' : 'hover:bg-zinc-50']" @click="tab = 'templates'">Templates</button>
                     <button :class="['px-4 py-2', tab === 'catalogue' ? 'bg-black text-white' : 'hover:bg-zinc-50']" @click="tab = 'catalogue'; loadCatalogue()">Catalogue</button>
+                    <button :class="['px-4 py-2', tab === 'followup' ? 'bg-black text-white' : 'hover:bg-zinc-50']" @click="tab = 'followup'; loadFollow()">Follow-up</button>
                 </div>
                 <button v-if="tab === 'inbox'" class="bg-gold text-white px-4 py-2 text-sm flex items-center gap-1.5" @click="newChat.open = true; error = ''; mode = 'template'">
                     <Plus class="w-4 h-4" /> New chat
@@ -458,9 +481,80 @@ export default {
                     <h2 class="font-semibold mb-1">Product cards from LUXE</h2>
                     <p v-if="!catalogue.catalog_id" class="text-sm text-zinc-600">Off — no catalogue ID is set on the server yet (step 4). LUXE sends pieces as links, as before.</p>
                     <p v-else-if="catalogue.refused" class="text-sm text-amber-800 bg-amber-50 border border-amber-200 px-3 py-2">
-                        Resting — Meta refused the last card: “{{ catalogue.refused }}”. LUXE is sending links instead and will try a card again within half an hour.
+                        Resting — Meta refused the last card: “{{ catalogue.refused }}”. LUXE is sending links instead and will try a card again later (after six hours when Meta says the catalogue does not hold the pieces, half an hour otherwise). If it says “None of the products provided could be sent”, the catalogue with the ID on the server is not the one connected to this WhatsApp number, or Meta has not finished reading the feed: check Commerce Manager → the catalogue → Items, and WhatsApp Manager → Catalogue.
                     </p>
                     <p v-else class="text-sm text-emerald-700">On — the pieces LUXE points to go out as cards with a picture and a price. If Meta refuses one, she sends the link instead.</p>
+                </section>
+            </template>
+        </div>
+
+        <!-- ═════════════ LUXE's follow-up ═════════════ -->
+        <div v-else-if="tab === 'followup'" class="max-w-3xl">
+            <p v-if="followError" class="text-sm text-red-600 mb-3">{{ followError }}</p>
+            <p v-if="!follow" class="text-sm text-zinc-400">Loading…</p>
+            <template v-else>
+                <section class="bg-white border border-zinc-200 p-5 mb-4">
+                    <div class="flex flex-wrap items-start justify-between gap-3">
+                        <div class="min-w-0 max-w-xl">
+                            <h2 class="font-semibold mb-1">LUXE follows up a quiet chat, once</h2>
+                            <p class="text-sm text-zinc-600">
+                                WhatsApp lets the shop write freely for 24 hours after someone messages it. After that only a paid, approved template reaches them.
+                                So before those hours close, LUXE writes <strong>one</strong> short message to someone who chatted and went quiet — picking up what they asked about
+                                and inviting them to one thing: the piece or series, a free account, the Telegram channel, or (if they spoke of selling) the affiliate programme.
+                            </p>
+                        </div>
+                        <label class="flex items-center gap-2 text-sm shrink-0 min-h-11">
+                            <input type="checkbox" class="w-5 h-5" :checked="!!follow.settings.enabled" :disabled="followBusy" @change="saveFollow({ enabled: $event.target.checked ? 1 : 0 })" />
+                            {{ follow.settings.enabled ? 'On' : 'Off' }}
+                        </label>
+                    </div>
+                    <p v-if="!follow.configured" class="text-sm text-amber-800 bg-amber-50 border border-amber-200 px-3 py-2 mt-3">WhatsApp or LUXE is not set up on this server, so nothing is sent from here.</p>
+                    <div class="grid sm:grid-cols-3 gap-3 mt-4 text-sm">
+                        <label class="block">Hours of quiet first
+                            <input type="number" class="mt-1 w-full border border-zinc-300 px-3 py-2" :min="follow.limits.after_hours[0]" :max="follow.limits.after_hours[1]" v-model.number="follow.settings.after_hours" @change="saveFollow({})" />
+                        </label>
+                        <label class="block">At most a day
+                            <input type="number" class="mt-1 w-full border border-zinc-300 px-3 py-2" :min="follow.limits.per_day[0]" :max="follow.limits.per_day[1]" v-model.number="follow.settings.per_day" @change="saveFollow({})" />
+                        </label>
+                        <label class="block">Days before the same person again
+                            <input type="number" class="mt-1 w-full border border-zinc-300 px-3 py-2" :min="follow.limits.rest_days[0]" :max="follow.limits.rest_days[1]" v-model.number="follow.settings.rest_days" @change="saveFollow({})" />
+                        </label>
+                    </div>
+                    <ul class="text-xs text-zinc-500 mt-4 list-disc pl-5 space-y-1">
+                        <li>Only between 8am and 9pm Harare time, and only while their 24 hours are still open.</li>
+                        <li>Never to someone who sent STOP, a supplier, or a chat a person on the team has taken or answered.</li>
+                        <li>The message never names a price, a deadline or a promise, and LUXE may decide not to write at all.</li>
+                        <li>Each one counts as one of WhatsApp's 1,000 free service messages a month, plus a small AI call.</li>
+                    </ul>
+                </section>
+
+                <section class="bg-white border border-zinc-200 p-5 mb-4">
+                    <div class="flex flex-wrap items-center justify-between gap-3">
+                        <div class="text-sm text-zinc-700">
+                            <strong>{{ follow.waiting }}</strong> {{ follow.waiting === 1 ? 'chat is' : 'chats are' }} due now ·
+                            <strong>{{ follow.sent_today }}</strong> sent today · <strong>{{ follow.sent_week }}</strong> in the last 7 days
+                        </div>
+                        <button class="bg-gold text-white px-4 py-2 text-sm disabled:opacity-50" :disabled="followBusy || !follow.settings.enabled || !follow.configured" @click="runFollow">
+                            {{ followBusy ? 'Working…' : 'Follow up two now' }}
+                        </button>
+                    </div>
+                    <p v-if="followSaid" class="text-sm text-zinc-600 mt-2">{{ followSaid }}</p>
+                    <p class="text-xs text-zinc-500 mt-2">
+                        <template v-if="follow.last_run">Last run {{ new Date(follow.last_run.at).toLocaleString() }}: looked at {{ follow.last_run.considered }}, wrote to {{ follow.last_run.sent }}<span v-if="follow.last_run.why"> — {{ follow.last_run.why }}</span>.</template>
+                        <template v-else>It has never run. It runs by itself every hour once the Scheduler is on for this environment in Laravel Cloud.</template>
+                    </p>
+                </section>
+
+                <section v-if="follow.recent.length" class="bg-white border border-zinc-200 p-5">
+                    <h2 class="font-semibold mb-3">The last ones sent</h2>
+                    <ul class="space-y-3">
+                        <li v-for="(m, n) in follow.recent" :key="n" class="text-sm border-l-2 border-gold pl-3">
+                            <p class="whitespace-pre-line break-words">{{ m.body }}</p>
+                            <p class="text-xs text-zinc-500 mt-1">
+                                <a class="underline" href="#" @click.prevent="tab = 'inbox'; q = m.phone; loadChats(true)">+{{ m.phone }}</a> · {{ new Date(m.at).toLocaleString() }} · {{ m.status }}
+                            </p>
+                        </li>
+                    </ul>
                 </section>
             </template>
         </div>

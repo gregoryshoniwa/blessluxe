@@ -40,7 +40,7 @@ class Messenger
     /** Messenger refuses a text over 2,000 characters. */
     public const MAX_TEXT = 1900;
     /** No bag, wishlist or discount (no browser session), no alerts or memory (nothing to deliver them to). */
-    public const LUXE_TOOLS = ['search_products', 'view_product', 'check_inventory', 'get_recommendations', 'browse_website', 'check_order_status', 'ask_for_person'];
+    public const LUXE_TOOLS = ['search_products', 'view_product', 'check_inventory', 'get_recommendations', 'browse_website', 'check_order_status', 'ask_for_person', 'search_web'];
 
     private static ?string $pageToken = null;
 
@@ -175,6 +175,7 @@ class Messenger
             . "- You cannot see or change a bag, a wishlist or a discount from here, and nobody is signed in. To buy, give the link and they finish on the site.\n"
             . "- Always write links in full: a piece is {$base}/shop/{handle}, a series is {$base}/shop/series/{code}, all series are at {$base}/shop/series.\n"
             . WhatsApp::newcomerNote()
+            . WhatsApp::searchNote()
             . "- You cannot open an order here — Messenger doesn't prove who placed it. With a tracking code you can say where a parcel is (check_order_status), anyone can follow one at {$base}/track, and their orders are in their account at {$base}/account.\n"
             . "- You cannot set alerts or reminders from here. For those, point them to the chat on the website.\n"
             . '- If they ask for a person, are upset, or have a payment, refund or delivery problem you cannot settle, call ask_for_person and tell them the team will reply in this chat.';

@@ -70,12 +70,39 @@ class Tools
             'params' => ['channel' => ['string', 'The channel, as @name or its t.me link.', true]],
         ],
 
+        'find_communities' => [
+            'label' => 'Find where buyers and sellers gather', 'kind' => 'read', 'for' => ['marketing', 'sales', 'pr', 'executive'],
+            'does' => 'Searches the web for PUBLIC groups, channels and pages where people in Zimbabwe buy and resell clothes in series, and for sellers who publish their own business contact. Places and businesses only — never the members of a group.',
+            'description' => 'Search the web for PUBLIC places where people buy or resell clothing in series / group buys / bulk from Turkey, China or South Africa (Facebook groups and pages, Telegram channels, publicly posted WhatsApp group or channel links, Instagram shops), and for SELLERS and runners who publish a business contact. Returns each with the link it was read on. It does not and cannot list who is IN a group — never ask for members, admins\' personal numbers or private individuals. Follow it with save_outreach_lead for the few worth a conversation.',
+            'params' => ['query' => ['string', 'What to look for, e.g. "Facebook groups Zimbabwe ladies clothing series orders from Turkey" or a named group or cargo company.', true]],
+        ],
+        'our_case' => [
+            'label' => 'Read why buying here is safer', 'kind' => 'read', 'for' => '*',
+            'does' => 'Reads, from the shop\'s own rules, how buying a series at BLESSLUXE differs from buying in a chat group — the facts a comparison may use, and what it may not claim.',
+            'description' => 'The shop\'s own facts for comparing BLESSLUXE with buying in a WhatsApp or Telegram group: who is paid, when, what each buyer can see, what happens when a run falls through. Read it BEFORE writing any comparison, advert, script or opening line about safety or price. It also says what must never be claimed.',
+            'params' => [],
+        ],
+
         // ── their own notebook ──
         'save_lesson' => [
             'label' => 'Write in their notebook', 'kind' => 'note', 'for' => '*',
             'does' => 'Keeps one thing they learned — what you liked, what you turned down, a practice worth repeating — and reads it back before every answer.',
             'description' => 'Save ONE durable lesson to your own notebook (you will be shown it in every future conversation): what the owner prefers, a best practice you found and verified, a mistake not to repeat. One sentence, specific. Not for facts that change (figures, today\'s stock).',
             'params' => ['lesson' => ['string', 'The lesson, in one or two sentences.', true]],
+        ],
+        'save_outreach_lead' => [
+            'label' => 'Keep a place to start a conversation', 'kind' => 'note', 'for' => ['marketing', 'sales', 'pr', 'executive'],
+            'does' => 'Writes one public group, channel, page or seller on the Outreach list with an opening line. It sends nothing: you open it and write from your own phone.',
+            'description' => 'Keep ONE public place or seller for the owner, with the first message a person could send there. kind = group | channel | page | seller. `link` is the public https page you read it on. `contact` only for a page or seller, and only the BUSINESS contact they publish themselves — never a group member, an admin\'s personal number or a private person. `opener` is a first message of one or two sentences that says it is BLESSLUXE writing, shows you read what THEY do, and ends with a genuine question — no link, no price, no offer, nothing about other sellers. It is a conversation, not an advert. Nothing is sent by this.',
+            'params' => [
+                'kind' => ['string', 'group | channel | page | seller.', true],
+                'name' => ['string', 'Its name as written there.', true],
+                'platform' => ['string', 'Facebook, Telegram, WhatsApp, Instagram, TikTok or a website.', true],
+                'link' => ['string', 'The public https link.', true],
+                'about' => ['string', 'What it is and who is there, one or two sentences, with any size it states.', true],
+                'opener' => ['string', 'The first message a person could send.', true],
+                'contact' => ['string', 'A page\'s or seller\'s own published business number or email (optional).', false],
+            ],
         ],
         'request_tool' => [
             'label' => 'Ask for a tool', 'kind' => 'note', 'for' => '*',
@@ -240,6 +267,9 @@ class Tools
                 'social_posts'          => self::socialPosts(),
                 'read_telegram_channel' => self::telegram((string) ($a['channel'] ?? '')),
                 'save_lesson'           => self::learn($m, (string) ($a['lesson'] ?? '')),
+                'find_communities'      => self::communities($m, (string) ($a['query'] ?? '')),
+                'our_case'              => ['facts' => \App\Services\AI\ShopKnowledge::versusGroupChats()],
+                'save_outreach_lead'    => Outreach::save($m, $a),
             };
         } catch (\App\Services\Agents\OutOfBudget $e) {
             throw $e;
@@ -282,6 +312,20 @@ class Tools
         self::$spent += $cost;
 
         return ['found' => trim($text) ?: 'Nothing useful came back.'];
+    }
+
+    /** Public places and sellers, as the web shows them. Places and businesses — never who is in a group. */
+    private static function communities(object $m, string $query): array
+    {
+        $query = Str::limit(trim($query), 300, '');
+        if ($query === '') return ['error' => 'Say what to look for.'];
+        [$text, $cost] = WarRoom::ask($m, 'You are a researcher for an online clothing shop in Zimbabwe. Search Google and list up to 8 PUBLIC places or businesses that match: Facebook groups and pages, Telegram channels, WhatsApp group or channel links that are posted publicly, Instagram or TikTok shops, cargo and runner businesses. For each give: its name; the platform; the exact public link you found it on; what it is and who uses it; a member or follower count ONLY if the page states one; and, for a BUSINESS only, the business phone or email it publishes itself. '
+            . 'Never list private individuals, group members, or an admin\'s personal number that is not published as the business contact. Say plainly what you could not open or verify — many groups are private and cannot be read from outside. Report only what the pages say; no guesses, no advice.',
+            $query, ['search' => true, 'temperature' => 0.2, 'max_output_tokens' => 1400]);
+        self::$spent += $cost;
+
+        return ['found' => trim($text) ?: 'Nothing useful came back.',
+            'rules' => 'These are PLACES and BUSINESSES. Nobody can be messaged from the room. Keep the few worth a conversation with save_outreach_lead; the owner writes there in person. Contacts found on the web can be wrong — say so.'];
     }
 
     private static function learn(object $m, string $lesson): array

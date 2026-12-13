@@ -31,7 +31,7 @@ class ShopKnowledge
         try {
             return implode("\n\n", array_filter([
                 "## HOW BLESSLUXE WORKS — the shop's own rules, read live from its settings.\nAnswer sales and support questions from this. If something isn't covered here or by a tool, say you'll check and (on WhatsApp) call ask_for_person, or point them to the contact details below. Never invent a policy, a fee, a date or a phone number.",
-                self::buying(), self::delivery(), self::paying(), self::refunds(), self::credit(), self::fittingRoom(), self::bees(),
+                self::who(), self::aims(), self::buying(), self::delivery(), self::paying(), self::refunds(), self::credit(), self::fittingRoom(), self::bees(),
                 self::tracking(), self::alerts(), self::accounts(), self::affiliates(), self::contact(),
             ]));
         } catch (\Throwable $e) {
@@ -40,6 +40,85 @@ class ShopKnowledge
 
             return '';
         }
+    }
+
+    /**
+     * Who the shop is and why a stranger can trust it — every line a thing the
+     * code keeps (the checkout, hold first / pay last, tracking, the return
+     * window, the published contact details). No history, no "thousands of
+     * happy customers": nothing here is a claim the records can't back.
+     */
+    private static function who(): string
+    {
+        $days = (int) (ShopInfo::policy()['return_window_days'] ?? 30);
+        $where = Address::deliveryWords();
+        $i = ShopInfo::all();
+        $name = $i['company_name'] ?: 'BLESSLUXE';
+
+        return "### WHO WE ARE — and why someone new can trust the shop\n"
+            . "- {$name} is an online fashion shop for women, men and children, delivering within {$where}. Its website is blessluxe.com. Pieces are either already in Zimbabwe or imported to order, and many are sold as a SERIES — a group buy that brings the price down.\n"
+            . "- What the shop is FOR: making good clothes reachable at a fair price, and making buying online here SAFE — the opposite of sending money to a stranger in a chat group. That is the reason for every rule below.\n"
+            . "- The honest answers to \"is this real?\" — use these, in your own words, one or two at a time:\n"
+            . "  · Money is paid ONLY at the shop's own checkout on blessluxe.com, through a payment provider — never to a person's phone number, never in a chat. Nobody from BLESSLUXE, you included, will ever ask for a payment, a PIN or a card number on WhatsApp, Messenger or a call.\n"
+            . "  · In a series nobody pays first: a size is HELD for nothing, the supplier is asked, and only then is anyone asked to pay.\n"
+            . "  · Every order has a number and can be followed at /track; the buyer gets a receipt by email.\n"
+            . "  · An ordinary order can be returned within {$days} days (see Returns and refunds).\n"
+            . "  · The rules are written down for anyone to read: /terms, /privacy, /faq, /help/returns.\n"
+            . "  · There are people behind it who can be reached (see Reaching a person).\n"
+            . "- What you must NOT say to win trust: how many customers or orders the shop has had, how long it has existed, who owns it, awards, reviews you haven't just read from a tool, or that it is \"the best\" or \"the cheapest\". None of that is on record for you. If asked, say you don't have that and offer what you do know.";
+    }
+
+    /**
+     * How buying a series here differs from buying in a chat group — for the War
+     * Room's comparisons (`our_case`). Every line is a rule the code keeps; the
+     * last lines are what a comparison may NOT say.
+     */
+    public static function versusGroupChats(): string
+    {
+        $days = (int) (ShopInfo::policy()['return_window_days'] ?? 30);
+        $hours = \App\Services\SeriesHolds::PAY_HOURS;
+
+        return "BUYING A SERIES AT BLESSLUXE, AGAINST BUYING IN A CHAT GROUP — the facts, from the shop's own rules\n"
+            . "- WHO IS PAID: the shop's checkout on blessluxe.com, through a payment provider, with a receipt by email. Never a person's EcoCash number, never in a chat.\n"
+            . "- WHEN: nobody pays to join. A size is HELD for nothing; only when every size is held AND the supplier has confirmed the run is anyone asked to pay, and they then have {$hours} hours.\n"
+            . "- IF THE SUPPLIER NO LONGER HAS IT: the series closes and nobody has paid anything.\n"
+            . "- IF A CONFIRMED SERIES STILL FALLS THROUGH: what was paid comes back by itself as BLESSLUXE credit or a voucher (NOT to the card or wallet — never say \"money back\").\n"
+            . "- WHAT EVERYONE CAN SEE: the series page shows every size as open, held or paid, and how many are taken — no asking an admin \"is it full yet?\".\n"
+            . "- NO GAP IN THE RUN: one of each size per run; a taken size can be held in the next run of the same series at the same price.\n"
+            . "- AFTER PAYING: an order number, tracking at /track, and everyone is told the moment the last size is paid.\n"
+            . "- AN ORDINARY ORDER can be returned within {$days} days; the rules are written at /terms and /help/returns.\n"
+            . "- THE PRICE: the piece's own price is shown; shipping is shown at checkout or paid on collection — said before paying, never \"free\".\n"
+            . "- NO ACCOUNT NEEDED to hold a size; a name, a phone and an email.\n"
+            . "\nWHAT A COMPARISON MAY NOT SAY\n"
+            . "- Never name another business, group, cargo company or seller in anything meant for the public, and never say or hint that any of them cheats. Compare with THE WAY group buying works (pay a person first, wait, hope), not with a named rival. Naming one with a claim we cannot prove is defamation and breaks Meta's advertising rules.\n"
+            . "- Never say BLESSLUXE is cheaper than anyone unless the owner gave you both prices for the same piece, with where and when the other was read. \"Affordable\" is shown by OUR price and how a series lowers it — not by a claim about someone else's.\n"
+            . "- Never invent a story of someone who lost money, a number of customers, or a testimonial.\n"
+            . "- People in those groups are potential customers AND potential affiliates: the tone is respect for how they already buy, and one better way to do it.";
+    }
+
+    /**
+     * What the owner is working towards (the War Room's active goals), so LUXE
+     * knows which invitation is worth making. Titles only — never the figures,
+     * and she is told not to speak of them. Also read by the WhatsApp follow-up.
+     */
+    public static function aims(): string
+    {
+        $titles = [];
+        try {
+            foreach (\App\Services\WarRoom\Goals::all() as $g) {
+                if ($g['status'] === 'active') $titles[] = '- ' . \Illuminate\Support\Str::limit(trim((string) $g['title']), 140);
+            }
+        } catch (\Throwable) {
+            // No goals table, or none set: the standing aims below still hold.
+        }
+        $channel = ShopInfo::telegramLink();
+        $affiliate = SiteLinks::shows('affiliate');
+
+        return "### WHAT THE SHOP IS WORKING TOWARDS — for you to know what is useful, NEVER to say\n"
+            . "- Always: people who understand how the shop works and trust it; sizes held in open series; orders; free accounts"
+            . ($channel ? '; followers of the Telegram channel' : '') . ($affiliate ? '; affiliates who sell through their own link' : '') . ".\n"
+            . ($titles ? "- What the owner is aiming at right now:\n" . implode("\n", array_slice($titles, 0, 8)) . "\n" : '')
+            . "- Use this ONLY to choose which single next step to offer when one fits. Never mention a goal, a target or a number from this section to anyone, never say the shop \"needs\" sign-ups or sales, and never push: the person's own need comes first, every time.";
     }
 
     private static function buying(): string

@@ -25,13 +25,14 @@ class ToolRegistry
         $this->register(new SetReminderTool());
         $this->register(new AskForPersonTool());
         $this->register(new RememberCustomerTool());
+        $this->register(new SearchWebTool());
     }
 
     /**
      * Tools that exist for one channel and are never offered to the website
      * widget or the voice session: they appear only when a channel names them.
      */
-    public const CHANNEL_ONLY = ['ask_for_person', 'remember_customer'];
+    public const CHANNEL_ONLY = ['ask_for_person', 'remember_customer', 'search_web'];
 
     public function register(AiTool $tool): void
     {

@@ -51,7 +51,7 @@ class WhatsApp
      * anything that needs a bag, a wishlist or a signed-in account is left out —
      * she sends the link and the shopper finishes on the site.
      */
-    public const LUXE_TOOLS = ['search_products', 'view_product', 'check_inventory', 'get_recommendations', 'browse_website', 'check_order_status', 'set_reminder', 'ask_for_person', 'remember_customer'];
+    public const LUXE_TOOLS = ['search_products', 'view_product', 'check_inventory', 'get_recommendations', 'browse_website', 'check_order_status', 'set_reminder', 'ask_for_person', 'remember_customer', 'search_web'];
 
     /** After a person replies from the inbox LUXE stays out of that chat this long (or until handed back). */
     public const LUXE_PAUSE_HOURS = 12;
@@ -290,7 +290,9 @@ class WhatsApp
         $ok = self::send($phone, ['type' => 'interactive', 'interactive' => $interactive], ['kind' => 'products', 'body' => Str::limit($body, 4000, '')], null);
         if (! $ok) {
             $why = DB::table('whatsapp_messages')->where('phone', $phone)->where('direction', 'out')->where('kind', 'products')->where('status', 'failed')->orderByDesc('id')->value('error');
-            Cache::put(self::CARDS_OFF, (string) ($why ?: 'Meta refused the product card.'), 1800);
+            // "None of the products provided could be sent" (131009) means Meta's catalogue does not hold these
+            // items for this number — a set-up matter that half an hour will not mend, so rest for six hours.
+            Cache::put(self::CARDS_OFF, (string) ($why ?: 'Meta refused the product card.'), str_contains((string) $why, '131009') ? 21600 : 1800);
         }
 
         return $ok;
@@ -670,6 +672,12 @@ class WhatsApp
             . "- In a FIRST conversation (and whenever they came from an advert), end that first answer by inviting them, once: {$invite}. One line, with the link. After that, bring it up again only when it fits what they ask, and never make help depend on it.\n";
     }
 
+    /** When she may look something up online — and that it is never the shop's word. Shared with Messenger. */
+    public static function searchNote(): string
+    {
+        return "- You can look things up online with search_web — for general fashion and style questions (what to wear to an occasion, a dress code, fabric care, what a style is). Use it when you are not sure, instead of guessing. Say it is what you found online. NEVER use it for anything about BLESSLUXE (prices, stock, delivery, rules, contacts) — those come only from your shop tools and HOW BLESSLUXE WORKS — and not for subjects outside clothes and shopping.\n";
+    }
+
     /** What LUXE is told about where she is. Added to her usual prompt. */
     private static function luxeNote(): string
     {
@@ -685,6 +693,7 @@ class WhatsApp
             . "- If they ask for a person, are upset, or have a payment, refund or delivery problem you cannot settle, call ask_for_person and tell them the team will reply in this chat.\n"
             . "- You know who you are talking to by their number (see WHO THIS IS): use their name, and don't re-introduce yourself to someone who has written before.\n"
             . "- MEMORY IS A TOOL CALL, NOT A SENTENCE. The moment they tell you their name, a size, a colour or style they like, an event they are shopping for or a budget, you MUST call remember_customer in that same turn, before you answer. Never write \"I've noted that\" or \"I'll remember\" unless remember_customer has just returned success — otherwise it is simply forgotten.\n"
+            . self::searchNote()
             . '- They can send STOP to end updates from us; you don\'t need to mention it unless asked.';
     }
 
@@ -915,7 +924,7 @@ class WhatsApp
     }
 
     /** The token must never reach a log line or a stored error. */
-    private static function scrub(string $s): string
+    public static function scrub(string $s): string
     {
         $token = (string) config('services.whatsapp.token');
 

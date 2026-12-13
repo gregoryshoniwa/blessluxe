@@ -34,7 +34,7 @@ class RoomActions
     private const NO_PAGE = ['shipping', 'sizing', 'about'];
 
     /** The house rules every word a member wants on the site is held to. */
-    private const NEVER_SAY = [
+    public const NEVER_SAY = [
         '/\bfree\s+(shipping|delivery)\b/i'                         => 'The shop never says shipping or delivery is free.',
         '/\b(money|cash)\s+back\b|\brefund(ed)?\s+to\s+(your\s+)?card\b/i' => 'A series that doesn\'t fill comes back as BLESSLUXE credit or a voucher — never "money back".',
         '/\b(only\s+\d+\s+left|selling\s+fast|hurry|last\s+chance|ends\s+tonight)\b/i' => 'No urgency the records don\'t prove.',
